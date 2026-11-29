@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+:root {
+  --bg-primary: #f5f2eb;
+  /* Warm Beige paper */
+  --bg-surface: #ebe6da;
+  /* Card / navbar surface */
+  --bg-terminal: #111114;
+  /* Always-dark terminal drawer */
+  --text-primary: #141413;
+  /* Deep ink black */
+  --text-muted: #5c584f;
+  --border-subtle: #d4cec0;
+
+  /* Semantic Action Colors */
+  --action-green: #16a34a;
+  /* Run / Pass / 200 OK */
+  --action-blue: #2563eb;
+  /* Primary / Learn / GET */
+  --action-red: #dc2626;
+  /* Reset / Delete / 4xx-5xx */
+}
+
+[data-theme="dark"] {
+  --bg-primary: #0d0d0f;
+  /* Obsidian */
+  --bg-surface: #16161a;
+  /* Charcoal surface */
+  --bg-terminal: #09090b;
+  --text-primary: #ece8df;
+  /* Warm chalk */
+  --text-muted: #9a958c;
+  --border-subtle: #27272e;
+
+  --action-green: #22c55e;
+  --action-blue: #3b82f6;
+  --action-red: #ef4444;
+}
+
+@theme inline {
+  --color-bg: var(--bg-primary);
+  --color-surface: var(--bg-surface);
+  --color-terminal: var(--bg-terminal);
+  --color-ink: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-border: var(--border-subtle);
+
+  --color-action-green: var(--action-green);
+  --color-action-blue: var(--action-blue);
+  --color-action-red: var(--action-red);
+
+  --font-sans: var(--font-geist-sans), var(--font-bangla), sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}

@@ -1,0 +1,17 @@
+{
+    "nav": {
+        "courses": "Course",
+        "challenges": "Challenges",
+        "community": "Community",
+        "profile": "Profile",
+        "signIn": "Sign In"
+    },
+    "hero": {
+        "badge": "BACKEND ENGINEERING PLATFORM",
+        "title": "Master the backend. Land the internship",
+        "subtitle": "Learn APIs, database, auth, and scale through live interactive animations, YouTube guides, and terminal coding challenges.",
+        "startLearning": "Start Learning",
+        "tryChallenge": "Run Terminal Challenge",
+        "resetDemo": "Reset Progress"
+    }
+}
