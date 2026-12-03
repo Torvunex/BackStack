@@ -1,0 +1,95 @@
+---
+slug: "07-databases-and-sql-basics"
+order: 7
+title:
+  en: "Databases and SQL basics"
+summary: "Where a backend keeps its data, and the four commands that read and change it."
+estimatedMinutes: 9
+---
+
+**Goal:** explain what a database is and read basic SQL that reads and changes rows.
+
+## Why a database
+
+A program's memory is wiped when it stops, and one server may not be the only one running. A **database** stores data safely on disk, lets many programs use it at once and finds things quickly. The backend sits between the client and the database: the client never talks to the database directly.
+
+## Tables, rows and columns
+
+A **relational database** keeps data in **tables**, much like a spreadsheet:
+
+- A **column** is one kind of information, such as `title`.
+- A **row** is one record, such as one book.
+- A **primary key** is a column (often `id`) whose value is unique for each row, so you can point at exactly one.
+
+Here is a `books` table:
+
+| id | title | author | year |
+| --- | --- | --- | --- |
+| 1 | Pather Panchali | Bibhutibhushan Bandyopadhyay | 1929 |
+| 2 | Gitanjali | Rabindranath Tagore | 1910 |
+| 3 | Lajja | Taslima Nasrin | 1993 |
+
+**SQL** (Structured Query Language) is how you talk to most databases. It reads close to English.
+
+## The four everyday commands
+
+**Read** with `SELECT`:
+
+```sql
+SELECT title, year FROM books WHERE year < 1950 ORDER BY year;
+```
+
+This returns the titles and years of books before 1950, oldest first. `WHERE` filters rows.
+
+**Create** with `INSERT`:
+
+```sql
+INSERT INTO books (title, author, year) VALUES ('Devdas', 'Sarat Chandra Chattopadhyay', 1917);
+```
+
+**Change** with `UPDATE`:
+
+```sql
+UPDATE books SET year = 1911 WHERE id = 2;
+```
+
+**Remove** with `DELETE`:
+
+```sql
+DELETE FROM books WHERE id = 3;
+```
+
+Look at the `WHERE` in the last two. **Without it, the command applies to every row.** `DELETE FROM books;` empties the whole table. Always check your `WHERE` first.
+
+## Connecting tables
+
+Data about different things lives in different tables, linked by keys. An `orders` table can have a `book_id` column that holds a book's `id`. That column is a **foreign key**: it points at a row in another table, so you store each book once and refer to it many times.
+
+## A warning about user input
+
+Never build an SQL command by gluing user text into a string. A user could type SQL as their "name" and make your database run it. This is called **SQL injection**. Real backends send the command and the values separately, using what are called *parameterised queries*, and every database library supports them.
+
+## Worked example: from REST to SQL
+
+The request `GET /books/2` becomes one query behind the scenes:
+
+```sql
+SELECT id, title, author, year FROM books WHERE id = 2;
+```
+
+The backend turns the returned row into JSON and sends it back with status `200`. If the query returns no rows, it sends `404` instead.
+
+## Check yourself
+
+1. What does the primary key do?
+2. What does `UPDATE books SET year = 2000;` do, and what is wrong with it?
+3. Why shouldn't you paste user input directly into an SQL string?
+
+<details>
+<summary>Answers</summary>
+
+1. It uniquely identifies each row so you can refer to exactly one.
+2. It sets the year of every book to 2000. It has no `WHERE`, so it changes all rows.
+3. A user can include SQL in their input and make the database run it (SQL injection). Use parameterised queries instead.
+
+</details>

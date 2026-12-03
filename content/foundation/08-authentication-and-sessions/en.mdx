@@ -1,0 +1,68 @@
+---
+slug: "08-authentication-and-sessions"
+order: 8
+title:
+  en: "Authentication and sessions"
+summary: "How a backend knows who you are, even though HTTP forgets everything between requests."
+estimatedMinutes: 9
+---
+
+**Goal:** describe how sign-in works, from storing a password safely to staying signed in.
+
+## Two different questions
+
+- **Authentication**: who are you? (Prove it.)
+- **Authorization**: what are you allowed to do? (Checked after you are known.)
+
+This lesson is about the first one. It is why `401` and `403` are different codes.
+
+## Storing passwords
+
+Never store the password itself. If your database leaks, every user's password leaks too. Instead the backend stores a **hash**: the result of a one-way mathematical scrambling. You can turn a password into a hash, but you can't turn a hash back into the password.
+
+When someone signs in, the backend hashes what they typed and compares it with the stored hash. For passwords, use a hash designed to be slow, such as **argon2** or **bcrypt**, so an attacker who steals the hashes can only try guesses very slowly. A plain fast hash is not enough for passwords.
+
+## Staying signed in
+
+Remember that HTTP is stateless: the server forgets you after every request. Typing your password into every click would be unbearable. So after a successful sign-in, the server creates a **session**:
+
+1. The server generates a long, random **session token** that nobody could guess.
+2. It saves the session on the server side, with who it belongs to and when it expires.
+3. It sends the token to the browser in a **cookie**, using the `Set-Cookie` header.
+4. The browser sends the cookie back automatically with every later request.
+5. The server looks the token up. If it finds an unexpired session, it knows who you are.
+
+**Signing out** simply deletes the session on the server, so the old cookie stops working immediately. That is a big advantage of keeping sessions on the server side.
+
+## Making cookies safer
+
+Three settings on the session cookie matter:
+
+- `HttpOnly`: page scripts can't read the cookie, which limits damage if the site has a script-injection bug.
+- `Secure`: the browser only sends it over HTTPS.
+- `SameSite`: controls when it is sent on requests that start from other sites, which helps against forged requests.
+
+A careful server also stores only a hash of the token, not the token itself, so that a database leak doesn't hand out working sign-ins.
+
+## Worked example: signing in
+
+1. The user submits their email and password with `POST /login`.
+2. The backend finds the user by email and checks the password against the stored hash.
+3. It does **not** say which part was wrong. Both a wrong password and an unknown email get the same `401` message, so attackers can't use the form to discover which emails are registered.
+4. On success it creates a session and replies `200` with `Set-Cookie`.
+5. `GET /me` now arrives with the cookie, the backend finds the session and returns the user. After sign-out, the same request gets `401`.
+
+## Check yourself
+
+1. Why store a hash instead of the password?
+2. Why does signing out work immediately when sessions are stored on the server?
+3. Why return the same error for a wrong password and an unknown email?
+
+<details>
+<summary>Answers</summary>
+
+1. A leaked database then doesn't reveal the passwords, because a hash can't be reversed.
+2. The server deletes its record of the session, so the token in the old cookie no longer matches anything.
+3. Different messages would let an attacker find out which emails have accounts.
+
+</details>

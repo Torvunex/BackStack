@@ -1,0 +1,87 @@
+---
+slug: "06-json"
+order: 6
+title:
+  en: "JSON"
+summary: "The text format almost every API uses to send data."
+estimatedMinutes: 6
+---
+
+**Goal:** read and write valid JSON, and spot the common mistakes.
+
+## Why a data format
+
+A backend and a frontend run on different computers, often written in different programming languages. They need a shared way to write data down as text. The most common one is **JSON** (JavaScript Object Notation). Despite the name, every language can read and write it.
+
+## The building blocks
+
+JSON has only a few kinds of value:
+
+- **String**: text in double quotes, `"Ayesha"`
+- **Number**: `42` or `3.14`
+- **Boolean**: `true` or `false`
+- **Null**: `null`, meaning "no value"
+- **Array**: an ordered list in square brackets, `[1, 2, 3]`
+- **Object**: named values in curly braces, `{"name": "Ayesha", "age": 19}`
+
+Values can be nested inside each other, which lets you describe real things:
+
+```json
+{
+  "id": 12,
+  "name": "Ayesha",
+  "isStudent": true,
+  "courses": ["HTTP", "SQL"],
+  "address": { "city": "Dhaka", "country": "Bangladesh" },
+  "phone": null
+}
+```
+
+## Rules that trip people up
+
+1. Keys and strings use **double quotes**. Single quotes are not valid.
+2. No **trailing comma** after the last item.
+3. No comments.
+4. There is no special date type. Dates are sent as strings, usually like `"2026-03-05T10:30:00Z"`.
+
+## Worked example: spot the errors
+
+This is not valid JSON. Find the problems:
+
+```
+{
+  'name': "Ayesha",
+  "courses": ["HTTP", "SQL",],
+  // the student's city
+  "city": "Dhaka"
+}
+```
+
+There are three: `'name'` uses single quotes, the array has a trailing comma after `"SQL"`, and the `//` comment isn't allowed. The fixed version:
+
+```json
+{
+  "name": "Ayesha",
+  "courses": ["HTTP", "SQL"],
+  "city": "Dhaka"
+}
+```
+
+## JSON in HTTP
+
+When a body is JSON, the message says so with the header `Content-Type: application/json`. The receiver then parses the text back into data it can use. If parsing fails because the JSON is invalid, a good server answers `400 Bad Request`.
+
+## Check yourself
+
+1. Is `{"price": 9.99, "tags": []}` valid JSON?
+2. How would you represent "this user has no phone number"?
+3. Why does a server send `Content-Type: application/json`?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. An empty array is fine.
+2. Either leave the key out or set it to `null`, and be consistent across your API.
+3. So the client knows how to read the body.
+
+</details>
