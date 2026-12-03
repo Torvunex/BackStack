@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
 import { COOKIE, requireUser } from "./middleware.js";
-import { createSession, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
+import { createSession, updatePreferences, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
 
 const registerBody = z.object({
   email: z.string().trim().email().max(254),
@@ -18,6 +18,10 @@ const registerBody = z.object({
     }
   }, "Invalid timezone"),
 });
+const prefsBody = z
+  .object({ language: z.enum(["en", "bn"]), theme: z.enum(["system", "light", "dark"]) })
+  .partial()
+  .strict();
 const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(128) });
 
 export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number }) {
@@ -74,6 +78,16 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number }
   });
 
   r.get("/me", requireUser(db), (req, res) => res.json({ user: req.user }));
+
+  r.patch("/preferences", requireUser(db), async (req, res, next) => {
+    const parsed = prefsBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Invalid preferences" });
+    try {
+      res.json({ user: await updatePreferences(db, req.user!.id, parsed.data) });
+    } catch (e) {
+      next(e);
+    }
+  });
 
   return r;
 }

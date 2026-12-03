@@ -80,3 +80,12 @@ export async function userForToken(db: Db, token: string) {
 export async function destroySession(db: Db, token: string) {
   await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
 }
+
+export async function updatePreferences(db: Db, userId: string, prefs: { language?: string; theme?: string }) {
+  if (Object.keys(prefs).length === 0) {
+    const [u] = await db.select().from(users).where(eq(users.id, userId));
+    return toPublic(u!);
+  }
+  const [u] = await db.update(users).set(prefs).where(eq(users.id, userId)).returning();
+  return toPublic(u!);
+}

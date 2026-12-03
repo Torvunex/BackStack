@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+/* Explicit theme choice via data-theme; "system" follows the OS preference. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root { color-scheme: light; --bg: #ffffff; --fg: #171717; }
+[data-theme="dark"] { color-scheme: dark; --bg: #0a0a0a; --fg: #ededed; }
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] { color-scheme: dark; --bg: #0a0a0a; --fg: #ededed; }
+}
+body { background: var(--bg); color: var(--fg); }
