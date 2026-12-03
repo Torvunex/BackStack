@@ -8,10 +8,15 @@ const setCookie = (name: string, value: string) => {
   document.cookie = `${name}=${value}; path=/; max-age=${ONE_YEAR}; samesite=lax`;
 };
 
-/** Save to the cookie (works signed out) and, best-effort, to the signed-in user. */
-export async function savePrefs(prefs: { language?: Lang; theme?: Theme }) {
+/** Write the preference cookies only (no API call). */
+export function applyPrefCookies(prefs: { language?: Lang; theme?: Theme }) {
   if (prefs.language) setCookie(LANG_COOKIE, prefs.language);
   if (prefs.theme) setCookie(THEME_COOKIE, prefs.theme);
+}
+
+/** Save to the cookie (works signed out) and, best-effort, to the signed-in user. */
+export async function savePrefs(prefs: { language?: Lang; theme?: Theme }) {
+  applyPrefCookies(prefs);
   try {
     await fetch(`${API}/api/v1/auth/preferences`, {
       method: "PATCH",

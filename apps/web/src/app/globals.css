@@ -9,3 +9,15 @@
   [data-theme="system"] { color-scheme: dark; --bg: #0a0a0a; --fg: #ededed; }
 }
 body { background: var(--bg); color: var(--fg); }
+
+/* Lesson body (rendered MDX) */
+.lesson { line-height: 1.7; }
+.lesson h1, .lesson h2, .lesson h3 { font-weight: 700; margin: 1.6em 0 0.5em; }
+.lesson h1 { font-size: 1.6rem; } .lesson h2 { font-size: 1.3rem; } .lesson h3 { font-size: 1.1rem; }
+.lesson p, .lesson ul, .lesson ol, .lesson pre, .lesson blockquote { margin: 0.9em 0; }
+.lesson ul { list-style: disc; padding-left: 1.5em; } .lesson ol { list-style: decimal; padding-left: 1.5em; }
+.lesson code { background: color-mix(in srgb, currentColor 10%, transparent); padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.9em; }
+.lesson pre { background: color-mix(in srgb, currentColor 8%, transparent); padding: 0.9em 1em; border-radius: 6px; overflow-x: auto; }
+.lesson pre code { background: none; padding: 0; }
+.lesson blockquote { border-left: 3px solid currentColor; padding-left: 1em; opacity: 0.85; }
+.lesson a { text-decoration: underline; }

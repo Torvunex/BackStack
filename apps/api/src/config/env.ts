@@ -1,5 +1,10 @@
-import "dotenv/config";
+import { config } from "dotenv";
+import { resolve } from "node:path";
 import { z } from "zod";
+
+// Workspace scripts run from apps/api; the shared .env lives at the repo root.
+config({ quiet: true });
+config({ path: resolve(process.cwd(), "../../.env"), quiet: true });
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
