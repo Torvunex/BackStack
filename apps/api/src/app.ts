@@ -2,10 +2,14 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import type { Db } from "./db/index.js";
+import { authRouter } from "./auth/routes.js";
 
 export interface AppDeps {
   pingDb: () => Promise<string>;
   webOrigin?: string;
+  db?: Db;
+  loginLimit?: number;
 }
 
 export function createApp(deps: AppDeps) {
@@ -23,6 +27,10 @@ export function createApp(deps: AppDeps) {
       res.status(500).json({ status: "error", db: "disconnected" });
     }
   });
+
+  if (deps.db) {
+    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10 }));
+  }
 
   return app;
 }

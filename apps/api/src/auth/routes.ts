@@ -1,0 +1,79 @@
+import { Router, type Response } from "express";
+import rateLimit from "express-rate-limit";
+import { z } from "zod";
+import type { Db } from "../db/index.js";
+import { COOKIE, requireUser } from "./middleware.js";
+import { createSession, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
+
+const registerBody = z.object({
+  email: z.string().trim().email().max(254),
+  password: z.string().min(10).max(128),
+  displayName: z.string().trim().min(1).max(60),
+  timezone: z.string().refine((tz) => {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Invalid timezone"),
+});
+const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(128) });
+
+export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number }) {
+  const r = Router();
+  const setCookie = (res: Response, token: string, expiresAt: Date) =>
+    res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: opts.secure, expires: expiresAt, path: "/" });
+
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: opts.loginLimit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many attempts, try again later" },
+  });
+
+  r.post("/register", async (req, res, next) => {
+    const parsed = registerBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
+    try {
+      const user = await register(db, parsed.data);
+      const { token, expiresAt } = await createSession(db, user.id);
+      setCookie(res, token, expiresAt);
+      res.status(201).json({ user });
+    } catch (e) {
+      if (e instanceof DuplicateEmailError) return res.status(409).json({ error: "Email already registered" });
+      next(e);
+    }
+  });
+
+  r.post("/login", loginLimiter, async (req, res, next) => {
+    const parsed = loginBody.safeParse(req.body);
+    const fail = () => res.status(401).json({ error: "Invalid email or password" });
+    if (!parsed.success) return fail();
+    try {
+      const user = await verifyLogin(db, parsed.data.email, parsed.data.password);
+      if (!user) return fail();
+      const { token, expiresAt } = await createSession(db, user.id);
+      setCookie(res, token, expiresAt);
+      res.json({ user });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  r.post("/logout", async (req, res, next) => {
+    try {
+      const token = req.cookies?.[COOKIE];
+      if (typeof token === "string") await destroySession(db, token);
+      res.clearCookie(COOKIE, { path: "/" });
+      res.status(204).end();
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  r.get("/me", requireUser(db), (req, res) => res.json({ user: req.user }));
+
+  return r;
+}
