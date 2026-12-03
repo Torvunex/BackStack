@@ -102,3 +102,25 @@ describe("repository content", () => {
     for (const l of lessons) expect(await getLesson(l.slug, "en")).not.toBeNull();
   });
 });
+
+describe("repository content: MDX", () => {
+  it("every lesson file compiles as MDX and has a self-check", async () => {
+    const { serialize } = await import("next-mdx-remote/serialize");
+    const { mdxOptions } = await import("./mdx");
+    const lessons = await listLessons();
+    for (const l of lessons) {
+      for (const lang of ["en", "bn"] as const) {
+        const r = await getLesson(l.slug, lang);
+        if (!r) throw new Error(`missing lesson ${l.slug}`);
+        await expect(serialize(r.source, mdxOptions), `${l.slug}/${lang}`).resolves.toBeTruthy();
+      }
+    }
+  });
+  it("lessons after the welcome fixture state a goal and end with a self-check", async () => {
+    for (const l of (await listLessons()).filter((x) => x.order > 0)) {
+      const r = (await getLesson(l.slug, "en"))!;
+      expect(r.source, l.slug).toMatch(/\*\*Goal:\*\*/);
+      expect(r.source, l.slug).toMatch(/## Check yourself/);
+    }
+  });
+});

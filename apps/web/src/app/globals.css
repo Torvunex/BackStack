@@ -21,3 +21,11 @@ body { background: var(--bg); color: var(--fg); }
 .lesson pre code { background: none; padding: 0; }
 .lesson blockquote { border-left: 3px solid currentColor; padding-left: 1em; opacity: 0.85; }
 .lesson a { text-decoration: underline; }
+
+.lesson table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; }
+.lesson th, .lesson td { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.4em 0.7em; text-align: left; }
+.lesson th { background: color-mix(in srgb, currentColor 8%, transparent); }
+.lesson details { margin: 1em 0; padding: 0.6em 1em; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; }
+.lesson summary { cursor: pointer; font-weight: 600; }
+.lesson input[type="checkbox"] { margin-right: 0.5em; }
+.lesson li.task-list-item { list-style: none; margin-left: -1.5em; }

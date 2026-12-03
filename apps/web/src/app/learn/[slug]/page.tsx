@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MDXRemote } from "next-mdx-remote/rsc";
+import { mdxOptions } from "@/lib/mdx";
 import { loadLesson } from "@/lib/lessonPage";
 import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getUser } from "@/lib/session";
@@ -20,7 +21,7 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
       <FallbackNotice lang={lang} usedFallback={usedFallback} />
       <VideoPlayer lang={lang} title={title} videoId={meta.videoId} />
       <div className="lesson">
-        <MDXRemote source={source} />
+        <MDXRemote source={source} options={mdxOptions} />
       </div>
       <div className="mt-10 border-t border-neutral-200 pt-6 dark:border-neutral-800">
         <CompleteControl lang={lang} slug={meta.slug} signedIn={!!user} completed={!!progress?.completed.includes(meta.slug)} />
