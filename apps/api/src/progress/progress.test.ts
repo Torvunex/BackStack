@@ -1,0 +1,109 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import request from "supertest";
+import { createApp } from "../app.js";
+import { db, pool } from "../db/index.js";
+import { dailyActivity } from "../db/schema.js";
+import { computeStreak, localDay } from "./streak.js";
+import { completeLesson } from "./service.js";
+
+const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000 });
+const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
+
+describe("computeStreak", () => {
+  it("counts three consecutive days ending today", () => {
+    expect(computeStreak(["2026-03-01", "2026-03-02", "2026-03-03"], "2026-03-03")).toBe(3);
+  });
+  it("keeps a streak that ends yesterday", () => {
+    expect(computeStreak(["2026-03-01", "2026-03-02"], "2026-03-03")).toBe(2);
+  });
+  it("returns 0 after a two-day gap", () => {
+    expect(computeStreak(["2026-03-01"], "2026-03-03")).toBe(0);
+  });
+  it("handles month and year boundaries and unsorted or duplicate input", () => {
+    expect(computeStreak(["2027-01-01", "2026-12-31", "2026-12-30", "2026-12-31"], "2027-01-01")).toBe(3);
+  });
+  it("returns 0 for no days", () => {
+    expect(computeStreak([], "2026-03-03")).toBe(0);
+  });
+});
+
+describe("localDay", () => {
+  it("counts 23:30 in Asia/Dhaka for that local day", () => {
+    // 23:30 Dhaka (UTC+6) on 5 Mar is 17:30 UTC on 5 Mar
+    expect(localDay(new Date("2026-03-05T17:30:00Z"), "Asia/Dhaka")).toBe("2026-03-05");
+  });
+  it("uses the learner's day when UTC has already rolled over", () => {
+    // 23:30 in America/Los_Angeles (UTC-8) on 5 Mar is 07:30 UTC on 6 Mar
+    expect(localDay(new Date("2026-03-06T07:30:00Z"), "America/Los_Angeles")).toBe("2026-03-05");
+  });
+  it("uses the next local day when local time has rolled over but UTC has not", () => {
+    // 01:00 Dhaka on 6 Mar is 19:00 UTC on 5 Mar
+    expect(localDay(new Date("2026-03-05T19:00:00Z"), "Asia/Dhaka")).toBe("2026-03-06");
+  });
+});
+
+describe("progress", () => {
+  beforeEach(async () => {
+    await pool.query("TRUNCATE users CASCADE");
+  });
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  async function signUp(timezone = "Asia/Dhaka") {
+    const res = await request(app).post("/api/v1/auth/register").send({ ...creds, timezone });
+    return { cookie: (res.headers["set-cookie"] as unknown as string[])[0]!.split(";")[0]!, id: res.body.user.id as string };
+  }
+
+  it("completing a lesson twice awards XP once", async () => {
+    const { cookie } = await signUp();
+    const first = await request(app).post("/api/v1/progress/lessons/what-is-a-server/complete").set("Cookie", cookie);
+    const second = await request(app).post("/api/v1/progress/lessons/what-is-a-server/complete").set("Cookie", cookie);
+    expect(first.body).toMatchObject({ xpAwarded: 10, totalXp: 10, streak: 1 });
+    expect(second.body).toMatchObject({ xpAwarded: 0, totalXp: 10, streak: 1 });
+  });
+
+  it("completes concurrently without double-awarding", async () => {
+    const { cookie } = await signUp();
+    const rs = await Promise.all(
+      Array.from({ length: 5 }, () => request(app).post("/api/v1/progress/lessons/l1/complete").set("Cookie", cookie)),
+    );
+    expect(rs.reduce((n, r) => n + r.body.xpAwarded, 0)).toBe(10);
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookie);
+    expect(me.body.user.xp).toBe(10);
+  });
+
+  it("requires auth and rejects malformed slugs", async () => {
+    expect((await request(app).post("/api/v1/progress/lessons/x/complete")).status).toBe(401);
+    expect((await request(app).get("/api/v1/progress")).status).toBe(401);
+    const { cookie } = await signUp();
+    expect((await request(app).post("/api/v1/progress/lessons/Bad Slug!/complete").set("Cookie", cookie)).status).toBe(400);
+  });
+
+  it("GET /progress returns completed slugs and the streak", async () => {
+    const { cookie } = await signUp();
+    await request(app).post("/api/v1/progress/lessons/a/complete").set("Cookie", cookie);
+    await request(app).post("/api/v1/progress/lessons/b/complete").set("Cookie", cookie);
+    const res = await request(app).get("/api/v1/progress").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.completed.sort()).toEqual(["a", "b"]);
+    expect(res.body.streak).toBe(1);
+  });
+
+  it("records the day in the learner's timezone, not UTC", async () => {
+    const { id } = await signUp("Asia/Dhaka");
+    // 01:00 Dhaka on 6 Mar == 19:00 UTC on 5 Mar
+    await completeLesson(db, { id, timezone: "Asia/Dhaka" }, "late", new Date("2026-03-05T19:00:00Z"));
+    const rows = await db.select().from(dailyActivity);
+    expect(rows.map((r) => r.day)).toEqual(["2026-03-06"]);
+  });
+
+  it("builds a streak across consecutive local days", async () => {
+    const { id } = await signUp("Asia/Dhaka");
+    const u = { id, timezone: "Asia/Dhaka" };
+    await completeLesson(db, u, "l1", new Date("2026-03-04T10:00:00Z"));
+    await completeLesson(db, u, "l2", new Date("2026-03-05T10:00:00Z"));
+    const r = await completeLesson(db, u, "l3", new Date("2026-03-06T10:00:00Z"));
+    expect(r).toMatchObject({ xpAwarded: 10, totalXp: 30, streak: 3 });
+  });
+});
