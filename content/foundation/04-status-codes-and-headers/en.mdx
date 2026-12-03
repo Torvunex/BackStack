@@ -1,0 +1,74 @@
+---
+slug: "04-status-codes-and-headers"
+order: 4
+title:
+  en: "Status codes and headers"
+summary: "How a server says what happened, and how messages carry extra information."
+estimatedMinutes: 8
+---
+
+**Goal:** pick the right status code for a situation and recognise the most common headers.
+
+## Status codes
+
+Every response begins with a three-digit **status code**. The first digit tells you the family:
+
+| Range | Meaning | Think of it as |
+| --- | --- | --- |
+| 2xx | Success | "Done." |
+| 3xx | Redirect | "Look somewhere else." |
+| 4xx | Client error | "You asked wrongly." |
+| 5xx | Server error | "I failed." |
+
+The ones you will use most:
+
+| Code | Name | Use it when |
+| --- | --- | --- |
+| 200 | OK | The request worked and here is the result. |
+| 201 | Created | Something new was created. |
+| 204 | No Content | It worked and there is nothing to send back. |
+| 301 | Moved Permanently | The thing now lives at a new address. |
+| 400 | Bad Request | The request is malformed or the data is invalid. |
+| 401 | Unauthorized | You are not signed in (or the sign-in is invalid). |
+| 403 | Forbidden | You are signed in but not allowed to do this. |
+| 404 | Not Found | There is nothing at this address. |
+| 409 | Conflict | It clashes with existing data, such as a duplicate email. |
+| 429 | Too Many Requests | Slow down; you hit a rate limit. |
+| 500 | Internal Server Error | The server hit a bug or unexpected problem. |
+| 503 | Service Unavailable | The server is down or overloaded right now. |
+
+Using the right code matters because clients decide what to do from it. A client can retry a `503`, but retrying a `400` with the same data will never help.
+
+## Headers
+
+Headers are name and value pairs that describe the message. Some you will meet constantly:
+
+- `Content-Type`: what kind of data the body is, such as `application/json` or `text/html`.
+- `Accept`: what kinds of response the client can handle.
+- `Authorization`: proof of who is asking.
+- `Cookie` (request) and `Set-Cookie` (response): how a small piece of data is stored by the browser and sent back later.
+- `Cache-Control`: whether and for how long a response may be stored for reuse.
+
+## Worked example: 401 or 403?
+
+A learner tries to open `/admin/users`.
+
+- If they are **not signed in**, the server answers `401`: "I don't know who you are."
+- If they **are signed in** as a normal learner, the server answers `403`: "I know who you are, and you may not do this."
+
+The difference helps the client decide: for `401` show the sign-in page; for `403` show "you don't have access".
+
+## Check yourself
+
+1. A user submits a sign-up form with an email that is already registered. Which code fits best?
+2. What does a `5xx` code tell you about whose fault the problem is?
+3. Which header says the body is JSON?
+
+<details>
+<summary>Answers</summary>
+
+1. `409 Conflict` (or `400` if your API treats all invalid input the same way, but `409` is more precise).
+2. The server's. The request was fine; the server failed to handle it.
+3. `Content-Type: application/json`.
+
+</details>
