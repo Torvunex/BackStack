@@ -27,16 +27,18 @@ Doing this before the Lab means the Lab pages are built in the new style from da
   `/register`.
 - Every other lesson needs a signed-in user. The check runs **on the server** in the
   lesson page (`apps/web/src/app/learn/[slug]/page.tsx`): no user, then
-  `redirect("/register?next=/learn/<slug>")`. The MDX is never sent to a signed-out
-  visitor. The register page links to login with the same `next`, and vice versa, so
-  the learner always comes back to the lesson they clicked.
+  `redirect("/login?next=/learn/<slug>")`. The MDX is never sent to a signed-out
+  visitor. The login page links to sign-up ("New here? Create a free account") with
+  the same `next`, and vice versa, so the learner always comes back to the lesson
+  they clicked. (Owner's decision: straight to the sign-in panel.)
 - Which lessons are free is one list in one place (`FREE_LESSONS = ["00-welcome"]` in
   `apps/web/src/lib/access.ts`), not scattered `if`s.
-- The course map, signed out: every lesson is listed. Welcome shows a "Free preview"
-  badge (emerald outline); the others show a lock icon. A banner above the list says
-  "Create a free account to unlock every lesson, save your progress and earn XP" with
-  a "Sign up free" primary button. The navbar shows "Sign up free" as its primary
-  button (and "Sign in" as a quiet link).
+- The course map, signed out: every lesson is listed and looks normal. **No lock
+  icon or "locked" marking anywhere** (owner's decision); Welcome alone shows a small
+  "Free preview" badge (emerald outline). Clicking any other lesson goes straight to
+  sign-in as above. A banner above the list says "Create a free account to unlock
+  every lesson, save your progress and earn XP" with a "Sign up free" primary button.
+  The sidebar (G7) shows "Sign up free" and "Sign in".
 - The course stays free. "Locked" means "needs a free account", nothing else.
 - The API does not need to enforce lesson access: lesson content is served by the web
   app, and the progress API already requires a session.
@@ -137,7 +139,7 @@ points at the first lesson that is neither completed nor skipped. Rules:
 Shows display name, email, XP and the saved interview answers, with "Redo the
 interview" (goes to `/welcome?redo=1`, which runs it again and overwrites the answers).
 Nothing else in this project: no password change, no account deletion (see Non-goals).
-The navbar's "Name · XP" becomes the link to it.
+The sidebar's account menu links to it (G7).
 
 ### G5. Storage and API
 
@@ -185,17 +187,45 @@ does not need a second request.
   are turned off (opacity-only or none) and view transitions are skipped.
 - **Font:** one clean Latin sans via `next/font` (self-hosted, no layout shift). No
   Bengali font is added in this project.
-- **Restyle** to the new system: navbar, `/learn` (signed-out locks and banner,
+- **Restyle** to the new system: the sidebar (G7, replacing the navbar), `/learn` (signed-out banner,
   signed-in states: done, skipped, next-up, not started), lesson pages (header, reading
   width, complete control, "next lesson" link), `/login`, `/register`, plus the new
   `/welcome` and `/profile`. Light and dark both.
 - Design tokens (colours, radii, shadows, durations, easings) live as CSS variables in
   `globals.css` and are used through Tailwind v4, so the Lab can reuse them.
+- **Small, quiet markings** (owner feedback: the first mockups' markings were too
+  big): lesson number circles about 22 px with ~10.5 px numbers; a finished lesson
+  shows a thin check mark; status tags (Done, Skipped, Next up, Free preview,
+  Suggested) are about 10 px text with 1 px × 7 px padding; no emoji anywhere (icons
+  are thin single-colour line icons).
+
+### G7. Left sidebar (replaces the top navbar)
+
+Approved draft: `sidebar-draft` mockup. One sidebar on every page, in the root layout.
+
+- **Top:** logo mark + "BackStack", and a collapse button that shrinks the sidebar to
+  an icon rail (about 60 px; labels hidden; the choice is remembered in a cookie so the
+  server renders it without a flash).
+- **Pages:** Home, Learn, Lab (with a "Soon" tag and no link until the Lab exists).
+  The current page is highlighted with a thin emerald bar on its left edge.
+- **Signed in, "Your progress":** "Foundations · n of 11" with a thin emerald bar,
+  XP and streak, and a "Continue: <next lesson>" link (first lesson neither completed
+  nor skipped; hidden when all are done).
+- **Signed out:** in place of progress, a line about the free account, a "Sign up
+  free" primary button and a "Sign in" item.
+- **Bottom:** a Light / Dark / Auto theme switch (replaces the current ThemeToggle),
+  then the user's avatar initial, name and email. Clicking it opens a small menu:
+  Profile, Redo the interview, Language (EN / বাং, the existing toggle moved here),
+  Sign out. The menu closes on outside click and Escape and is keyboard-navigable.
+- **Phone (< 768 px):** the sidebar is hidden; a slim top bar shows ☰ + logo. ☰ slides
+  the sidebar in over the page with a dark scrim; tapping the scrim, Escape, or
+  following a link closes it. Focus is trapped while it's open.
+- Uses only the shared tokens and motion rules (≤ 0.4 s, reduce-motion respected).
 
 ## Non-goals
 
 - **The landing page** (`apps/web/src/app/page.tsx`): the owner is designing it.
-  This project does not edit that file at all. It picks up the new font and navbar
+  This project does not edit that file at all. It picks up the new font and sidebar
   through the shared layout automatically; swapping its button for the new one is
   left to the owner's redesign.
 - **Bengali for the new screens.** New strings are English only. The existing language
@@ -211,7 +241,7 @@ does not need a second request.
 
 - Slow or janky on a cheap Android phone (no heavy JS for motion, no large fonts).
 - Motion that ignores the reduce-motion setting.
-- A lock that loses the learner's place: after sign-up or sign-in they must land on the
+- A sign-in gate that loses the learner's place: after sign-up or sign-in they must land on the
   lesson they clicked (through the interview, if it runs).
 - An interview that blocks learning: it must be skippable at every step and never shown
   automatically twice.
@@ -243,6 +273,8 @@ The owner chose A. B can be added later for a specific spot if ever needed.
 - Visitors can browse; lessons need a free account (Welcome free).
 - Interview: scripted chat (style A), after sign-up, then "how do you want to start".
 - Look: monochrome, matched to the current site (neutral greys plus the one emerald).
+- No lock marking on lessons; clicking one goes straight to sign-in.
+- Smaller markings; a left sidebar with everything in it (draft approved "for now"; more updates may come).
 - Approved mockups: interview look, start choice, signed-out course map.
 - No Bengali for now; motion approach A.
 - The landing page is the owner's to design.
@@ -250,7 +282,6 @@ The owner chose A. B can be added later for a specific spot if ever needed.
 ## My calls (owner can override)
 
 - `00-welcome` is the only free lesson.
-- Locked lessons send visitors to `/register` (not `/login`), with a link across.
 - The interview runs once for existing users too, the next time they open `/learn` or
   a lesson (or sign in), and opening it once counts, even if they leave midway.
 - Skipping the interview saves the answers given so far.
