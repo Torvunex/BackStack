@@ -10,6 +10,7 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   WEB_ORIGIN: z.string().url(),
   PORT: z.coerce.number().int().positive().default(4000),
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
 });
 

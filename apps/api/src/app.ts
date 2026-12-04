@@ -11,10 +11,13 @@ export interface AppDeps {
   webOrigin?: string;
   db?: Db;
   loginLimit?: number;
+  /** Number of reverse-proxy hops to trust for the client IP (0 = none). */
+  trustProxy?: number;
 }
 
 export function createApp(deps: AppDeps) {
   const app = express();
+  if (deps.trustProxy) app.set("trust proxy", deps.trustProxy);
   app.use(helmet());
   app.use(cors({ origin: deps.webOrigin ?? "http://localhost:3000", credentials: true }));
   app.use(cookieParser());
