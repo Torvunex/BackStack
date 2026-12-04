@@ -47,7 +47,8 @@ Buy or reuse a domain and point two subdomains at the hosts. Do not loosen the c
 1. **Database.** Create the managed Postgres and copy its connection string.
 2. **API.** Create a Node service from this repo.
    - Root directory: repo root (npm workspaces)
-   - Build: `npm ci && npm run build --workspace=@backstack/api`
+   - Build: `npm ci --include=dev && npm run build --workspace=@backstack/api`
+     Keep `--include=dev`. The host sets `NODE_ENV=production`, which makes a plain `npm ci` skip dev dependencies, including TypeScript, and the build then fails with `tsc` not found.
    - Start: `npm run start --workspace=@backstack/api`
    - Set the API env vars above.
 3. **Migrate** (once, and after every schema change), with the production `DATABASE_URL` set:
