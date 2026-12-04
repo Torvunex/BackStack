@@ -1,6 +1,6 @@
 import argon2 from "argon2";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lte } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { sessions, users } from "../db/schema.js";
 
@@ -88,4 +88,10 @@ export async function updatePreferences(db: Db, userId: string, prefs: { languag
   }
   const [u] = await db.update(users).set(prefs).where(eq(users.id, userId)).returning();
   return toPublic(u!);
+}
+
+/** Deletes sessions that have expired; they can never be used again. Returns how many. */
+export async function deleteExpiredSessions(db: Db, now = new Date()) {
+  const deleted = await db.delete(sessions).where(lte(sessions.expiresAt, now)).returning({ id: sessions.id });
+  return deleted.length;
 }
