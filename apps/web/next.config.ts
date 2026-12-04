@@ -14,7 +14,7 @@ const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."
 const nextConfig: NextConfig = {
   async rewrites() {
   return [
-    { source: "/api/:path*", destination: `${process.env.API_URL}/api/:path*` },
+    { source: "/api/:path*", destination: `${process.env.API_URL ?? "http://localhost:4000"}/api/:path*` },
   ];
 },
   transpilePackages: ["@backstack/shared"],
