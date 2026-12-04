@@ -26,7 +26,7 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 | Var | Value | Notes |
 |---|---|---|
-| `DATABASE_URL` | Neon **pooled** connection string | Copy it from `.env.neon`, never from chat |
+| `DATABASE_URL` | Neon **pooled** connection string | Copy it from `.env.neon`, never from chat. Use `sslmode=verify-full`, not Neon's default `sslmode=require`: `pg` warns that `require` changes meaning in its next major version, and `verify-full` also checks Neon's certificate |
 | `WEB_ORIGIN` | `https://back-stack.vercel.app` | Exact origin, no trailing slash. It is the CORS allow-origin |
 | `NODE_ENV` | `production` | Turns on the `Secure` cookie flag |
 | `TRUST_PROXY` | `1` | Render puts one proxy in front of the app |
