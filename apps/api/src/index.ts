@@ -6,6 +6,7 @@ const env = loadEnv();
 const app = createApp({
   webOrigin: env.WEB_ORIGIN,
   trustProxy: env.TRUST_PROXY,
+  proxySecret: env.PROXY_SECRET,
   db,
   pingDb: async () => {
     const r = await pool.query("select now() as now");
