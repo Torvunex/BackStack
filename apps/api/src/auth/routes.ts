@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
 import { COOKIE, requireUser } from "./middleware.js";
-import { rateLimitKey } from "./clientIp.js";
+import { rateLimitKey, rateLimitSource } from "./clientIp.js";
 import { createSession, updatePreferences, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
 
 const registerBody = z.object({
@@ -49,7 +49,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
     message: { error: "Too many sign-ups, try again later" },
   });
 
-  r.post("/register", registerLimiter, async (req, res, next) => {
+  r.post("/register", rateLimitSource(opts.proxySecret), registerLimiter, async (req, res, next) => {
     const parsed = registerBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
     try {
@@ -63,7 +63,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
     }
   });
 
-  r.post("/login", loginLimiter, async (req, res, next) => {
+  r.post("/login", rateLimitSource(opts.proxySecret), loginLimiter, async (req, res, next) => {
     const parsed = loginBody.safeParse(req.body);
     const fail = () => res.status(401).json({ error: "Invalid email or password" });
     if (!parsed.success) return fail();

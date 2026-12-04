@@ -87,6 +87,25 @@ describe("auth", () => {
     expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
     expect(statuses[4]).toBe(429);
   });
+  it("reports which address the rate limits use, including on 429s", async () => {
+    const secret = "k".repeat(40);
+    const proxied = createApp({ pingDb: async () => "now", db, loginLimit: 1, registerLimit: 1000, proxySecret: secret });
+    const login = (headers: Record<string, string>) =>
+      request(proxied).post("/api/v1/auth/login").set(headers).send({ email: "n@x.com", password: "wrong-password-1" });
+
+    const viaProxy = await login({ "x-proxy-secret": secret, "x-client-ip": "203.0.113.5" });
+    expect(viaProxy.headers["x-ratelimit-source"]).toBe("visitor");
+    const limited = await login({ "x-proxy-secret": secret, "x-client-ip": "203.0.113.5" });
+    expect(limited.status).toBe(429);
+    expect(limited.headers["x-ratelimit-source"]).toBe("visitor");
+
+    const forged = await login({ "x-proxy-secret": "guess", "x-client-ip": "203.0.113.6" });
+    expect(forged.headers["x-ratelimit-source"]).toBe("connection");
+
+    const reg = await request(proxied).post("/api/v1/auth/register").send(creds);
+    expect(reg.headers["x-ratelimit-source"]).toBe("connection");
+  });
+
   it("rate limits repeated sign-ups per IP", async () => {
     const limited = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 2 });
     const statuses: number[] = [];

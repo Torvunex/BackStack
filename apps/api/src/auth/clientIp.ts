@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-import type { Request } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { ipKeyGenerator } from "express-rate-limit";
 
 /** Headers the web app's proxy adds when it forwards a request to this API. */
@@ -21,6 +21,17 @@ export function proxiedClientIp(req: Request, secret: string | undefined): strin
   const ip = req.get(CLIENT_IP_HEADER)?.trim();
   return ip && isIP(ip) ? ip : null;
 }
+
+/**
+ * Says which address the rate limiter is keyed on, so the proxy setup can be
+ * checked from outside: "visitor" (trusted forwarded IP) or "connection".
+ * Reveals neither the address nor the secret.
+ */
+export const RATE_LIMIT_SOURCE_HEADER = "x-ratelimit-source";
+export const rateLimitSource = (secret: string | undefined) => (req: Request, res: Response, next: NextFunction) => {
+  res.setHeader(RATE_LIMIT_SOURCE_HEADER, proxiedClientIp(req, secret) ? "visitor" : "connection");
+  next();
+};
 
 /** Rate-limit key: the proxied visitor IP when trusted, else the connecting IP. */
 export const rateLimitKey = (secret: string | undefined) => (req: Request) =>
