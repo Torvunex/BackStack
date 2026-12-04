@@ -26,5 +26,8 @@
     "react-dom": "^19.3.1",
     "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }
