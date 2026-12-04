@@ -12,6 +12,11 @@ if (process.env.VERCEL && !process.env.NEXT_PUBLIC_API_URL) {
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const nextConfig: NextConfig = {
+  async rewrites() {
+  return [
+    { source: "/api/:path*", destination: `${process.env.API_URL}/api/:path*` },
+  ];
+},
   transpilePackages: ["@backstack/shared"],
   // Lessons are read from disk at request time, which file tracing cannot see.
   // Bundle them with the lesson routes so they exist in the deployed functions.
