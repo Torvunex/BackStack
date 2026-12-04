@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
 import { COOKIE, requireUser } from "./middleware.js";
+import { rateLimitKey } from "./clientIp.js";
 import { createSession, updatePreferences, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
 
 const registerBody = z.object({
@@ -24,7 +25,7 @@ const prefsBody = z
   .strict();
 const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(128) });
 
-export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; registerLimit: number }) {
+export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; registerLimit: number; proxySecret?: string }) {
   const r = Router();
   const setCookie = (res: Response, token: string, expiresAt: Date) =>
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: opts.secure, expires: expiresAt, path: "/" });
@@ -34,6 +35,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
     limit: opts.loginLimit,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: rateLimitKey(opts.proxySecret),
     message: { error: "Too many attempts, try again later" },
   });
 
@@ -43,6 +45,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
     limit: opts.registerLimit,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: rateLimitKey(opts.proxySecret),
     message: { error: "Too many sign-ups, try again later" },
   });
 

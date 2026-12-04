@@ -13,6 +13,8 @@ export interface AppDeps {
   loginLimit?: number;
   /** Sign-ups allowed per IP per hour. */
   registerLimit?: number;
+  /** Shared with the web proxy; when it matches, rate limits use the forwarded visitor IP. */
+  proxySecret?: string;
   /** Number of reverse-proxy hops to trust for the client IP (0 = none). */
   trustProxy?: number;
 }
@@ -35,7 +37,7 @@ export function createApp(deps: AppDeps) {
   });
 
   if (deps.db) {
-    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10, registerLimit: deps.registerLimit ?? 10 }));
+    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10, registerLimit: deps.registerLimit ?? 10, proxySecret: deps.proxySecret }));
     app.use("/api/v1/progress", progressRouter(deps.db));
   }
 
