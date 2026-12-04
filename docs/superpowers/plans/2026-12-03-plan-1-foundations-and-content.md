@@ -112,8 +112,8 @@
 
 ### Task 11: Deploy
 **Files:** Create `docs/deploy.md`, production env examples.
-- [ ] **Step 1:** Deploy the web app to a free-tier host and the API plus managed Postgres to the cheapest host that fits; set `WEB_ORIGIN` and a production `Secure` cookie.
-- [ ] **Step 2:** Smoke test in production: register, complete a lesson, log out. Record results in `docs/deploy.md`. Commit `docs: deployment notes`.
+- [x] **Step 1:** Deploy the web app to a free-tier host and the API plus managed Postgres to the cheapest host that fits; set `WEB_ORIGIN` and a production `Secure` cookie. *(Done 2026-12-05: web on Vercel, API on Render, Postgres on Neon, all in or near Singapore.)*
+- [x] **Step 2:** Smoke test in production: register, complete a lesson, log out. Record results in `docs/deploy.md`. Commit `docs: deployment notes`. *(Done 2026-12-05; results are in `docs/deploy.md`.)*
 
 ---
 

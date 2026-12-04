@@ -70,4 +70,6 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 ### Results
 
-- **2026-12-05:** steps 1–5 passed with a throwaway account, which was deleted afterwards. Step 6 (per-visitor limits) passed locally with the proxy and secret. It hasn't been checked on the live site yet.
+- **2026-12-05:** steps 1–5 passed on the live site with a throwaway account, which was deleted afterwards. A second throwaway-account run confirmed that made-up lesson slugs get 404 and award no XP.
+- **2026-12-05, step 6:** passed on the live site. Ten wrong passwords got 401 and the eleventh got 429, with `x-ratelimit-source: visitor` on every response. The "different network" half was covered by unit tests and a local run, because the test machine has no second address.
+- **Known limitation:** rate-limit counters live in the API's memory, so they reset whenever Render restarts or redeploys the API, including after it sleeps. One reset happened mid-test, during a deploy.
