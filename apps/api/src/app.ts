@@ -11,6 +11,8 @@ export interface AppDeps {
   webOrigin?: string;
   db?: Db;
   loginLimit?: number;
+  /** Sign-ups allowed per IP per hour. */
+  registerLimit?: number;
   /** Number of reverse-proxy hops to trust for the client IP (0 = none). */
   trustProxy?: number;
 }
@@ -33,7 +35,7 @@ export function createApp(deps: AppDeps) {
   });
 
   if (deps.db) {
-    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10 }));
+    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10, registerLimit: deps.registerLimit ?? 10 }));
     app.use("/api/v1/progress", progressRouter(deps.db));
   }
 

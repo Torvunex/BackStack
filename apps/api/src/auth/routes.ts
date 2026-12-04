@@ -24,7 +24,7 @@ const prefsBody = z
   .strict();
 const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(128) });
 
-export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number }) {
+export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; registerLimit: number }) {
   const r = Router();
   const setCookie = (res: Response, token: string, expiresAt: Date) =>
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: opts.secure, expires: expiresAt, path: "/" });
@@ -37,7 +37,16 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number }
     message: { error: "Too many attempts, try again later" },
   });
 
-  r.post("/register", async (req, res, next) => {
+  // Each sign-up runs a slow password hash, so cap it per IP.
+  const registerLimiter = rateLimit({
+    windowMs: 60 * 60_000,
+    limit: opts.registerLimit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many sign-ups, try again later" },
+  });
+
+  r.post("/register", registerLimiter, async (req, res, next) => {
     const parsed = registerBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
     try {
