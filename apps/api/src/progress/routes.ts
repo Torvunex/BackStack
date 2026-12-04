@@ -6,13 +6,15 @@ import { completeLesson, getProgress } from "./service.js";
 
 const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100);
 
-export function progressRouter(db: Db) {
+/** `lessonSlugs`: the real lessons; anything else gets 404 so XP can only come from real lessons. */
+export function progressRouter(db: Db, lessonSlugs?: ReadonlySet<string>) {
   const r = Router();
   r.use(requireUser(db));
 
   r.post("/lessons/:slug/complete", async (req, res, next) => {
     const slug = slugSchema.safeParse(req.params.slug);
     if (!slug.success) return res.status(400).json({ error: "Invalid lesson slug" });
+    if (lessonSlugs && !lessonSlugs.has(slug.data)) return res.status(404).json({ error: "Unknown lesson" });
     try {
       res.json(await completeLesson(db, req.user!, slug.data));
     } catch (e) {

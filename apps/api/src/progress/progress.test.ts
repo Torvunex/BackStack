@@ -6,7 +6,8 @@ import { dailyActivity } from "../db/schema.js";
 import { computeStreak, localDay } from "./streak.js";
 import { completeLesson } from "./service.js";
 
-const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000 });
+const lessonSlugs = new Set(["what-is-a-server", "l1", "a", "b"]);
+const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000, lessonSlugs });
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
 
 describe("computeStreak", () => {
@@ -78,6 +79,17 @@ describe("progress", () => {
     expect((await request(app).get("/api/v1/progress")).status).toBe(401);
     const { cookie } = await signUp();
     expect((await request(app).post("/api/v1/progress/lessons/Bad Slug!/complete").set("Cookie", cookie)).status).toBe(400);
+  });
+
+  it("rejects lessons that don't exist, without awarding XP or saving progress", async () => {
+    const { cookie } = await signUp();
+    const res = await request(app).post("/api/v1/progress/lessons/made-up-lesson/complete").set("Cookie", cookie);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "Unknown lesson" });
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookie);
+    expect(me.body.user.xp).toBe(0);
+    const progress = await request(app).get("/api/v1/progress").set("Cookie", cookie);
+    expect(progress.body).toEqual({ completed: [], streak: 0 });
   });
 
   it("GET /progress returns completed slugs and the streak", async () => {
