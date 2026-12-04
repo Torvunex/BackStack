@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
@@ -11,6 +11,8 @@ export interface AppDeps {
   webOrigin?: string;
   db?: Db;
   loginLimit?: number;
+  /** Sign-ups allowed per IP per hour. */
+  registerLimit?: number;
   /** Number of reverse-proxy hops to trust for the client IP (0 = none). */
   trustProxy?: number;
 }
@@ -33,9 +35,23 @@ export function createApp(deps: AppDeps) {
   });
 
   if (deps.db) {
-    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10 }));
+    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10, registerLimit: deps.registerLimit ?? 10 }));
     app.use("/api/v1/progress", progressRouter(deps.db));
   }
+
+  // Keep every response JSON; Express's defaults are HTML pages.
+  app.use((_req: Request, res: Response) => {
+    res.status(404).json({ error: "Not found" });
+  });
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status = (err as { status?: number })?.status;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      // Body-parser errors: malformed JSON, oversized body, etc.
+      return res.status(status).json({ error: "Invalid request body" });
+    }
+    console.error(err);
+    res.status(500).json({ error: "Internal server error" });
+  });
 
   return app;
 }

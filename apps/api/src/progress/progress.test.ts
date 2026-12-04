@@ -6,7 +6,7 @@ import { dailyActivity } from "../db/schema.js";
 import { computeStreak, localDay } from "./streak.js";
 import { completeLesson } from "./service.js";
 
-const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000 });
+const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000 });
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
 
 describe("computeStreak", () => {

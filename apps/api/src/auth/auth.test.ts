@@ -5,7 +5,7 @@ import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
 import { sessions } from "../db/schema.js";
 
-const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000 });
+const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000 });
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
 const cookieOf = (res: request.Response) => (res.headers["set-cookie"] as unknown as string[])[0]!.split(";")[0]!;
 
@@ -86,6 +86,14 @@ describe("auth", () => {
     }
     expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
     expect(statuses[4]).toBe(429);
+  });
+  it("rate limits repeated sign-ups per IP", async () => {
+    const limited = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 2 });
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      statuses.push((await request(limited).post("/api/v1/auth/register").send({ ...creds, email: `r${i}@x.com` })).status);
+    }
+    expect(statuses).toEqual([201, 201, 429]);
   });
   it("saves language and theme preferences, and rejects unknown values", async () => {
     const reg = await request(app).post("/api/v1/auth/register").send(creds);

@@ -16,3 +16,18 @@ describe("GET /api/v1/health", () => {
     expect(res.body).toMatchObject({ status: "error", db: "disconnected" });
   });
 });
+
+describe("fallback handlers", () => {
+  const app = createApp({ pingDb: async () => "now" });
+  test("unknown routes return a JSON 404", async () => {
+    const res = await request(app).get("/api/v1/nope");
+    expect(res.status).toBe(404);
+    expect(res.headers["content-type"]).toMatch(/json/);
+    expect(res.body).toEqual({ error: "Not found" });
+  });
+  test("malformed JSON returns a JSON 400, not an HTML page", async () => {
+    const res = await request(app).post("/api/v1/nope").set("content-type", "application/json").send("{bad");
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Invalid request body" });
+  });
+});
