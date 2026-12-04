@@ -1,0 +1,58 @@
+---
+slug: "02-client-and-server"
+order: 2
+title:
+  en: "Clients and servers"
+summary: "The two roles every web conversation is built on."
+estimatedMinutes: 6
+---
+
+**Goal:** tell a client from a server, and say what a backend is responsible for.
+
+## Two roles
+
+Almost everything on the web is a conversation with two roles:
+
+- A **client** asks for something. Examples: your browser, a phone app.
+- A **server** answers. It is a program running on a computer that stays on and waits for requests.
+
+"Server" can mean the computer or the program on it. In this course, it usually means the program.
+
+The client always speaks first. A server never sends you a page you didn't ask for; it only responds. (There are tricks for pushing updates later, but they still begin with a request from the client.)
+
+## Frontend and backend
+
+- The **frontend** is the part that runs on the user's device: buttons, text, colours.
+- The **backend** is the part that runs on the server: storing data, checking who you are, applying the rules.
+
+Why not do everything in the frontend? Because anything on the user's device can be seen and changed by the user. The backend is where you keep secrets and enforce rules, such as "you can't read someone else's messages".
+
+## Ports
+
+One computer can run many server programs at once, such as a web server and a database. A **port** is a number that says which program a request is for. Web servers normally listen on port 80 (plain) or 443 (secure). While developing, you will often see addresses like `localhost:4000`. That means "this computer, port 4000".
+
+## Worked example: a weather app
+
+You open a weather app and it shows today's forecast.
+
+1. The app (the client) sends a request to a weather server: "Give me the forecast for Dhaka."
+2. The server's code looks up the forecast in its database.
+3. The server sends back the data.
+4. The app (the client) displays it nicely.
+
+The app didn't know the forecast. It asked. And the server didn't draw anything on your screen; it only sent data. Each side has one job.
+
+## Check yourself
+
+1. Which side always sends the first message, the client or the server?
+2. Why do we enforce rules like "you can't read someone else's messages" on the backend and not the frontend?
+3. What does `localhost:4000` mean?
+
+<details>
+<summary>Answers</summary>
+
+1. The client.
+2. Code on the user's device can be inspected and changed by the user, so it can't be trusted to enforce rules. The server is under your control.
+3. This same computer, on port 4000, where one specific program is listening.
+
+</details>

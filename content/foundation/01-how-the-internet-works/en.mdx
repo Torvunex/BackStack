@@ -1,0 +1,54 @@
+---
+slug: "01-how-the-internet-works"
+order: 1
+title:
+  en: "How the internet works"
+summary: "What really happens between typing an address and seeing a page."
+estimatedMinutes: 6
+---
+
+**Goal:** explain, in plain words, how your device finds another computer on the internet and gets a page back.
+
+## The internet is computers talking
+
+The internet is a huge number of computers connected by cables, fibre and radio. Your phone is one of them. The computer that holds a website is another. Everything you do online is one computer asking another computer for something and getting an answer.
+
+## Addresses
+
+For computers to find each other, each one has an **IP address**, a number such as `203.0.113.7`. It works like a house address: it tells the network where to deliver things.
+
+People don't remember numbers, so we use names such as `example.com`. A system called **DNS** (the Domain Name System) works like a phone book. You give it a name, and it gives back the IP address.
+
+## Packets
+
+Data doesn't travel as one big lump. It is cut into small pieces called **packets**. Each packet carries a piece of the data plus the address it is going to. Packets travel through many **routers**, which are machines that pass each packet one step closer to its destination. At the end, the pieces are put back together in the right order.
+
+This is why the internet keeps working even when one cable or router fails: packets can take another route.
+
+## Worked example: opening a web page
+
+You type `example.com` into your browser and press Enter. In a fraction of a second:
+
+1. Your browser asks DNS: "What is the IP address of `example.com`?"
+2. DNS answers with an address, say `203.0.113.7`. (This is a made-up address reserved for examples.)
+3. Your browser opens a connection to that address and sends a **request**: "Please send me the home page."
+4. The request travels as packets across several routers to the computer at that address.
+5. That computer, called a **server**, builds an answer, the **response**, and sends it back as packets.
+6. Your browser puts the packets together and draws the page.
+
+The backend work you will learn in this course happens in step 5: the code that decides what the response contains.
+
+## Check yourself
+
+1. What does DNS do?
+2. Why is data split into packets?
+3. In the example, which step is the backend's job?
+
+<details>
+<summary>Answers</summary>
+
+1. It turns a name like `example.com` into an IP address.
+2. Small packets can take different routes and be re-sent if one is lost, so the network keeps working when parts fail.
+3. Step 5, where the server builds the response.
+
+</details>

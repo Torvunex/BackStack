@@ -1,60 +1,31 @@
 @import "tailwindcss";
 
-:root {
-  --bg-primary: #f5f2eb;
-  /* Warm Beige paper */
-  --bg-surface: #ebe6da;
-  /* Card / navbar surface */
-  --bg-terminal: #111114;
-  /* Always-dark terminal drawer */
-  --text-primary: #141413;
-  /* Deep ink black */
-  --text-muted: #5c584f;
-  --border-subtle: #d4cec0;
+/* Explicit theme choice via data-theme; "system" follows the OS preference. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-  /* Semantic Action Colors */
-  --action-green: #16a34a;
-  /* Run / Pass / 200 OK */
-  --action-blue: #2563eb;
-  /* Primary / Learn / GET */
-  --action-red: #dc2626;
-  /* Reset / Delete / 4xx-5xx */
+:root { color-scheme: light; --bg: #ffffff; --fg: #171717; }
+[data-theme="dark"] { color-scheme: dark; --bg: #0a0a0a; --fg: #ededed; }
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] { color-scheme: dark; --bg: #0a0a0a; --fg: #ededed; }
 }
+body { background: var(--bg); color: var(--fg); }
 
-[data-theme="dark"] {
-  --bg-primary: #0d0d0f;
-  /* Obsidian */
-  --bg-surface: #16161a;
-  /* Charcoal surface */
-  --bg-terminal: #09090b;
-  --text-primary: #ece8df;
-  /* Warm chalk */
-  --text-muted: #9a958c;
-  --border-subtle: #27272e;
+/* Lesson body (rendered MDX) */
+.lesson { line-height: 1.7; }
+.lesson h1, .lesson h2, .lesson h3 { font-weight: 700; margin: 1.6em 0 0.5em; }
+.lesson h1 { font-size: 1.6rem; } .lesson h2 { font-size: 1.3rem; } .lesson h3 { font-size: 1.1rem; }
+.lesson p, .lesson ul, .lesson ol, .lesson pre, .lesson blockquote { margin: 0.9em 0; }
+.lesson ul { list-style: disc; padding-left: 1.5em; } .lesson ol { list-style: decimal; padding-left: 1.5em; }
+.lesson code { background: color-mix(in srgb, currentColor 10%, transparent); padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.9em; }
+.lesson pre { background: color-mix(in srgb, currentColor 8%, transparent); padding: 0.9em 1em; border-radius: 6px; overflow-x: auto; }
+.lesson pre code { background: none; padding: 0; }
+.lesson blockquote { border-left: 3px solid currentColor; padding-left: 1em; opacity: 0.85; }
+.lesson a { text-decoration: underline; }
 
-  --action-green: #22c55e;
-  --action-blue: #3b82f6;
-  --action-red: #ef4444;
-}
-
-@theme inline {
-  --color-bg: var(--bg-primary);
-  --color-surface: var(--bg-surface);
-  --color-terminal: var(--bg-terminal);
-  --color-ink: var(--text-primary);
-  --color-muted: var(--text-muted);
-  --color-border: var(--border-subtle);
-
-  --color-action-green: var(--action-green);
-  --color-action-blue: var(--action-blue);
-  --color-action-red: var(--action-red);
-
-  --font-sans: var(--font-geist-sans), var(--font-bangla), sans-serif;
-  --font-mono: var(--font-geist-mono), monospace;
-}
-
-body {
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
+.lesson table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; }
+.lesson th, .lesson td { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.4em 0.7em; text-align: left; }
+.lesson th { background: color-mix(in srgb, currentColor 8%, transparent); }
+.lesson details { margin: 1em 0; padding: 0.6em 1em; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; }
+.lesson summary { cursor: pointer; font-weight: 600; }
+.lesson input[type="checkbox"] { margin-right: 0.5em; }
+.lesson li.task-list-item { list-style: none; margin-left: -1.5em; }

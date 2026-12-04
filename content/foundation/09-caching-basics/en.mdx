@@ -1,0 +1,68 @@
+---
+slug: "09-caching-basics"
+order: 9
+title:
+  en: "Caching basics"
+summary: "Keeping a copy of an answer so you don't have to work it out again."
+estimatedMinutes: 7
+---
+
+**Goal:** explain what a cache is, where caches live, and the trade-off they bring.
+
+## The idea
+
+Some work is slow: running a big database query, calling another service, sending a large image across the world. If many people ask for the same result, doing the work every time is wasteful. A **cache** keeps a copy of a result so the next request can reuse it. Reading the copy is much faster than repeating the work.
+
+A cache is a trade: you gain speed and lower load, but you risk showing **stale** data, a copy that is out of date.
+
+## Where caches live
+
+A response can be cached at several places on its way:
+
+1. **The browser**: it keeps files like images and scripts so repeat visits are instant.
+2. **A CDN** (Content Delivery Network): servers around the world that keep copies near users, so a visitor in Dhaka doesn't wait for a server in another continent.
+3. **The backend's memory or a store such as Redis**: it keeps results of expensive work between requests.
+4. **The database**: it keeps recently used data in memory too.
+
+## Telling caches what to do
+
+The server controls browser and CDN caching with the `Cache-Control` header:
+
+```
+Cache-Control: max-age=3600
+```
+
+This says "you may reuse this response for 3600 seconds (one hour) without asking again." After that, the copy is *expired* and the client asks again. The value `no-store` means "never keep a copy", which is right for private data such as a user's account page.
+
+## Staleness and invalidation
+
+How long is it safe to reuse a copy? That depends on how fast the data changes:
+
+- A logo: it may change once a year, so cache for a long time.
+- A news home page: cache for a minute.
+- A user's bank balance: don't cache it where others could see it, and be very careful anywhere else.
+
+You can also **invalidate** a cache, which means deleting a copy when the real data changes. Doing that correctly across many caches is hard. A famous saying in computing puts it as one of the two hard problems, so prefer short lifetimes unless you really need more.
+
+## Worked example: a product page
+
+A shop's product page shows a name, a photo and a price. Each request reads the database.
+
+- The **photo** never changes, so give it `max-age` of a year. After the first load, browsers and the CDN serve it without bothering your server.
+- The **product details** change a few times a day. Cache them on the backend for 60 seconds, so a flood of visitors causes one database query a minute instead of thousands.
+- When the shop owner changes a price, the backend deletes that product's cached copy, so the next visitor sees the new price straight away.
+
+## Check yourself
+
+1. What is the main risk of caching?
+2. What does `Cache-Control: max-age=60` tell a client?
+3. Why shouldn't a user's private account page be cached by a shared cache such as a CDN?
+
+<details>
+<summary>Answers</summary>
+
+1. Serving stale data: a copy that no longer matches the real data.
+2. It may reuse the response for 60 seconds before asking the server again.
+3. A shared cache could hand one user's private page to another user. Use `Cache-Control: no-store` or `private` for such responses.
+
+</details>

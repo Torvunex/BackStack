@@ -1,0 +1,32 @@
+import { Router } from "express";
+import { z } from "zod";
+import type { Db } from "../db/index.js";
+import { requireUser } from "../auth/middleware.js";
+import { completeLesson, getProgress } from "./service.js";
+
+const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100);
+
+export function progressRouter(db: Db) {
+  const r = Router();
+  r.use(requireUser(db));
+
+  r.post("/lessons/:slug/complete", async (req, res, next) => {
+    const slug = slugSchema.safeParse(req.params.slug);
+    if (!slug.success) return res.status(400).json({ error: "Invalid lesson slug" });
+    try {
+      res.json(await completeLesson(db, req.user!, slug.data));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  r.get("/", async (req, res, next) => {
+    try {
+      res.json(await getProgress(db, req.user!));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  return r;
+}

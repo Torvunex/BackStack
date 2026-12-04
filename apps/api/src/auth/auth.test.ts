@@ -1,0 +1,101 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import request from "supertest";
+import { eq } from "drizzle-orm";
+import { createApp } from "../app.js";
+import { db, pool } from "../db/index.js";
+import { sessions } from "../db/schema.js";
+
+const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000 });
+const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
+const cookieOf = (res: request.Response) => (res.headers["set-cookie"] as unknown as string[])[0]!.split(";")[0]!;
+
+describe("auth", () => {
+  beforeEach(async () => {
+    await pool.query("TRUNCATE users CASCADE");
+  });
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("registers then /me returns the user", async () => {
+    const reg = await request(app).post("/api/v1/auth/register").send(creds);
+    expect(reg.status).toBe(201);
+    expect(reg.headers["set-cookie"]![0]).toMatch(/bs_session=.*HttpOnly.*SameSite=Lax/i);
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookieOf(reg));
+    expect(me.status).toBe(200);
+    expect(me.body.user).toMatchObject({ email: "a@x.com", displayName: "Ann", timezone: "Asia/Dhaka", xp: 0 });
+    expect(me.body.user.passwordHash).toBeUndefined();
+  });
+
+  it("rejects a duplicate email in a different case with 409", async () => {
+    await request(app).post("/api/v1/auth/register").send(creds);
+    const res = await request(app).post("/api/v1/auth/register").send({ ...creds, email: "A@X.COM" });
+    expect(res.status).toBe(409);
+  });
+
+  it("returns 400 for passwords under 10 or over 128 characters", async () => {
+    for (const password of ["short", "x".repeat(129)]) {
+      const res = await request(app).post("/api/v1/auth/register").send({ ...creds, password });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("returns the same generic 401 for a wrong password and an unknown email", async () => {
+    await request(app).post("/api/v1/auth/register").send(creds);
+    const wrong = await request(app).post("/api/v1/auth/login").send({ email: "a@x.com", password: "wrong-password-1" });
+    const unknown = await request(app).post("/api/v1/auth/login").send({ email: "n@x.com", password: "wrong-password-1" });
+    expect(wrong.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    expect(wrong.body).toEqual(unknown.body);
+  });
+
+  it("logs in with correct credentials", async () => {
+    await request(app).post("/api/v1/auth/register").send(creds);
+    const res = await request(app).post("/api/v1/auth/login").send({ email: "A@x.com", password: creds.password });
+    expect(res.status).toBe(200);
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookieOf(res));
+    expect(me.status).toBe(200);
+  });
+
+  it("logout invalidates the old cookie", async () => {
+    const reg = await request(app).post("/api/v1/auth/register").send(creds);
+    const cookie = cookieOf(reg);
+    expect((await request(app).post("/api/v1/auth/logout").set("Cookie", cookie)).status).toBe(204);
+    expect((await request(app).get("/api/v1/auth/me").set("Cookie", cookie)).status).toBe(401);
+  });
+
+  it("returns 401 for an expired session", async () => {
+    const reg = await request(app).post("/api/v1/auth/register").send(creds);
+    await db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) });
+    expect((await request(app).get("/api/v1/auth/me").set("Cookie", cookieOf(reg))).status).toBe(401);
+  });
+
+  it("returns 401 with no cookie, and never stores the raw token", async () => {
+    expect((await request(app).get("/api/v1/auth/me")).status).toBe(401);
+    const reg = await request(app).post("/api/v1/auth/register").send(creds);
+    const raw = cookieOf(reg).split("=")[1]!;
+    const rows = await db.select().from(sessions).where(eq(sessions.tokenHash, raw));
+    expect(rows).toHaveLength(0);
+  });
+
+  it("rate limits repeated login attempts per IP", async () => {
+    const limited = createApp({ pingDb: async () => "now", db, loginLimit: 3 });
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      statuses.push((await request(limited).post("/api/v1/auth/login").send({ email: "n@x.com", password: "wrong-password-1" })).status);
+    }
+    expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
+    expect(statuses[4]).toBe(429);
+  });
+  it("saves language and theme preferences, and rejects unknown values", async () => {
+    const reg = await request(app).post("/api/v1/auth/register").send(creds);
+    const cookie = cookieOf(reg);
+    const ok = await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send({ language: "bn", theme: "dark" });
+    expect(ok.status).toBe(200);
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookie);
+    expect(me.body.user).toMatchObject({ language: "bn", theme: "dark" });
+    const bad = await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send({ language: "fr" });
+    expect(bad.status).toBe(400);
+    expect((await request(app).patch("/api/v1/auth/preferences").send({ theme: "dark" })).status).toBe(401);
+  });
+});

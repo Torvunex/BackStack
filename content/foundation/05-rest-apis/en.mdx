@@ -1,0 +1,71 @@
+---
+slug: "05-rest-apis"
+order: 5
+title:
+  en: "REST APIs"
+summary: "A common, predictable way to design the addresses and actions of a backend."
+estimatedMinutes: 8
+---
+
+**Goal:** read and design a small REST API using resources, URLs and methods.
+
+## What an API is
+
+An **API** (Application Programming Interface) is the set of requests a backend agrees to answer. Your frontend, a phone app or another company's program can all use it. Think of it as the backend's menu: it lists what you can order and how to ask for it.
+
+**REST** is a popular style for designing web APIs. It is a set of habits, not a law, and it makes APIs easy to guess.
+
+## Resources are nouns
+
+In REST you think about **resources**, the things your app is about: books, users, orders. Each gets a URL made of nouns, normally plural:
+
+- `/books` is the collection of all books.
+- `/books/7` is one book, the one with id 7.
+
+The **method** says what to do with the resource, so the URL does not need verbs:
+
+| Request | Meaning |
+| --- | --- |
+| `GET /books` | List books |
+| `GET /books/7` | Read book 7 |
+| `POST /books` | Create a new book |
+| `PUT /books/7` | Replace book 7 with the data sent |
+| `PATCH /books/7` | Change only some fields of book 7 |
+| `DELETE /books/7` | Delete book 7 |
+
+Compare the habit to avoid: `POST /deleteBook?id=7`. It hides the action in the URL, and every API would invent its own names.
+
+## Safe and repeatable requests
+
+`GET` only reads, so calling it ten times changes nothing. `PUT` and `DELETE` are **idempotent**: doing them twice leaves the same final state as doing them once. `POST` is not: sending it twice usually creates two books. This matters when a network error makes a client wonder "did my request go through?".
+
+## Relationships and filters
+
+Things that belong to something else can be nested: `GET /users/3/orders` lists the orders of user 3. Options such as searching or paging go in the query string after a question mark: `GET /books?author=Tagore&page=2`.
+
+## Worked example: a library API
+
+A small library app needs these requests:
+
+1. Show all books: `GET /books` → `200` with a list.
+2. Open one: `GET /books/7` → `200`, or `404` if there is no book 7.
+3. Add one: `POST /books` with a JSON body → `201`, or `400` if the title is missing.
+4. Fix a typo in the title: `PATCH /books/7` → `200`.
+5. Remove one: `DELETE /books/7` → `204`.
+
+Every row reuses the same noun and a different method. Once you know one resource, you can guess the rest.
+
+## Check yourself
+
+1. Why is `GET /getBooks` considered poor REST style?
+2. What is the difference between `PUT` and `PATCH`?
+3. Which method is not idempotent, and why does that matter?
+
+<details>
+<summary>Answers</summary>
+
+1. The action is already expressed by the method, so the URL should only name the resource: `GET /books`.
+2. `PUT` replaces the whole resource; `PATCH` changes only the fields you send.
+3. `POST`. Repeating it can create duplicates, so a client must be careful about blindly retrying it.
+
+</details>

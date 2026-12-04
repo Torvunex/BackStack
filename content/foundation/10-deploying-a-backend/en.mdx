@@ -1,0 +1,64 @@
+---
+slug: "10-deploying-a-backend"
+order: 10
+title:
+  en: "Deploying a backend"
+summary: "Taking a backend from your laptop to a server where real people can use it."
+estimatedMinutes: 9
+---
+
+**Goal:** list what changes when a backend moves from your own computer to production, and the checks that make a launch safe.
+
+## Development and production
+
+On your laptop (**development**) only you use the app, mistakes are cheap and the data is fake. In **production**, real people depend on it, so it must be reachable all the time, kept secure and recoverable. Deploying is the work of getting from the first to the second.
+
+## What a deployment needs
+
+1. **A computer that stays on.** This can be a rented virtual server, a container platform or a managed hosting service. You choose how much of it you want to manage yourself.
+2. **A build and a start step.** The code is prepared once (installed, compiled) and then run as a long-lived process that listens on a port.
+3. **A production database.** Not a file on your laptop: a managed database with regular **backups**. A backup you have never tried to restore is only a hope, so test restoring.
+4. **A public address with HTTPS.** A domain name points to the server through DNS, and a certificate enables HTTPS so traffic is encrypted.
+5. **Configuration kept outside the code.** See below.
+
+## Configuration and secrets
+
+The same code must run in development and production with different settings, such as the database address. These are passed in as **environment variables** and not written into the code. **Secrets** such as database passwords and API keys must never be committed to your repository: anyone who can read the code could read them. Keep them in the platform's secret store, and give each environment its own.
+
+## Watching a live service
+
+Once it is live, you need to know when something goes wrong, ideally before users tell you:
+
+- **Logs**: a written record of what the program did and which errors it hit.
+- **A health check**: a simple request such as `GET /health` that answers `200` when the app and its database are fine. Platforms use it to notice a broken instance and restart it.
+- **Alerts** on errors and slow responses.
+
+## Shipping changes safely
+
+Prefer small releases that you can undo. Keep the previous version available so you can **roll back** quickly if the new one misbehaves. Changes to the database structure need extra care, because the old and new code may both run for a short time. Add new columns before code needs them, and remove old ones only after nothing uses them.
+
+## Worked example: a launch checklist
+
+Before pointing real users at a new backend, check each item:
+
+- [ ] The app starts from a clean checkout using only the documented build and start steps.
+- [ ] Every setting comes from environment variables, and no secret is in the repository.
+- [ ] The production database exists, is backed up, and a restore has been tested.
+- [ ] The site loads over HTTPS and `GET /health` returns `200`.
+- [ ] Errors are logged somewhere you can read.
+- [ ] You know how to roll back, and you have tried it once.
+
+## Check yourself
+
+1. Why are secrets kept in environment variables or a secret store instead of the code?
+2. What is a health check for?
+3. Why test restoring a backup?
+
+<details>
+<summary>Answers</summary>
+
+1. Code is shared and stored in version history, so anyone with access could read a secret in it. Environment variables let each environment have its own private values.
+2. It lets people and platforms see automatically whether the app is working, and restart it if not.
+3. Only a successful restore proves the backup is usable when you actually need it.
+
+</details>

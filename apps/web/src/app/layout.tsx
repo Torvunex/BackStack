@@ -1,43 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Hind_Siliguri } from "next/font/google";
+import { getPrefs } from "@/lib/prefsServer";
+import { getUser } from "@/lib/session";
+import { Navbar } from "@/components/Navbar";
 import "./globals.css";
-import { AppPreferencesProvider } from "@/components/providers/AppPreferencesProvider";
-import { Navbar } from "@/components/layout/Navbar";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+export const metadata: Metadata = { title: "BackStack", description: "Learn backend development step by step." };
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-const banglaFont = Hind_Siliguri({
-  variable: "--font-bangla",
-  weight: ["400", "500", "600", "700"],
-  subsets: ["bengali", "latin"],
-});
-
-export const metadata: Metadata = {
-  title: "BackStack — Backend Engineering Community & Lab",
-  description: "Learn backend engineering with live simulations, Bangla/English lessons, and terminal challenges.",
-};
-
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const [{ lang, theme }, user] = await Promise.all([getPrefs(), getUser()]);
   return (
-    <html
-      lang="en"
-      data-theme="beige"
-      suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${banglaFont.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">
-        <AppPreferencesProvider>
-          <Navbar />
-          <main className="flex-1">{children}</main>
-        </AppPreferencesProvider>
+    <html lang={lang} data-theme={theme}>
+      <body>
+        <Navbar lang={lang} theme={theme} user={user} />
+        <main className="mx-auto max-w-5xl px-4 py-10">{children}</main>
       </body>
     </html>
   );
