@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
 import { sessions } from "../db/schema.js";
+import { createSession, deleteExpiredSessions } from "./service.js";
 
 const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000 });
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
@@ -68,6 +69,19 @@ describe("auth", () => {
     const reg = await request(app).post("/api/v1/auth/register").send(creds);
     await db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) });
     expect((await request(app).get("/api/v1/auth/me").set("Cookie", cookieOf(reg))).status).toBe(401);
+  });
+
+  it("cleanup deletes expired sessions and keeps live ones", async () => {
+    const reg = await request(app).post("/api/v1/auth/register").send(creds);
+    const live = cookieOf(reg);
+    const userId = reg.body.user.id as string;
+    await createSession(db, userId, -1); // expired a day ago
+    await createSession(db, userId, -30);
+
+    expect(await deleteExpiredSessions(db)).toBe(2);
+    expect(await db.select().from(sessions)).toHaveLength(1);
+    expect((await request(app).get("/api/v1/auth/me").set("Cookie", live)).status).toBe(200);
+    expect(await deleteExpiredSessions(db)).toBe(0);
   });
 
   it("returns 401 with no cookie, and never stores the raw token", async () => {
