@@ -1,0 +1,277 @@
+---
+slug: "09-designing-your-tables"
+order: 9
+section: 3
+title:
+  en: "Designing your tables"
+summary: "Write a schema.sql for users, notes and sessions, run it, and change a table safely with numbered migration files."
+estimatedMinutes: 15
+challenges: ["05-persist-notes"]
+quiz:
+  - q: "Why does the notes table have a user_id column that references users(id)?"
+    options: ["So notes load faster", "So each note belongs to one user, and the database refuses a note for a user that does not exist", "So two users can never write the same note"]
+    answer: 1
+    why: "user_id is a foreign key. It links every note to its owner, and the database checks that the owner is real. Later you will use it to show each user only their own notes."
+  - q: "The email column is declared unique. What happens when you insert a second user with an email that already exists?"
+    options: ["The old user is replaced", "Both rows are saved", "The database refuses the insert with an error"]
+    answer: 2
+    why: "A unique column cannot hold the same value twice. The database enforces it, even if your code forgets to check."
+  - q: "A table already holds real data and you need a new column. What is the safe way?"
+    options: ["Edit schema.sql and run it again", "Write a new numbered .sql file that adds the column, and leave the old files alone", "Drop the table and create it again"]
+    answer: 1
+    why: "Old files describe what already happened. A new numbered file with alter table changes the table step by step and keeps the data."
+  - q: "Why does the new created_at column have a default of now()?"
+    options: ["So rows that already exist get a value, and new rows need no extra code", "So the column is faster to search", "So users can choose their own time"]
+    answer: 0
+    why: "The column is not null, so every old row needs a value. The default fills it in, and every new row gets the time it was created."
+---
+
+**Goal:** write a `schema.sql` that creates the tables for users, notes and sessions, run it, and change a table later with a numbered migration file.
+
+In T8 you made one table by hand in the SQL Editor. That does not scale. If you lose the database, or a friend wants to run your project, nobody remembers what you typed. So you keep the table definitions in a file, in your project, in Git. This file is called the **schema**: the shape of your database.
+
+By the end of Section 4, BackStack's backend has users who sign up and sign in and keep their own notes. This lesson builds the tables for all of it.
+
+## Three tables
+
+| Table | One row is | Columns |
+|---|---|---|
+| `users` | one person with an account | `id`, `email`, `password_hash`, `name` |
+| `notes` | one note | `id`, `user_id`, `text` |
+| `sessions` | one signed-in device | `token_hash`, `user_id`, `expires_at` |
+
+Nothing uses `users` and `sessions` yet. Section 4 teaches sign-up and sign-in, and fills them in. Create the tables now so the design is ready.
+
+## The schema file
+
+Make a new project folder (copy the setup from T8: the `.env` file, `.gitignore`, and the install for your language). Create `schema.sql`:
+
+```sql
+-- schema.sql
+
+create table users (
+  id serial primary key,
+  email text not null unique,
+  password_hash text not null,
+  name text not null
+);
+
+create table notes (
+  id serial primary key,
+  user_id integer not null references users (id) on delete cascade,
+  text text not null
+);
+
+create table sessions (
+  token_hash text primary key,
+  user_id integer not null references users (id) on delete cascade,
+  expires_at timestamptz not null
+);
+```
+
+`--` starts a comment in SQL, like `#` in Python.
+
+## Choosing a type for each column
+
+Every column has a type, and the database refuses anything else.
+
+- **`id serial primary key`** is a whole number that the database counts up for you, and a row's unique name. You already used it in T8.
+- **`text`** holds any length of text. Emails, names and notes are all `text`.
+- **`not null`** means the value is required. Almost every column here has it, because a user without an email or a note without text would be broken data.
+- **`email text not null unique`**: `unique` means no two rows can have the same email. The database enforces this, even if two sign-up requests arrive at the same moment and your code checked too late. In T10 you will answer `409` when it happens.
+- **`password_hash`** will never hold a password. It will hold a scrambled version of it that cannot be turned back. Section 4 shows how. For now it is just a `text` column.
+- **`token_hash`** in `sessions` is the same idea for a login token: the table will store a scrambled form, never the token itself. It is the **primary key** of its table, because each session has one different token.
+- **`expires_at timestamptz`** is a date and time. `timestamptz` means "timestamp with time zone", so the moment is exact wherever the server runs. A session stops working after this time.
+- **`user_id integer`** is a whole number, the same type as `users.id`, because it will hold a user's `id`.
+
+## Keys: how tables point at each other
+
+A **primary key** names one row in its own table. A **foreign key** is a column that holds the primary key of a row in another table. In `notes`:
+
+```sql
+user_id integer not null references users (id) on delete cascade
+```
+
+This says: the number in `user_id` must be the `id` of a real row in `users`. That one column is why the design works:
+
+- **Every note has an owner.** Without `user_id`, all notes would be one big pile. With it, `select id, text from notes where user_id = $1` returns only one person's notes. Section 4 uses exactly this to show each user only their own data.
+- **The database checks it.** Inserting a note for user number 999 when that user does not exist is refused. You cannot end up with notes that belong to nobody.
+- **You store each fact once.** The note holds a number, not the user's name and email. Change the name in one place and every note is up to date.
+- **`on delete cascade`** says what happens when the user is deleted: their notes (and sessions) are deleted with them. Without it, the database would refuse to delete a user who still has notes.
+
+`sessions.user_id` works the same way: each session belongs to one user.
+
+The order matters. `users` comes first, because `notes` and `sessions` point at it. A table cannot reference one that does not exist yet.
+
+## Run the schema
+
+Your project needs a tiny script that sends a `.sql` file to the database. (You can also paste the file into the Neon SQL Editor. A script saves you pasting every time, and you will use it for migrations too.)
+
+<Code node>
+
+```ts
+// run-sql.ts
+import { readFile } from "node:fs/promises";
+import { Pool } from "pg";
+
+async function main() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL is not set. Put it in your .env file.");
+  }
+  const file = process.argv[2];
+  if (!file) {
+    throw new Error("Usage: npx tsx --env-file=.env run-sql.ts <file.sql>");
+  }
+
+  const sql = await readFile(file, "utf8");
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query(sql);
+    console.log(`Applied ${file}`);
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# run_sql.py
+import os
+import sys
+from pathlib import Path
+
+import psycopg
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def main():
+    database_url = os.environ["DATABASE_URL"]
+    if len(sys.argv) < 2:
+        sys.exit("Usage: python run_sql.py <file.sql>")
+
+    file = sys.argv[1]
+    sql = Path(file).read_text(encoding="utf-8")
+    with psycopg.connect(database_url) as conn:
+        conn.execute(sql)
+    print(f"Applied {file}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        sys.exit(str(error))
+```
+
+</Code>
+
+It reads the file you name and sends its whole text to the database. Postgres runs a file sent in one go as one unit: if any statement fails, none of them are applied, so you never end up with half a schema.
+
+You have to start from a database that does not already have a `notes` table, or `create table notes` fails with "relation already exists". The T8 table is just practice data. You can either create a fresh free Neon project for this lesson and copy its new connection string into `.env`, or run `drop table notes;` in the SQL Editor first. `drop table` deletes the table and everything in it for good. It is fine for practice rows, and you must never run it casually on a database that holds real data.
+
+Run the schema:
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env run-sql.ts schema.sql
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python run_sql.py schema.sql
+```
+
+</Code>
+
+You should see `Applied schema.sql`. Open the Neon SQL Editor and check the tables exist:
+
+```sql
+select table_name from information_schema.tables where table_schema = 'public';
+```
+
+Now see the keys work. Run these in the SQL Editor, one at a time:
+
+```sql
+insert into notes (user_id, text) values (999, 'a note for nobody');
+```
+
+The database refuses it, because there is no user 999. Then:
+
+```sql
+insert into users (email, password_hash, name) values ('a@example.com', 'not-a-real-hash', 'Asha');
+insert into users (email, password_hash, name) values ('a@example.com', 'not-a-real-hash', 'Asha again');
+```
+
+The first works. The second fails, because the email is `unique`. (The hash text is a made-up placeholder, only for this experiment.)
+
+## Changing a table safely: migrations
+
+A week later you want each note to remember when it was created. The table already has rows. What do you do?
+
+You must **not** edit `schema.sql` and run it again. `create table` fails when the table exists, and dropping the table would delete everyone's notes. Instead you write a **migration**: a small, numbered `.sql` file that changes the database from one version to the next. Create `002_add_created_at.sql`:
+
+```sql
+-- 002_add_created_at.sql
+
+alter table notes
+  add column created_at timestamptz not null default now();
+```
+
+- `alter table` changes a table that already exists.
+- `add column` adds the new column to every existing row.
+- `not null default now()` fills the new column. `now()` is the current time. Without a default, a `not null` column cannot be added to a table that has rows, because the old rows would have no value for it. Old rows get the time of the migration. New rows get the time they are created, and your insert code does not change at all.
+
+Run it the same way:
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env run-sql.ts 002_add_created_at.sql
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python run_sql.py 002_add_created_at.sql
+```
+
+</Code>
+
+The habits that make migrations safe:
+
+1. **Never edit a file after it has been run.** The old files are a record of what happened. If you made a mistake, write a new file that fixes it.
+2. **Number the files.** `schema.sql` is the first step. The next is `002_...`, then `003_...`. Anyone can start with an empty database and run the files in order to get exactly your database.
+3. **One small change per file.** Easy to read, easy to find when something goes wrong.
+4. **Try it on a copy first.** A free Neon project you can throw away is a good place.
+5. **Keep them in Git**, next to the code that needs the change.
+
+## Your challenge
+
+Open `05-persist-notes` in the Lab and read its statement. It asks for the notes API from T8: your server, reading `DATABASE_URL`, saving notes with `POST /notes` and listing them with `GET /notes`. Read what the statement says about how its database is prepared, and use the T8 server code for the challenge.
+
+Note that once your own database has the new `notes` table, the T8 server's insert fails, because that table now also needs a `user_id`. That is expected. In Section 4 the sign-in system supplies the user, and the notes routes will start using `user_id`.
+
+## Try it
+
+1. Create the three tables and run the two experiments above. What exact error does the database give for user 999, and for the repeated email?
+2. Insert a user, then a note with that user's `id`. Use `select id, text from notes where user_id = 1`. Then delete the user with `delete from users where id = 1;` and select the notes again. What happened to the note, and which part of the schema caused it?
+3. Write `003_add_note_title.sql` that adds a `title` column of type `text` to `notes`. It needs `not null default ''` so that old rows are valid. Run it and check the column with a `select`.
+4. Run `002_add_created_at.sql` a second time. What happens, and why? What does that tell you about remembering which migration files already ran?
