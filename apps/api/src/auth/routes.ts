@@ -2,13 +2,14 @@ import { Router, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
+import { passwordSchema } from "@backstack/shared";
 import { COOKIE, requireUser } from "./middleware.js";
 import { rateLimitKey, rateLimitSource } from "./clientIp.js";
 import { createSession, updatePreferences, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
 
 const registerBody = z.object({
   email: z.string().trim().email().max(254),
-  password: z.string().min(10).max(128),
+  password: passwordSchema,
   displayName: z.string().trim().min(1).max(60),
   timezone: z.string().refine((tz) => {
     try {
