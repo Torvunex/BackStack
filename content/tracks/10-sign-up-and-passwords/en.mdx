@@ -1,0 +1,370 @@
+---
+slug: "10-sign-up-and-passwords"
+order: 10
+section: 4
+title:
+  en: "Sign-up and passwords"
+summary: "Build POST /signup: check the input, hash the password with argon2, never store or log the real password, and answer 409 for a repeated email."
+estimatedMinutes: 15
+quiz:
+  - q: "Why does the users table store a password hash and not the password?"
+    options: ["A hash is shorter, so the table is smaller", "If the database leaks, the passwords do not leak with it, because a hash cannot be turned back into the password", "Postgres refuses to store plain text in a column named password"]
+    answer: 1
+    why: "A hash is one-way. A thief who copies the table gets scrambled values, and a slow hash like argon2 makes guessing each one very expensive."
+  - q: "Two users choose the same password. What do you see in their password_hash columns?"
+    options: ["The same text, because the password is the same", "Different text, because argon2 mixes in a random salt each time", "One of the two sign-ups is refused"]
+    answer: 1
+    why: "The salt is random for every hash. So two equal passwords look different, and an attacker cannot crack all equal passwords at once. The salt is stored inside the hash text, so checking a password still works."
+  - q: "Two sign-ups for the same new email arrive at the same moment. Why is catching the database's unique error safer than first running a select to see if the email exists?"
+    options: ["A select is slower than an insert", "Both requests could pass the select before either insert runs, but the database lets only one insert win", "Postgres does not allow a select on the users table"]
+    answer: 1
+    why: "Check-then-insert has a gap between the two steps. The unique rule is enforced by the database itself, so it holds even in that gap."
+  - q: "Which of these is safe to put in a response or a log line?"
+    options: ["The request body of POST /signup", "The password_hash of the new user", "The new user's id"]
+    answer: 2
+    why: "The body holds the real password, and a hash that leaks can still be attacked offline. An id gives nothing away. Return the id, email and name, and log none of the secrets."
+---
+
+**Goal:** build `POST /signup`: check the input, hash the password with argon2, save the user, answer `201` without the password, and answer `409` when the email is taken.
+
+This is the first lesson of Section 4. By the end of it your server can create accounts. In T11 people sign in and keep private notes.
+
+Passwords are the most dangerous data you will handle. Many people reuse one password everywhere, so a leak from your small project can open their email account. The rules in this lesson are not extras. Follow all of them every time.
+
+## The rules
+
+1. **Never store a password.** Store a **hash**: a one-way scramble of it. Foundation lesson 8 explained why.
+2. **Use a hash made for passwords.** Ordinary hashes are fast, and fast is bad here, because an attacker wants to try billions of guesses. **argon2** is deliberately slow and uses a lot of memory, so each guess costs real effort.
+3. **Never send the password back.** Not in the response, not even hashed.
+4. **Never log it.** No `console.log(req.body)`, no `print(body)`. Logs get copied, shared and kept for years.
+5. **Let the library choose the settings.** Argon2 has settings (how much memory, how many rounds). The defaults of the libraries are chosen by experts. Do not invent your own.
+
+## The route
+
+`POST /signup` takes `{"email": "...", "password": "...", "name": "..."}` and answers:
+
+| Case | Status | Body |
+|---|---|---|
+| created | `201` | `{"id": 1, "email": "asha@example.com", "name": "Asha"}` |
+| bad input | `400` | `{"error": "..."}` |
+| email already used | `409` | `{"error": "An account with this email already exists"}` |
+
+The input rules, using what you learned in T6:
+
+- `email` must look like an email (some text, an `@`, some text, a dot, some text). It is trimmed and turned to lower case before it is saved, so `Asha@Example.com ` and `asha@example.com` are the same account.
+- `password` must have at least 8 characters (and at most 200). It is **not** trimmed: spaces can be part of a password.
+- `name` is trimmed and must have 1 to 100 characters.
+
+## Set up
+
+Use the folder you made in T9: the one with `schema.sql`, your `.env`, and the fresh Neon project where you ran the schema. The tables `users`, `notes` and `sessions` already exist there. Install the password library:
+
+<Code node>
+
+```bash
+npm install argon2
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install argon2-cffi
+```
+
+</Code>
+
+<Only node>
+
+`argon2` is the Node library for the algorithm. `argon2.hash(password)` returns a promise of the hash text, and `argon2.verify(hash, password)` (T11) checks a password against it.
+
+</Only>
+
+<Only python>
+
+`argon2-cffi` is the Python library for the algorithm. You import it as `argon2`. A `PasswordHasher()` has `.hash(password)` and `.verify(hash, password)` (T11).
+
+</Only>
+
+## The server
+
+It is the T8 server with the error handling of T7, and a signup route in place of the notes routes. Every error still answers `{"error": "..."}`.
+
+<Code node>
+
+```ts
+// server.ts
+import argon2 from "argon2";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { DatabaseError, Pool } from "pg";
+import { z } from "zod";
+
+type User = { id: number; email: string; name: string };
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is not set. Put it in your .env file.");
+}
+
+const pool = new Pool({ connectionString: databaseUrl });
+
+class HttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const signupSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(254)
+    .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, "must be an email address"),
+  password: z.string().min(8).max(200),
+  name: z.string().trim().min(1).max(100),
+});
+
+function describeProblem(error: z.ZodError): string {
+  const issue = error.issues[0];
+  const where = issue.path.join(".");
+  return where ? `${where}: ${issue.message}` : issue.message;
+}
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.use(express.json());
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.post("/signup", async (req, res) => {
+  const { email, password, name } = signupSchema.parse(req.body);
+  const passwordHash = await argon2.hash(password);
+  try {
+    const result = await pool.query<User>(
+      "insert into users (email, password_hash, name) values ($1, $2, $3) returning id, email, name",
+      [email, passwordHash, name],
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (error instanceof DatabaseError && error.code === "23505") {
+      throw new HttpError(409, "An account with this email already exists");
+    }
+    throw error;
+  }
+});
+
+app.use((_req, res) => {
+  res.status(404).json({ error: "Not Found" });
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+  if (error instanceof z.ZodError) {
+    res.status(400).json({ error: describeProblem(error) });
+    return;
+  }
+  if (error instanceof SyntaxError) {
+    res.status(400).json({ error: "Request body is not valid JSON" });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from argon2 import PasswordHasher
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+from pydantic import BaseModel, StringConstraints
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+load_dotenv()
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise SystemExit("DATABASE_URL is not set. Put it in your .env file.")
+
+app = FastAPI()
+hasher = PasswordHasher()
+
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    ),
+]
+Password = Annotated[str, StringConstraints(min_length=8, max_length=200)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class SignupBody(BaseModel):
+    email: Email
+    password: Password
+    name: Name
+
+
+def connect():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(_request: Request, error: StarletteHTTPException):
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(_request: Request, error: RequestValidationError):
+    problem = error.errors()[0]
+    where = ".".join(str(part) for part in problem["loc"][1:])
+    message = f"{where}: {problem['msg']}" if where else problem["msg"]
+    return JSONResponse(status_code=400, content={"error": message})
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/signup", status_code=201)
+def signup(body: SignupBody):
+    password_hash = hasher.hash(body.password)
+    try:
+        with connect() as conn:
+            return conn.execute(
+                "insert into users (email, password_hash, name) values (%s, %s, %s) returning id, email, name",
+                (body.email, password_hash, body.name),
+            ).fetchone()
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+Run it the way you did in T8:
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+## What the code does
+
+<Only node>
+
+1. **The schema** trims and lower-cases the email, then checks its shape with a small pattern: no spaces or `@` in the first part, one `@`, then some text, a dot and some text. It is a simple check, not a perfect one. The only real proof that an email works is to send a message to it, and that is a job for a later project. The password and name rules match the table above. The error text for a bad password says "Too small", never the password itself.
+2. **`await argon2.hash(password)`** makes the hash. It is slow on purpose (a fraction of a second), so you must `await` it. The result is plain text, ready for the `password_hash` column.
+3. **`$1, $2, $3`** are placeholders, as in T8. The password is never put into the SQL. Only its hash is.
+4. **`returning id, email, name`** sends back exactly the columns that are safe to show. The route does not use `returning *`, because that would include `password_hash`.
+5. **The `try`/`catch`** is for one special case. When the email already exists, Postgres refuses the insert with an error that has the code `23505` (the code for "unique violation"). `error instanceof DatabaseError` checks that it came from Postgres, and `error.code === "23505"` checks which kind. Then the route throws an `HttpError(409, ...)`. Any other error is thrown again with `throw error`, so the handler answers `500` as before.
+
+</Only>
+
+<Only python>
+
+1. **The model** trims and lower-cases the email, then checks its shape with a small pattern: no spaces or `@` in the first part, one `@`, then some text, a dot and some text. It is a simple check, not a perfect one. The only real proof that an email works is to send a message to it, and that is a job for a later project. The password and name rules match the table above. The error text for a bad password says "String should have at least 8 characters", never the password itself.
+2. **`hasher.hash(body.password)`** makes the hash. It is slow on purpose (a fraction of a second). The result is plain text, ready for the `password_hash` column. This route is a plain `def`, so FastAPI runs it where waiting does not block other requests.
+3. **`%s`** are placeholders, as in T8. The password is never put into the SQL. Only its hash is.
+4. **`returning id, email, name`** sends back exactly the columns that are safe to show. The route does not use `returning *`, because that would include `password_hash`.
+5. **The `try`/`except`** is for one special case. When the email already exists, Postgres refuses the insert, and psycopg raises `psycopg.errors.UniqueViolation`. The route turns it into an `HTTPException` with status `409`. The `with` block has already undone the failed insert and closed the connection by then. Any other error is not caught, so the handler answers `500` as before.
+
+</Only>
+
+## Why catch the error instead of checking first?
+
+You might write: "select the email first, and if it exists answer 409". Do not rely on that. Two sign-ups for the same email can arrive at the same moment. Both selects find nothing, then both inserts run. The database's `unique` rule from T9 is checked at the moment of the insert, so exactly one wins and the other fails. Catching that failure is the check that cannot be beaten by timing.
+
+One honest limit: answering "this email is taken" tells a stranger that an account exists for that address. Sign-up cannot avoid it, because the person needs to know. Sign-in (T11) can and does avoid it.
+
+## Call it
+
+Use the curl form for your system from T6 (on PowerShell: `curl.exe`, and `\"` inside the JSON).
+
+```bash
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" -d '{"email":"Asha@Example.com ","password":"correct horse battery","name":"Asha"}'
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" -d '{"email":"asha@example.com","password":"another password","name":"Asha Two"}'
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" -d '{"email":"nobody","password":"short","name":""}'
+```
+
+You should see, in order:
+
+- `201` with `{"id":1,"email":"asha@example.com","name":"Asha"}`. The email came back trimmed and in lower case. There is no password in it.
+- `409` with `{"error":"An account with this email already exists"}`.
+- `400` with an error about the email.
+
+Now look at what the database holds. In the Neon SQL Editor:
+
+```sql
+select id, email, password_hash from users;
+```
+
+The `password_hash` is long text that starts like this:
+
+```text
+$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>
+```
+
+The hash may show you how it was made: it says `argon2id` (the kind of argon2), `m`, `t` and `p` (the settings that were used) and a **salt**: a random value that argon2 mixes in every time. Because of the salt, two people with the same password get different hashes, and the stored text has everything `verify` needs to check a password later. The exact numbers can differ between library versions.
+
+## Use HTTPS on the internet
+
+Passwords and tokens travel in the request. On your computer, plain `http://localhost` is fine. A real server must use HTTPS, which hides the request from everyone on the way. Hosting services give you HTTPS, and you will see it when you deploy in Section 5. Never run a sign-up form over plain `http` on the internet.
+
+## Try it
+
+1. Sign up two users with the **same** password and different emails. Select both rows. Are the two `password_hash` values equal? Why not?
+2. Send a sign-up with a 7-character password. What status and message do you get? Does the message contain the password?
+3. Look through your `server.ts` / `main.py`. Find every place the password appears. Which of them keep it only in memory for this one request, and does any of them print or save it?
+4. Experiment with a fake password only. Add a temporary `console.log` / `print` of the request body, sign up, and look at the terminal. Now you see why the rule says never to log it. Remove the line again.
