@@ -1,0 +1,392 @@
+---
+slug: "13-config-logs-and-deploying"
+order: 13
+section: 5
+title:
+  en: "Config, logs and deploying"
+summary: "Read settings from the environment with safe defaults, log one safe line per request, put the notes API on Render's free tier, and meet the track exam."
+estimatedMinutes: 15
+quiz:
+  - q: "DATABASE_URL has no default value in the settings code. Why?"
+    options: ["A missing database address should stop the server at start with a clear message, and a made-up default could connect it to the wrong database", "Defaults only work for numbers", "Render does not allow defaults"]
+    answer: 0
+    why: "Some settings have a harmless default, like PORT 3000. A database address does not. Failing at once with a clear message beats starting up and breaking on the first request."
+  - q: "Which of these may go into a request log line?"
+    options: ["The Authorization header, to help debugging", "The JSON body of POST /login", "The method, the path, the status and how long it took"]
+    answer: 2
+    why: "Headers hold tokens and bodies hold passwords. Logs are copied and kept for a long time. Method, path, status and duration tell you what happened and give nothing away."
+  - q: "Where does the deployed server get its DATABASE_URL?"
+    options: ["From the .env file, which you commit to GitHub so Render can read it", "From the environment settings of the service in Render's dashboard", "From the build command, written in plain text"]
+    answer: 1
+    why: "The .env file stays on your computer and out of Git. Render lets you store settings for the service, and it hands them to your program as environment variables."
+  - q: "You open your deployed API after a long time and the first request takes almost a minute. What is the most likely reason?"
+    options: ["Your code has a bug", "Neon deleted the database", "The free instance goes to sleep when nobody uses it and needs time to wake up"]
+    answer: 2
+    why: "Render's free web service stops after a period without requests and starts again on the next one. The code and the data are fine. This is the price of free hosting."
+---
+
+**Goal:** read settings from environment variables with safe defaults, write one log line per request that never contains secrets, deploy the notes API to Render's free tier, and learn what the track exam checks.
+
+Your notes API works on your laptop. This lesson makes it ready for the real world: settings that can change without editing code, logs that tell you what happened, and a public address anyone can call. It ends with the track exam.
+
+## Settings in one place
+
+Right now each part of your code reads the environment by itself: the port in one file, `DATABASE_URL` in another. Collect them into **one file** that reads every setting once and decides what happens when it is missing. The rules:
+
+- A setting with a **harmless default** gets one. `PORT` defaults to `3000`, so the server starts without any setup.
+- A setting with **no safe default** gets none, and the server stops at once with a clear message. `DATABASE_URL` is like this. A made-up default could point at the wrong database. Without it the server cannot work anyway, so better to learn that when it starts than on the first request.
+- A setting is checked when it is read. A `PORT` of `abc` stops the server with a message, not with a strange error later.
+
+This is called **failing fast**.
+
+<Code node>
+
+```ts
+// config.ts
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is not set. Put it in your .env file, or in your host's environment settings.`);
+  }
+  return value;
+}
+
+function readPort(): number {
+  const port = Number(process.env.PORT ?? 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("PORT must be a whole number from 1 to 65535");
+  }
+  return port;
+}
+
+export const config = {
+  port: readPort(),
+  databaseUrl: required("DATABASE_URL"),
+};
+```
+
+</Code>
+
+<Code python>
+
+```python
+# config.py
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def required(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise SystemExit(f"{name} is not set. Put it in your .env file, or in your host's environment settings.")
+    return value
+
+
+def read_port() -> int:
+    try:
+        port = int(os.environ.get("PORT", "3000"))
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise SystemExit("PORT must be a whole number from 1 to 65535")
+    return port
+
+
+PORT = read_port()
+DATABASE_URL = required("DATABASE_URL")
+```
+
+</Code>
+
+<Only node>
+
+Use it in `app.ts`. Delete the block that reads `DATABASE_URL` and checks it, and the old `export const pool = ...` line below it, and put this in their place. Add the `import` line with the other imports at the top:
+
+```ts
+import { config } from "./config";
+
+export const pool = new Pool({ connectionString: config.databaseUrl });
+```
+
+In `server.ts`, read the port from the same place:
+
+```ts
+// server.ts
+import { app } from "./app";
+import { config } from "./config";
+
+app.listen(config.port, () => {
+  console.log(`Server listening on port ${config.port}`);
+});
+```
+
+</Only>
+
+<Only python>
+
+Use it in `main.py`. At the top, remove `import os`, `from dotenv import load_dotenv`, the `load_dotenv()` line, and the `DATABASE_URL = ...` check with its `raise SystemExit`. Add these two imports instead, with the other imports (`config` runs `load_dotenv()` for you):
+
+```python
+import time
+
+from config import DATABASE_URL, PORT
+```
+
+The rest of the file already uses the name `DATABASE_URL`, so it keeps working. At the very bottom, use `PORT`:
+
+```python
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=PORT)
+```
+
+</Only>
+
+Run your tests from T12 again. They should still pass: you moved code and changed nothing about what it does. That is exactly what tests are for.
+
+## One log line per request
+
+When your server runs on someone else's computer, you cannot look at it. The only way to know what happened is its **log**: the lines the program prints, which the host collects for you. A good start is one line per request:
+
+```text
+GET /health 200 2ms
+POST /login 200 43ms
+GET /notes 401 2ms
+```
+
+Method, path, status code and how many milliseconds it took. With these you can see that someone is calling a route that does not exist (`404`), that logins fail (`401`), or that a route has become slow.
+
+Add this to the server, **before** all your routes:
+
+<Code node>
+
+```ts
+// in app.ts, right after: export const app = express();
+app.use((req, res, next) => {
+  const start = performance.now();
+  res.on("finish", () => {
+    const ms = Math.round(performance.now() - start);
+    console.log(`${req.method} ${req.path} ${res.statusCode} ${ms}ms`);
+  });
+  next();
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# in main.py, right after: app = FastAPI()
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        ms = round((time.perf_counter() - start) * 1000)
+        print(f"{request.method} {request.url.path} 500 {ms}ms", flush=True)
+        raise
+    ms = round((time.perf_counter() - start) * 1000)
+    print(f"{request.method} {request.url.path} {response.status_code} {ms}ms", flush=True)
+    return response
+```
+
+</Code>
+
+<Only node>
+
+This is a **middleware**, like the `requireLogin` guard from T11, but it runs for every request because it is registered with `app.use` and no path. It notes the start time, then calls `next()` so Express goes on to the route. The answer is not ready yet, so the line cannot be printed now. `res.on("finish", ...)` asks Express to run a function once the answer has been sent. Only then is the status code and the total time known. `req.path` is the path without the query string.
+
+</Only>
+
+<Only python>
+
+This is a **middleware**: a function that wraps every request. `@app.middleware("http")` registers it. It notes the start time, and `await call_next(request)` runs the rest of the app and gives back the response, so the status code and the total time are known after it. If the app crashes with an unexpected error, `call_next` raises, so the `except` branch logs a `500` and raises the error again for FastAPI's handler to answer. `request.url.path` is the path without the query string. `flush=True` writes the line out at once. Without it, Python may hold printed lines in a buffer when the output goes to a host's log collector, and they appear late.
+
+</Only>
+
+Start the server and call a few routes with `curl`. For every request, one line appears in the terminal where the server runs.
+
+## What never goes in a log
+
+Logs are copied into dashboards, shared in chat when someone asks for help, and kept for months. Treat everything in them as public. Never log:
+
+- **Request bodies.** `POST /signup` and `POST /login` carry real passwords. `console.log(req.body)` and `print(body)` are the classic mistakes.
+- **Headers.** `Authorization: Bearer ...` is a working sign-in token.
+- **Tokens, password hashes, or the `DATABASE_URL`.**
+- **The query string.** It can carry secrets in some APIs. The code above logs only the path.
+
+Look at the code again: it uses only the method, the path, the status and the time. It never touches the body or the headers. Keep it that way when you add more to it.
+
+## Make it ready to deploy
+
+Deploying means copying your project to a computer on the internet that runs it for you. Render builds your project from a Git repository, so there are three things to prepare.
+
+<Only node>
+
+**1. Your dependencies in `package.json`.** Open it. Packages are listed in two groups. `dependencies` are what the running server needs: `express`, `zod`, `pg`, `argon2`. `devDependencies` are tools for you: `typescript`, `@types/...`, `vitest`, `supertest`. A host may skip the second group when it installs, to save time. But you start the server with `tsx`, so the host needs it. Move the `"tsx"` line from `devDependencies` into `dependencies` by hand. Then run `npm install` once, so `package-lock.json` is updated. Commit both files. The lock file pins exact versions, so Render installs what you tested.
+
+</Only>
+
+<Only python>
+
+**1. A `requirements.txt` with what the running server needs.** Create the file in your project folder:
+
+```text
+fastapi
+uvicorn
+psycopg[binary]
+argon2-cffi
+python-dotenv
+```
+
+These are the packages you installed with `pip install` in T3 to T10. It does not list `pytest` and `httpx`, because they are tools for you, not for the server. T3 showed `pip freeze`, which lists every installed package with its exact version, such as `fastapi==0.115.0`. Writing the versions after each name makes Render install exactly what you tested. Without them, Render installs the newest version of each, which is usually fine for this course.
+
+</Only>
+
+**2. A `.gitignore`** so secrets and clutter never reach Git. Check that it contains these lines:
+
+<Code node>
+
+```text
+.env
+.env.test
+node_modules/
+```
+
+</Code>
+
+<Code python>
+
+```text
+.env
+.env.test
+.venv/
+__pycache__/
+```
+
+</Code>
+
+**3. A GitHub repository.** Create a free account at `github.com` and a new empty repository. Then, in your project folder:
+
+```bash
+git init
+git add .
+git status
+```
+
+Read the list that `git status` prints. If `.env` or `.env.test` is in it, stop and fix `.gitignore` first. A secret that was committed once stays in the history. Then:
+
+```bash
+git commit -m "Notes API"
+```
+
+GitHub shows the next commands on the new repository's page (`git remote add origin ...` and `git push`). Run them. Your code is now on GitHub, without any secret.
+
+## Deploy on Render
+
+Render runs your server on the internet. It has a free web service, which is enough for a learning project. Its screens change from time to time, so the names below may look a little different. Check Render's documentation if they do.
+
+1. Sign up at `render.com`. Signing in with your GitHub account is the easiest way.
+2. Choose **New** and then **Web Service**, and pick your repository.
+3. Fill in the form:
+
+<Code node>
+
+```text
+Language:        Node
+Build Command:   npm install
+Start Command:   npx tsx server.ts
+Instance Type:   Free
+```
+
+</Code>
+
+<Code python>
+
+```text
+Language:        Python 3
+Build Command:   pip install -r requirements.txt
+Start Command:   python main.py
+Instance Type:   Free
+```
+
+</Code>
+
+4. Under **Environment Variables**, add `DATABASE_URL` and paste the connection string of your **real** Neon database, the one in your `.env`. Not the test database. This is how the secret reaches the server without being in your code: Render keeps it in its own settings and hands it to your program as an environment variable.
+5. Choose **Deploy**. Render downloads your code, runs the build command, then the start command. Watch the **Logs** tab: you will see your own `Server listening on port ...` line and one line for each request.
+
+<Only node>
+
+If the build complains about the Node version, run `node --version` on your computer and add an environment variable `NODE_VERSION` with that version.
+
+</Only>
+
+<Only python>
+
+If the build complains about the Python version, run `python --version` on your computer and add an environment variable `PYTHON_VERSION` with that exact full version (three numbers).
+
+</Only>
+
+You never set `PORT` yourself. Render sets it and your settings file reads it, which is why the port came from the environment all along. It will not be 3000, and your code does not care.
+
+(You can also set **Health Check Path** to `/health` under the advanced settings. Render then calls your T4 route to see if the server is alive.)
+
+When Render shows your service as live, it gives it an address like `https://your-name.onrender.com`. Use it with `curl`, the same calls as before:
+
+```bash
+curl -i https://your-name.onrender.com/health
+curl -i -X POST https://your-name.onrender.com/signup -H "Content-Type: application/json" -d '{"email":"asha@example.com","password":"correct horse battery","name":"Asha"}'
+```
+
+You should get `200` with `{"status":"ok"}` and `201` with the new account. Render adds HTTPS for you, so tokens and passwords are encrypted on the way. Then open the Logs tab again and look at the request lines. There is no password in them.
+
+Two honest things about the free service:
+
+- **It sleeps.** After a while without requests it stops, and the next request waits up to about a minute while it starts again. Your code and your data are fine. This is how it stays free.
+- **Your signup is now public.** Anyone who finds the address can create an account. That is fine for practice. Do not store anything private in it.
+
+From now on, the routine is: change the code, run the tests, commit, push to GitHub, and Render deploys the new version by itself.
+
+## The track exam: Notes API
+
+The track ends with an exam, and you are nearly there. It is one project, the **Notes API** you built in this track, judged by the Lab the same way as your challenges. Nothing in it is new. It checks:
+
+- `GET /health` answers `200` with `{"status":"ok"}`.
+- `POST /signup` with an email, a password and a name answers `201` with `{id, email, name}`, answers `400` for invalid input and `409` for an email that exists, and never returns the password.
+- `POST /login` answers `200` with `{token}`, and `401` for a wrong password.
+- With `Authorization: Bearer <token>`: `GET /notes`, `POST /notes` (`201`), `GET /notes/:id`, `PATCH /notes/:id`, and `DELETE /notes/:id` (`204`). Without a token the answer is `401`. Another user's note is `404`. Bad input is `400`.
+- In the database: notes are stored with the right `user_id`, and the `users` table does not contain the plain password.
+
+One honest gap: **you have not built `PATCH` and `DELETE` for notes yet.** T11 gave you list, create and read-one. You know how from T5 (the routes) and T7 (the `404` and the status codes), and you know the pattern from T11 (always filter by `user_id`, answer `404` for someone else's note). Build them now as practice, and run the tests. For `PATCH`, change the text of one of your own notes and answer with the updated note. For `DELETE`, remove one of your own notes and answer `204` with no body. Both answer `404` when the note is not yours or does not exist, and `400` for a bad id or bad input. The exam statement in the Lab gives the exact answers it expects.
+
+What you hand in is **your server files plus a `schema.sql`**:
+
+<Only node>
+
+- `app.ts`, `server.ts` and `config.ts`, and any other file your server needs.
+
+</Only>
+
+<Only python>
+
+- `main.py` and `config.py`, and any other file your server needs.
+
+</Only>
+
+- A `schema.sql` that builds the final tables from an empty database in one run. The judge runs it before starting your server, so this tests the design from T9. Put the `created_at` column from `002_add_created_at.sql` into the `create table notes` statement, or add the `alter table` statement at the end of the same file. The tables must be named `users(id, email, password_hash, name)` and `notes(id, user_id, text)`. Extra columns are fine. Your server also needs the `sessions` table from T9, so it goes into the file too.
+
+Do not hand in `.env`, your tests or `node_modules`/`.venv`. The Lab accepts up to 10 files and 64 KB in total, with only the libraries of this course installed, and it gives your server a `PORT` and a `DATABASE_URL`, exactly like the challenges.
+
+You can open the exam as soon as you like. It is best to finish the lessons first: it is the proof that you can build a backend, and passing it unlocks more languages. Add `PATCH` and `DELETE`, run your tests, and then open the Notes API exam in the Lab.
+
+## Try it
+
+1. Run the server with the `DATABASE_URL` line removed from `.env` (or renamed). What message do you get, and when? Put it back.
+2. Run the server with `PORT=abc` set in front of the start command (or in `.env`). What happens? Why is that better than starting anyway?
+3. Call `/health`, `/signup` with a wrong body, and `/notes` without a token, and read your log lines. Can you tell from each line alone what happened? Is any secret in them?
+4. In your Render service, change the `DATABASE_URL` value to something wrong and let it redeploy. What does the Logs tab show? Change it back.
+5. Add `PATCH /notes/:id` and `DELETE /notes/:id`, with a test for each: one for the success answer, and one that a different user gets `404`.

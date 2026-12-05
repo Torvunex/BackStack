@@ -1,0 +1,447 @@
+---
+slug: "12-testing-your-api"
+order: 12
+section: 5
+title:
+  en: "Testing your API"
+summary: "Write automated tests that call your notes API like a client would, run them against a separate test database, and run them before every change."
+estimatedMinutes: 15
+quiz:
+  - q: "Why do you export the app from its own file and call listen in another file?"
+    options: ["So a test can send requests straight to the app without starting a real server on a port", "So the app runs faster in production", "Because the language refuses to listen in the same file as the routes"]
+    answer: 0
+    why: "A test imports the app and calls it directly. If the file also started listening, every test run would open a port and might clash with the server you already have running."
+  - q: "Why must the tests use a separate database and never your real one?"
+    options: ["Tests are too slow for the real database", "A separate database makes the tests pass more often", "Every test starts by deleting all rows, which would erase your real users and notes"]
+    answer: 2
+    why: "Tests begin by emptying the tables so each one starts clean. On the real database that would wipe real data. The tests refuse to run when the test URL equals the real one."
+  - q: "Why empty the tables before each test and not just once?"
+    options: ["Postgres forgets its tables after every request", "So every test starts from the same known state and cannot be broken by what an earlier test left behind", "So the tests can run on any port"]
+    answer: 1
+    why: "If a test left a user behind, the next test's signup would answer 409 and fail for a reason that has nothing to do with its own code. A clean start makes each test independent of the others."
+---
+
+**Goal:** write automated tests for the notes API that call it like a client would, run them against a separate test database, and run them before every change.
+
+So far you tested your server by hand with `curl`. That works for one route. Your notes API now has signup, login, a guard and four more routes. Every time you change one thing, you would have to repeat every `curl` to make sure nothing else broke. Nobody does that, so things break without anyone noticing.
+
+An **automated test** is a small program that makes the requests for you and checks the answers. You write each check once. After that, one command runs all of them in seconds. If a test fails, it tells you which route broke and what it expected.
+
+## The tools
+
+<Only node>
+
+**Vitest** runs your tests and prints which passed. **Supertest** sends requests to your Express app from inside the test and gives back the status and the body, like `curl` would.
+
+</Only>
+
+<Only python>
+
+**pytest** finds and runs your tests and prints which passed. FastAPI's **`TestClient`** sends requests to your app from inside the test and gives back the status and the body, like `curl` would. `TestClient` needs the package `httpx`.
+
+</Only>
+
+Work in your T11 project folder, with the notes API from T11. Install the tools as development tools, because the finished server does not need them:
+
+<Code node>
+
+```bash
+npm install -D vitest supertest @types/supertest
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install pytest httpx
+```
+
+</Code>
+
+## Step 1: let tests reach the app without starting a server
+
+To test the app, the test must be able to import it. A file that starts listening on a port the moment it is imported is a problem: every test run would try to open the port.
+
+<Only node>
+
+So split `server.ts` in two files. First rename `server.ts` to `app.ts`. Then make three small changes in it:
+
+1. Put the word `export` in front of the line `const pool = new Pool(...)`, so it reads `export const pool = new Pool(...)`. The tests need the pool to empty the tables.
+2. Do the same to `const app = express();`, so it reads `export const app = express();`.
+3. Delete the line `const port = Number(process.env.PORT ?? 3000);` and the `app.listen(...)` block at the very end of the file.
+
+Now `app.ts` holds all the routes and never listens. Create a new, short `server.ts` that does only the listening:
+
+```ts
+// server.ts
+import { app } from "./app";
+
+const port = Number(process.env.PORT ?? 3000);
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+Start it as before: `npx tsx --env-file=.env server.ts`. It behaves exactly as in T11.
+
+</Only>
+
+<Only python>
+
+Your `main.py` from T11 already ends with `if __name__ == "__main__":`. That line starts the server only when you run `python main.py` yourself. When a test does `from main import app`, the line does not run, so nothing listens. You do not have to change `main.py` at all.
+
+</Only>
+
+## Step 2: a separate test database
+
+Every test will start by deleting all rows from all tables. That is how each test gets a clean start. On your real database that would erase your accounts and notes. So tests need **their own database**:
+
+1. In the Neon console, create a second free project named `notes-test`.
+2. Open its SQL Editor and run your `schema.sql`, then `002_add_created_at.sql`, by pasting each file and running it. The test database now has the same tables as the real one, with no rows.
+3. Copy its connection string into a new file named `.env.test` in your project folder:
+
+```text
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+```
+
+4. Add `.env.test` as a new line in your `.gitignore`. It holds a password, just like `.env`.
+
+<Only node>
+
+Now tell Vitest to use that file. Create `test-setup.ts`. Vitest runs it once before the tests, so the app sees the test database when it starts:
+
+```ts
+// test-setup.ts
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+
+function readDatabaseUrl(file: string): string | undefined {
+  if (!existsSync(file)) return undefined;
+  return parseEnv(readFileSync(file, "utf8")).DATABASE_URL;
+}
+
+const testUrl = readDatabaseUrl(".env.test");
+if (!testUrl) {
+  throw new Error("Put DATABASE_URL of your TEST database in a file named .env.test");
+}
+if (testUrl === readDatabaseUrl(".env")) {
+  throw new Error(".env.test points at the same database as .env. Tests delete all data, so use a separate database.");
+}
+process.env.DATABASE_URL = testUrl;
+```
+
+It reads `DATABASE_URL` from `.env.test` and puts it in the environment, replacing any value that was there. And it has a safety check: if the test URL is the same as the one in `.env`, it stops before anything is deleted.
+
+Then create `vitest.config.mts` to point at that file:
+
+```ts
+// vitest.config.mts
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    setupFiles: ["./test-setup.ts"],
+  },
+});
+```
+
+The `.mts` ending marks a module file, which lets Vitest read the config without complaining. Finally, in `package.json`, make the `"scripts"` section contain a `test` script:
+
+```json
+"scripts": {
+  "test": "vitest run"
+}
+```
+
+</Only>
+
+<Only python>
+
+Now tell pytest to use that file. Create `conftest.py`. This is a special file name: pytest loads it before any test and shares what it defines with all the tests in the folder. It sets up the test database, and has two **fixtures**: helpers that pytest gives to a test that asks for them by name.
+
+```python
+# conftest.py
+import os
+
+import psycopg
+import pytest
+from dotenv import dotenv_values
+from fastapi.testclient import TestClient
+
+test_url = dotenv_values(".env.test").get("DATABASE_URL")
+if not test_url:
+    raise RuntimeError("Put DATABASE_URL of your TEST database in a file named .env.test")
+if test_url == dotenv_values(".env").get("DATABASE_URL"):
+    raise RuntimeError(".env.test points at the same database as .env. Tests delete all data, so use a separate database.")
+os.environ["DATABASE_URL"] = test_url
+
+from main import app  # this must come after the lines above, so the app sees the test database
+
+
+@pytest.fixture(autouse=True)
+def clean_tables():
+    with psycopg.connect(test_url) as conn:
+        conn.execute("truncate users, notes, sessions restart identity cascade")
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+```
+
+The top part reads `DATABASE_URL` from `.env.test` and puts it in the environment before `main` is imported, so the app connects to the test database. It has a safety check: if the test URL is the same as the one in `.env`, it stops before anything is deleted. The fixtures are explained in the next section.
+
+</Only>
+
+## Step 3: start every test from empty tables
+
+One statement empties all three tables:
+
+```sql
+truncate users, notes, sessions restart identity cascade
+```
+
+`truncate` deletes every row, much faster than `delete`. `restart identity` makes the `serial` ids count from 1 again, so the first user is always `id` 1 and a test can say what id to expect. `cascade` also empties tables that point at the ones you named, so the foreign keys from T9 do not block it.
+
+<Only node>
+
+The test file runs it in `beforeEach`, a function Vitest calls before every single test. `afterAll` runs once at the end, and closes the pool so the test process can exit.
+
+</Only>
+
+<Only python>
+
+That is the `clean_tables` fixture. `autouse=True` means pytest runs it before every single test, even though no test asks for it. `with psycopg.connect(...)` commits the statement and closes the connection when the block ends.
+
+</Only>
+
+## Step 4: write the tests
+
+A test has three parts: set up what it needs, make a request, and check the answer. Here are six tests for the notes API:
+
+- `GET /health` answers `200`.
+- `POST /signup` creates an account and does not send the password back.
+- The same email twice answers `409`.
+- `GET /notes` without a token answers `401`.
+- A signed-in user can create a note and then list it.
+- A second user asking for the first user's note gets `404`.
+
+<Code node>
+
+```ts
+// app.test.ts
+import request from "supertest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { app, pool } from "./app";
+
+beforeEach(async () => {
+  await pool.query("truncate users, notes, sessions restart identity cascade");
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+async function signUpAndLogIn(email: string): Promise<string> {
+  const password = "correct horse battery";
+  await request(app).post("/signup").send({ email, password, name: "Test" });
+  const login = await request(app).post("/login").send({ email, password });
+  return login.body.token;
+}
+
+describe("GET /health", () => {
+  it("answers 200 with status ok", async () => {
+    const res = await request(app).get("/health");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "ok" });
+  });
+});
+
+describe("POST /signup", () => {
+  it("creates an account and never returns the password", async () => {
+    const res = await request(app)
+      .post("/signup")
+      .send({ email: "asha@example.com", password: "correct horse battery", name: "Asha" });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ id: 1, email: "asha@example.com", name: "Asha" });
+    expect(JSON.stringify(res.body)).not.toContain("correct horse battery");
+  });
+
+  it("answers 409 when the email is already used", async () => {
+    const account = { email: "asha@example.com", password: "correct horse battery", name: "Asha" };
+    await request(app).post("/signup").send(account);
+    const res = await request(app).post("/signup").send(account);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "An account with this email already exists" });
+  });
+});
+
+describe("/notes", () => {
+  it("answers 401 without a token", async () => {
+    const res = await request(app).get("/notes");
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: "Missing or invalid token" });
+  });
+
+  it("saves and lists a note for the signed-in user", async () => {
+    const token = await signUpAndLogIn("asha@example.com");
+    const created = await request(app)
+      .post("/notes")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ text: "buy rice" });
+    expect(created.status).toBe(201);
+    expect(created.body).toEqual({ id: 1, text: "buy rice" });
+
+    const list = await request(app).get("/notes").set("Authorization", `Bearer ${token}`);
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual([{ id: 1, text: "buy rice" }]);
+  });
+
+  it("answers 404 when a user asks for another user's note", async () => {
+    const asha = await signUpAndLogIn("asha@example.com");
+    const ben = await signUpAndLogIn("ben@example.com");
+    await request(app).post("/notes").set("Authorization", `Bearer ${asha}`).send({ text: "private" });
+
+    const res = await request(app).get("/notes/1").set("Authorization", `Bearer ${ben}`);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "Note not found" });
+  });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# test_api.py
+def sign_up_and_log_in(client, email):
+    password = "correct horse battery"
+    client.post("/signup", json={"email": email, "password": password, "name": "Test"})
+    login = client.post("/login", json={"email": email, "password": password})
+    return login.json()["token"]
+
+
+def auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health_answers_200_with_status_ok(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_signup_creates_an_account_and_never_returns_the_password(client):
+    response = client.post(
+        "/signup",
+        json={"email": "asha@example.com", "password": "correct horse battery", "name": "Asha"},
+    )
+    assert response.status_code == 201
+    assert response.json() == {"id": 1, "email": "asha@example.com", "name": "Asha"}
+    assert "correct horse battery" not in response.text
+
+
+def test_signup_answers_409_when_the_email_is_already_used(client):
+    account = {"email": "asha@example.com", "password": "correct horse battery", "name": "Asha"}
+    client.post("/signup", json=account)
+    response = client.post("/signup", json=account)
+    assert response.status_code == 409
+    assert response.json() == {"error": "An account with this email already exists"}
+
+
+def test_notes_answers_401_without_a_token(client):
+    response = client.get("/notes")
+    assert response.status_code == 401
+    assert response.json() == {"error": "Missing or invalid token"}
+
+
+def test_a_signed_in_user_can_save_and_list_a_note(client):
+    token = sign_up_and_log_in(client, "asha@example.com")
+    created = client.post("/notes", json={"text": "buy rice"}, headers=auth(token))
+    assert created.status_code == 201
+    assert created.json() == {"id": 1, "text": "buy rice"}
+
+    listed = client.get("/notes", headers=auth(token))
+    assert listed.status_code == 200
+    assert listed.json() == [{"id": 1, "text": "buy rice"}]
+
+
+def test_another_users_note_answers_404(client):
+    asha = sign_up_and_log_in(client, "asha@example.com")
+    ben = sign_up_and_log_in(client, "ben@example.com")
+    client.post("/notes", json={"text": "private"}, headers=auth(asha))
+
+    response = client.get("/notes/1", headers=auth(ben))
+    assert response.status_code == 404
+    assert response.json() == {"error": "Note not found"}
+```
+
+</Code>
+
+<Only node>
+
+How to read it:
+
+- `describe("...", () => {...})` groups tests. `it("...", async () => {...})` is one test. Its text says what should be true.
+- `request(app).get("/health")` sends a request to the app. You do not give a port, because Supertest talks to the app directly. `.send({...})` adds the JSON body, and `.set("Authorization", ...)` adds a header. `await` waits for the answer.
+- `expect(res.status).toBe(200)` is a **check**. If the real value differs from the expected one, the test fails and prints both. `toEqual` compares a whole object by its contents.
+- The ids in the checks (`id: 1`) are safe because `restart identity` runs before each test.
+- `signUpAndLogIn` is a helper that does the signup and login steps, because several tests need a signed-in user.
+
+</Only>
+
+<Only python>
+
+How to read it:
+
+- A **test** is a function whose name starts with `test_`. pytest finds all of them in files named `test_*.py`. The name says what should be true.
+- A test that lists `client` as a parameter gets the `TestClient` from `conftest.py`. `client.get("/health")` sends a request to the app. You do not give a port, because `TestClient` talks to the app directly. `json={...}` adds the JSON body and `headers={...}` adds headers.
+- `assert response.status_code == 200` is a **check**. If it is false, the test fails and pytest prints both sides. Comparing `response.json()` with a dictionary checks the whole body.
+- The ids in the checks (`"id": 1`) are safe because `restart identity` runs before each test.
+- `sign_up_and_log_in` and `auth` are helpers, because several tests need a signed-in user and an `Authorization` header.
+
+</Only>
+
+## Run them
+
+<Code node>
+
+```bash
+npm test
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pytest
+```
+
+</Code>
+
+Run it in your project folder, where `.env.test` is. You should see six tests pass. Your own server, if it is running, is not touched, and the real database stays as it was.
+
+Now break something on purpose. In your route for `GET /notes/:id`, change the `404` to a `403` and run the tests again. The last test fails and shows `404` as expected and `403` as received. Put the `404` back and run again: green.
+
+## Run the tests before every change
+
+This is the habit that makes tests worth their effort:
+
+1. Run the tests **before** you change anything. They should be green. If not, you know the problem was already there.
+2. Make one change.
+3. Run the tests again. Green means you broke nothing. Red tells you which route you broke, while the change is still fresh in your mind.
+4. Fixing a bug? First write a test that fails because of the bug. Then fix the code until it passes. The bug can never come back unnoticed.
+
+Tests do not prove your code has no bugs. They prove that the cases you wrote down still work, and they let you change code without fear. Real projects run them automatically before every deploy. You will do the manual version in T13.
+
+## Try it
+
+1. Run the tests. Then look at the `notes` table of your **real** database in Neon. Is anything from the tests in it? Why not?
+2. Add a test for `POST /login` with a wrong password. It should answer `401` with `{"error": "Wrong email or password"}`.
+3. Add a test that `POST /notes` with an empty text answers `400`. Run it. If it passes, change the route's check on purpose and see it fail.
+4. Temporarily change the `.env.test` to a copy of the `DATABASE_URL` line from `.env`, and run the tests. What do you see? Why is that a good thing? Put the right line back.
+5. Remove the `restart identity` words from the `truncate` statement and run the tests twice. Which test fails, and why?
