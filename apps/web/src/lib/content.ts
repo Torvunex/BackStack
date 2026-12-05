@@ -6,7 +6,7 @@ import { lessonMetaSchema, type LessonMeta } from "@backstack/shared";
 import type { Lang } from "./i18n";
 
 const COURSE = "foundation";
-const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Repo-level `content/` directory: CONTENT_DIR, else the nearest `content/` above the working directory. */
 export function defaultContentRoot(): string {
@@ -24,7 +24,7 @@ export function defaultContentRoot(): string {
 const courseDir = (root: string) => path.join(root, COURSE);
 const fileFor = (root: string, slug: string, lang: Lang) => path.join(courseDir(root), slug, `${lang}.mdx`);
 
-async function readIfExists(file: string): Promise<string | null> {
+export async function readIfExists(file: string): Promise<string | null> {
   try {
     return await readFile(file, "utf8");
   } catch (e) {
@@ -33,18 +33,42 @@ async function readIfExists(file: string): Promise<string | null> {
   }
 }
 
-/** Parse en.mdx frontmatter; any problem is reported with the file path. */
-function parseMeta(file: string, raw: string, dirSlug: string): { meta: LessonMeta; body: string } {
+/** Anything with a zod-style `safeParse`; keeps this file free of a direct zod dependency. */
+export type FrontmatterSchema<T> = {
+  safeParse(data: unknown):
+    | { success: true; data: T }
+    | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
+};
+
+/** Parse en.mdx frontmatter against `schema`; any problem is reported with the file path. */
+export function parseFrontmatter<T extends { slug: string }>(
+  schema: FrontmatterSchema<T>,
+  file: string,
+  raw: string,
+  dirSlug: string,
+): { meta: T; body: string } {
   const { data, content } = matter(raw);
-  const parsed = lessonMetaSchema.safeParse(data);
+  const parsed = schema.safeParse(data);
   if (!parsed.success) {
-    const why = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+    const why = parsed.error.issues.map((i) => `${i.path.map(String).join(".") || "(root)"}: ${i.message}`).join("; ");
     throw new Error(`Invalid lesson frontmatter in ${file}: ${why}`);
   }
   if (parsed.data.slug !== dirSlug) {
     throw new Error(`Invalid lesson frontmatter in ${file}: slug "${parsed.data.slug}" must match directory "${dirSlug}"`);
   }
   return { meta: parsed.data, body: content };
+}
+
+const parseMeta = (file: string, raw: string, dirSlug: string) => parseFrontmatter(lessonMetaSchema, file, raw, dirSlug);
+
+/** Throws if two lessons share an order value. */
+export function assertUniqueOrder(lessons: { slug: string; order: number }[]): void {
+  const seen = new Map<number, string>();
+  for (const l of lessons) {
+    const other = seen.get(l.order);
+    if (other) throw new Error(`Lessons "${other}" and "${l.slug}" share the same order ${l.order}`);
+    seen.set(l.order, l.slug);
+  }
 }
 
 export async function listLessons(root = defaultContentRoot()): Promise<LessonMeta[]> {
@@ -56,12 +80,7 @@ export async function listLessons(root = defaultContentRoot()): Promise<LessonMe
     if (raw === null) throw new Error(`Lesson "${entry.name}" is missing its required file ${file}`);
     lessons.push(parseMeta(file, raw, entry.name).meta);
   }
-  const seen = new Map<number, string>();
-  for (const l of lessons) {
-    const other = seen.get(l.order);
-    if (other) throw new Error(`Lessons "${other}" and "${l.slug}" share the same order ${l.order}`);
-    seen.set(l.order, l.slug);
-  }
+  assertUniqueOrder(lessons);
   return lessons.sort((a, b) => a.order - b.order);
 }
 
