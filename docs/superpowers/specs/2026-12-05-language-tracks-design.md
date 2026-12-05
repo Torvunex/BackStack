@@ -25,7 +25,7 @@ What a learner should be able to do at the end of a track (owner's words, summar
    judged automatically by the Lab's judge.
 4. **Switching:** a learner may switch tracks freely while they are in Section 1
    (T1–T4). The lock starts the first time they **complete** (not skip) any lesson from
-   Section 2 onward (T5–T13) while a track is chosen. After that, the other track stays
+   Section 2 onward (T5–T17) while a track is chosen. After that, the other track stays
    locked until they pass their track's exam. Progress in a track they left is kept.
 5. Adding a third language later means adding its code blocks, a runner image and a
    `languages.<lang>` entry in each challenge spec, not writing a new course.
@@ -104,6 +104,30 @@ the token, list notes; no token → 401; another user's note → 404.
 
 No section challenge: Section 5 prepares for the exam.
 
+### Section 6: Going further
+
+Added at the owner's request after comparing the map with a typical backend API
+guide. These are things every real API meets; they build directly on the notes API.
+
+| # | Lesson | Goal | Builds |
+|---|---|---|---|
+| T14 | Lists: paging, sorting, filtering | return big lists in pages (`?limit=&cursor=`), sort and filter safely (only allowed columns, still parameterised), and say how to get the next page | paged `GET /notes` |
+| T15 | Roles and access control | add a `role` (`user` / `admin`) to users, check permissions in one place, 401 vs 403, an admin-only route | `GET /admin/users` for admins |
+| T16 | Versioning your API | why APIs change, `/v1` vs `/v2` side by side, what counts as a breaking change, announcing and retiring an old version | `/v2/notes` with a new field |
+| T17 | Password reset and change | a reset flow: single-use random token stored hashed, 30-minute expiry, the same reply whether or not the email exists, sign out everywhere after a reset; changing a password needs the current one | `POST /password/forgot`, `/password/reset`, `/password/change` |
+
+T17 "sends" the reset email by printing the link to the server log (a fake mailer),
+so learners need no email account; the lesson explains what a real email service
+adds.
+
+**Section challenge (new):** `07-admin-and-paging`: `GET /notes?limit=2` returns 2
+notes and a `next` cursor that returns the rest; a normal user calling
+`GET /admin/users` → 403; an admin → 200. (Password reset isn't judged: the judge
+can't read an email.)
+
+The exam stays as described below and does not test Section 6; the exam opens at any
+time anyway. Section 6 sits before the exam row on the map, marked "recommended".
+
 ### The track exam: "Notes API"
 
 One language-neutral challenge spec (`content/challenges/exam-notes-api/`), judged the
@@ -153,9 +177,9 @@ launches with its lessons anyway.
 This document is approved once; the work is then three separate plans, in this order:
 
 1. **Judge changes** (amend the unbuilt Plan 2 before it starts): multi-file
-   submissions with a learner `schema.sql`; value capture between tests; challenge
-   `06-protected-notes` and the exam spec. Node only.
-2. **Track content**: the 13 lessons (both languages, quizzes), checked by a content
+   submissions with a learner `schema.sql`; value capture between tests; challenges
+   `06-protected-notes` and `07-admin-and-paging`, and the exam spec. Node only.
+2. **Track content**: the 17 lessons (both languages, quizzes), checked by a content
    test (every `<Code>` has both languages; frontmatter valid; quizzes valid).
 3. **Track system**: the `user_tracks` table and endpoints, `/learn` track cards,
    `/learn/track/<slug>`, `<Code>`/`<Only>` components, sidebar progress, the exam
@@ -174,7 +198,7 @@ content/tracks/
   13-config-logs-deploying/en.mdx
 ```
 
-- Frontmatter, like Foundation: `slug`, `order`, `section` (1–5), `title.en`,
+- Frontmatter, like Foundation: `slug`, `order`, `section` (1–6), `title.en`,
   `summary`, `estimatedMinutes`, optional `challenge` (a challenge slug), `quiz`
   (questions with options, the correct option, and a one-line explanation).
 - Inside the MDX:
@@ -192,7 +216,7 @@ content/tracks/
 ## Where tracks appear in the site
 
 - `/learn` lists Foundation, then **"Choose your track"** with two cards (Node.js /
-  Python): one line each on what it's good for, the same 13 lessons, about 3 hours.
+  Python): one line each on what it's good for, the same 17 lessons, about 4 hours.
   After a choice, `/learn` shows the chosen track's sections; the other card shows
   "Switch" (inside Section 1) or "Unlocks after your exam".
 - The sidebar's "Your progress" shows the current track and its progress after
@@ -208,8 +232,8 @@ content/tracks/
   `committed_at` (nullable), `exam_passed_at` (nullable); PK (`user_id`, `track`).
   The **current** track is the one most recently chosen.
 - `committed_at` is set on the current track the first time the learner completes a
-  T5–T13 lesson while it is current. Skips never set it. Lessons completed before any
-  track is chosen don't set it either; it is set at the next T5–T13 completion.
+  T5–T17 lesson while it is current. Skips never set it. Lessons completed before any
+  track is chosen don't set it either; it is set at the next T5–T17 completion.
 - Switching rule, enforced by the API: choosing a new track is allowed if the user has
   no track, or the current track has no `committed_at`, or any track has
   `exam_passed_at`. Otherwise 409 `{error: "Finish your track's exam to unlock
@@ -260,7 +284,10 @@ content/tracks/
 
 ## My calls (owner can override)
 
-- 13 lessons in 5 sections; the topics and order above.
+- 17 lessons in 6 sections; the topics and order above. Section 6 ("Going further")
+  was added at the owner's request; its topics are my picks from their reference.
+- Challenge `07-admin-and-paging` for Section 6; the exam does not test Section 6.
+- T17 uses a fake mailer that prints the reset link.
 - Frameworks and libraries in the stack table; PostgreSQL with a free hosted database
   for local practice.
 - Bearer-token sessions in the tracks and exam (simpler for beginners and for the judge

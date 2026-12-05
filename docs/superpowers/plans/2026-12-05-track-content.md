@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Write the 13 shared Node.js/TypeScript + Python track lessons as MDX, each with both languages' code, an "only for this language" note where needed, and a practice quiz, guarded by content tests.
+**Goal:** Write the 17 shared Node.js/TypeScript + Python track lessons as MDX, each with both languages' code, an "only for this language" note where needed, and a practice quiz, guarded by content tests.
 
 **Architecture:** Lessons live in `content/tracks/<NN-slug>/en.mdx`, one file per topic. Frontmatter is validated by a new shared Zod schema; a small loader in the web app reads them (the later "track system" plan reuses it to render pages). Content tests check frontmatter, MDX compilation, the Node/Python pairing of every code block, and the quiz shape. No pages, API or judge changes in this plan.
 
@@ -21,6 +21,7 @@
 - Table names lessons and the exam use: `users(id, email, password_hash, name)`, `notes(id, user_id, text)`, `sessions(token_hash, user_id, expires_at)`.
 - SQL in code is always parameterised (`$1` in `pg`, `%s` in `psycopg`); never built from strings, except in the one T8 example that shows why not, clearly marked as wrong.
 - Local database: a free hosted Postgres (Neon) connection string; no Docker, no local Postgres install.
+- Sections: 1 = T1–T4, 2 = T5–T7, 3 = T8–T9, 4 = T10–T11, 5 = T12–T13, 6 = T14–T17.
 - Each lesson: starts with `**Goal:**`, 10–15 `estimatedMinutes`, ends with a "Try it" section, has a frontmatter `quiz` of 2–4 questions; written for someone who finished Foundation (T2–T3: someone who has never coded). Plain, short sentences, like Foundation.
 - No emoji in lesson text.
 
@@ -126,3 +127,18 @@
 - [ ] **Step 2: Run** the content tests and the whole suite (`npm test`) → PASS; `npm run typecheck` → no errors.
 - [ ] **Step 3: Verify T12's Node tests** run green in a scratch copy of T11's API (`npx vitest run`).
 - [ ] **Step 4: Commit** `content(tracks): section 5, ready for the real world`.
+
+### Task 7: Section 6, Going further (T14–T17)
+
+**Files:** Create `content/tracks/{14-lists-paging-sorting-filtering,15-roles-and-access-control,16-versioning-your-api,17-password-reset-and-change}/en.mdx`.
+
+**Interfaces:** `17-password-reset-and-change`: `challenges: ["07-admin-and-paging"]`.
+
+- [ ] **Step 1: Write T14–T17** (`section: 6`, orders 14–17), building on T11's notes API:
+  - T14: `GET /notes?limit=&cursor=` (limit 1–50, default 20) returning `{ items, next }` where `next` is an opaque cursor or `null`; `?sort=` accepts only `created_at` or `-created_at` (anything else → 400); filtering with `?q=` stays parameterised.
+  - T15: `role text not null default 'user'` on `users` (a migration file, as in T9); one `requireRole("admin")` middleware / FastAPI dependency; 401 without a token, 403 for the wrong role; `GET /admin/users` lists users without password hashes.
+  - T16: keep `/v1/notes`, add `/v2/notes` that returns a new `createdAt` field; what breaks clients (removing or renaming fields, changing types) and what doesn't (adding fields); a `Deprecation` header on the old version.
+  - T17: `password_resets(token_hash, user_id, expires_at, used_at)`; `POST /password/forgot` → always 202, prints the reset link to the server log (fake mailer); `POST /password/reset` → 204, token single-use, 30-minute expiry, deletes the user's sessions; `POST /password/change` needs the current password. Explains what a real email service adds.
+- [ ] **Step 2: Run** the content tests and `npm test` → PASS.
+- [ ] **Step 3: Verify T14 and T17's Node code** against local compose Postgres: `?limit=2` returns 2 items and a `next` that returns the rest; `?sort=password` → 400; forgot → 202 for known and unknown emails with the link logged only for the known one; reset with the logged token → 204, the same token again → 400, the old session token → 401.
+- [ ] **Step 4: Commit** `content(tracks): section 6, going further`.

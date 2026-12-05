@@ -138,7 +138,7 @@ points at the first lesson that is neither completed nor skipped. Rules:
 
 Shows display name, email, XP and the saved interview answers, with "Redo the
 interview" (goes to `/welcome?redo=1`, which runs it again and overwrites the answers).
-Nothing else in this project: no password change, no account deletion (see Non-goals).
+It also holds **Change password** (G8). No account deletion in this project.
 The sidebar's account menu links to it (G7).
 
 ### G5. Storage and API
@@ -222,6 +222,41 @@ Approved draft: `sidebar-draft` mockup. One sidebar on every page, in the root l
   following a link closes it. Focus is trapped while it's open.
 - Uses only the shared tokens and motion rules (≤ 0.4 s, reduce-motion respected).
 
+### G8. Password: forgot, reset and change
+
+Added at the owner's request.
+
+- **Forgot password** (`/forgot-password`, linked from `/login` as "Forgot your
+  password?"): an email field. The reply is always the same, "If an account exists for
+  that email, we've sent a reset link", whether or not it exists.
+- **Reset** (`/reset-password?token=…`, from the email): new password twice. The token
+  is 32 random bytes, stored only as a SHA-256 hash, expires after 30 minutes and works
+  once. A successful reset signs the user out everywhere (deletes their sessions),
+  then sends them to `/login` with a "Password changed, sign in" note. An expired or
+  used link shows "This link has expired" with a button to request a new one.
+- **Change password** (in `/profile`): current password + new password. Wrong current
+  password → "That's not your current password". On success, every other session is
+  signed out; the current one stays.
+- New passwords follow the existing sign-up rules (the same shared Zod schema).
+- **API** (all inputs validated with shared Zod schemas):
+  - `POST /api/v1/auth/password/forgot {email}` → always 202. Rate-limited per
+    visitor (5 per hour) and at most 3 emails per address per hour.
+  - `POST /api/v1/auth/password/reset {token, password}` → 204, or 400
+    `{error: "Invalid or expired link"}`.
+  - `POST /api/v1/auth/password/change {currentPassword, newPassword}` (session
+    required) → 204, or 400 `{error: "Wrong current password"}`. Rate-limited like
+    login.
+  - New table `password_resets(id, user_id fk cascade, token_hash unique, expires_at,
+    used_at null, created_at)`; expired rows are removed by the existing 6-hourly
+    cleanup.
+- **Email sending:** a small `Mailer` interface in the API with two implementations:
+  a console mailer (development and tests: logs the link) and a real email provider
+  in production. The reset email is plain text plus a simple HTML version: the link,
+  the 30-minute expiry, "ignore this if it wasn't you".
+- **Email provider: open, owner to decide.** Until it is set up, production has no
+  mailer and `/forgot-password` says password reset is temporarily unavailable;
+  change password works regardless.
+
 ## Non-goals
 
 - **The landing page** (`apps/web/src/app/page.tsx`): the owner is designing it.
@@ -233,7 +268,7 @@ Approved draft: `sidebar-draft` mockup. One sidebar on every page, in the root l
   Bengali sees English on `/welcome`, `/profile`, the skip mode and the new banners.
 - An AI-driven interview.
 - The Lab, challenges, the judge (Plan 2).
-- Password reset, email verification, account deletion.
+- Email verification, account deletion.
 - Analytics on interview answers (they are stored; nothing reads them yet besides the
   suggestion and the profile page).
 
