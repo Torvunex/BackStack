@@ -132,7 +132,7 @@ if (testUrl === readDatabaseUrl(".env")) {
 process.env.DATABASE_URL = testUrl;
 ```
 
-It reads `DATABASE_URL` from `.env.test` and puts it in the environment, replacing any value that was there. And it has a safety check: if the test URL is the same as the one in `.env`, it stops before anything is deleted.
+It reads `DATABASE_URL` from `.env.test` and puts it in the environment, replacing any value that was there. And it has a safety check: if the test URL is the same as the one in `.env`, it stops before anything is deleted. The check compares the text of the two URLs only, so it cannot know if two different-looking URLs reach the same database. That is why the test database should be a clearly separate Neon project.
 
 Then create `vitest.config.mts` to point at that file:
 
@@ -191,7 +191,7 @@ def client():
     return TestClient(app)
 ```
 
-The top part reads `DATABASE_URL` from `.env.test` and puts it in the environment before `main` is imported, so the app connects to the test database. It has a safety check: if the test URL is the same as the one in `.env`, it stops before anything is deleted. The fixtures are explained in the next section.
+The top part reads `DATABASE_URL` from `.env.test` and puts it in the environment before `main` is imported, so the app connects to the test database. It has a safety check: if the test URL is the same as the one in `.env`, it stops before anything is deleted. The check compares the text of the two URLs only, so it cannot know if two different-looking URLs reach the same database. That is why the test database should be a clearly separate Neon project. The fixtures are explained in the next section.
 
 </Only>
 

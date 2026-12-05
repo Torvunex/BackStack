@@ -270,21 +270,34 @@ __pycache__/
 
 </Code>
 
-**3. A GitHub repository.** Create a free account at `github.com` and a new empty repository. Then, in your project folder:
+**3. A GitHub repository.** Install Git from `git-scm.com` if `git --version` does not work. Create a free account at `github.com` and a new empty repository. Git needs to know who you are for your first commit. Run these once, with your own name and email:
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+Now, in your project folder, create the repository and look **before** you add anything:
 
 ```bash
 git init
+git status --ignored
+```
+
+`.env` and `.env.test` must appear under "Ignored files", and must not appear under "Untracked files". If one is under "Untracked files", fix `.gitignore` now. A secret that was committed once stays in the history. When they are ignored:
+
+```bash
 git add .
 git status
 ```
 
-Read the list that `git status` prints. If `.env` or `.env.test` is in it, stop and fix `.gitignore` first. A secret that was committed once stays in the history. Then:
+Read the list under "Changes to be committed". If `.env` or `.env.test` is in it anyway, fixing `.gitignore` is too late, because the file is already staged. Unstage it with `git rm --cached .env` (and `git rm --cached .env.test`), fix `.gitignore`, run `git add .` again and check the list again. Only when no secret is in it:
 
 ```bash
 git commit -m "Notes API"
 ```
 
-GitHub shows the next commands on the new repository's page (`git remote add origin ...` and `git push`). Run them. Your code is now on GitHub, without any secret.
+GitHub shows the next commands on the new repository's page (`git branch -M main`, `git remote add origin ...` and `git push -u origin main`). Run them. Git asks you to sign in to GitHub, in a browser window or with a token that GitHub gives you. Never type your password into the remote URL. Your code is now on GitHub, without any secret.
 
 ## Deploy on Render
 
