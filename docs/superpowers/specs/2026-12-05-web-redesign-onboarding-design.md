@@ -253,9 +253,13 @@ Added at the owner's request.
   a console mailer (development and tests: logs the link) and a real email provider
   in production. The reset email is plain text plus a simple HTML version: the link,
   the 30-minute expiry, "ignore this if it wasn't you".
-- **Email provider: open, owner to decide.** Until it is set up, production has no
-  mailer and `/forgot-password` says password reset is temporarily unavailable;
-  change password works regardless.
+- **Email provider: later (owner's decision).** The owner will buy a domain once the
+  site is finished, then set up an email service (Resend was recommended). Until
+  then, production has no mailer and `/forgot-password` says "Password reset is
+  temporarily unavailable"; change password works. The build includes the `Mailer`
+  interface and the console mailer, and the API picks the real provider only when
+  its settings (`EMAIL_API_KEY`, `EMAIL_FROM`) are present, so switching it on later is
+  configuration plus one small provider class, not a redesign.
 
 ## Non-goals
 
