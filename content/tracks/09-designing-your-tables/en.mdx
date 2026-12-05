@@ -185,6 +185,8 @@ Use a **fresh Neon project** for this lesson: create a new free project in the N
 
 Do not run this schema on your T8 database. It already has a `notes` table, so `create table notes` would fail with "relation already exists". If you drop that table to make room, the T8 server stops saving notes, because the new `notes` table also needs a `user_id` that the T8 code does not send. (`drop table` deletes a table and everything in it for good. Never run it casually on a database that holds real data.)
 
+If you already ran it on your T8 database, you can undo it. In the Neon SQL Editor, run `drop table notes;` (nothing points at `notes`, so it drops cleanly), then T8's original statement again: `create table notes (id serial primary key, text text not null);`. The T8 server works again. The extra `users` and `sessions` tables do no harm and can stay. Then do the rest of this lesson on a fresh Neon project.
+
 Run the schema:
 
 <Code node>
