@@ -315,3 +315,15 @@ content/tracks/
 - Exact `estimatedMinutes` per lesson.
 - The precise capture syntax in the challenge spec.
 - Track card copy and the "Choose your track" layout (within the redesign's style).
+
+## Notes for the judge plan (from writing the lessons)
+
+Constraints the written lessons put on the Lab's challenges and exam:
+
+- `04-todo-crud`: T7 answers 409 for a duplicate title (compared case-insensitively). The challenge must expect that, or never create two todos with the same title.
+- `05-persist-notes`: keep the simple `notes(id serial, text)` table created by the spec's `schemaSql` (T9's own schema adds a required `user_id`).
+- Exam: `GET /notes` returns a plain array. `07-admin-and-paging` expects T14's `{items, next}` shape and a learner `schema.sql` that includes `role` with its check constraint. The exam statement must spell out the PATCH body and answer (T13 shows PATCH/DELETE).
+- Entry files: Node `server.ts` (importing `./app` and `./config` without extensions, run with tsx); Python `main.py` (importing `config`).
+- Check the status and the presence of the `error` key, never the message text (Zod and Pydantic word errors differently).
+- Don't test: bodies over 100 KB, hex or exponent ids (`0x1`, `1e3`), `null` in PATCH bodies, `?done=1`, wrong-method status (FastAPI 405 vs Express 404), trailing slashes.
+- The Python runner image must preinstall `python-dotenv` (lessons load `.env` with it); `httpx` is only for learners' own tests.
