@@ -8,19 +8,19 @@ summary: "Turn JSON into data and back, handle errors, and use modules and packa
 estimatedMinutes: 15
 quiz:
   - q: "What does parsing JSON mean?"
-    options: ["Turning JSON text into data your program can use", "Sending JSON over the internet", "Checking that the file is saved"]
+    options: ["Turning JSON text into data your program can use","Sending JSON over the internet","Checking that the file is saved"]
     answer: 0
     why: "Parsing reads the text and builds lists, objects or dicts, numbers and strings from it. Turning data back into text is called stringifying (Node) or dumping (Python)."
   - q: "Why put risky code, like reading a file, inside try?"
-    options: ["It makes the code run faster", "If something goes wrong, you can handle the error and the program does not crash", "try fixes the error by itself"]
-    answer: 1
+    options: ["It makes the code run faster","It repairs the error by itself, so nothing needs handling","You can handle an error instead of the program crashing"]
+    answer: 2
     why: "When an error happens inside try, the program jumps to the catch or except part, where you decide what to do."
   - q: "What is a module?"
-    options: ["A file whose code other files can import and reuse", "A type of error", "A package that you must install first"]
-    answer: 0
+    options: ["A type of error that stops your program","A file whose code other files can import and reuse","A package that you must install first"]
+    answer: 1
     why: "A module is just a file of code. Importing it lets you reuse its functions without copying them."
   - q: "Where do packages go when you install them for a project?"
-    options: ["Into the project: node_modules for npm, the virtual environment for pip", "Into the Windows folder", "They are not stored at all"]
+    options: ["Into the project: node_modules for npm, the virtual environment for pip","Into the Windows folder, shared by all programs","They are not stored, so you install them on every run"]
     answer: 0
     why: "Each project keeps its own packages, so different projects can use different versions."
 ---

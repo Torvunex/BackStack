@@ -8,20 +8,20 @@ summary: "Map GET, POST, PATCH and DELETE to a todo list, and use path and query
 estimatedMinutes: 14
 quiz:
   - q: "Which method and path should delete the todo with id 3?"
-    options: ["GET /todos/3", "DELETE /todos/3", "POST /todos/3"]
-    answer: 1
+    options: ["GET /todos/3","POST /todos/3","DELETE /todos/3"]
+    answer: 2
     why: "DELETE means remove. The id 3 goes in the path, because it names one specific todo."
   - q: "In the URL /todos?done=true, what is done=true?"
-    options: ["A path parameter that picks one todo", "A query parameter that filters the list", "A request body"]
-    answer: 1
+    options: ["A query parameter that filters the list","A path parameter that picks one todo","A request body"]
+    answer: 0
     why: "Everything after the ? is the query string. It is used for optional extras like filters. A path parameter is part of the path itself, like the 3 in /todos/3."
   - q: "You stop your server and start it again. What happened to the todos you added?"
-    options: ["They are still there", "They are gone, because they lived only in the memory of the running program", "They were saved in a file called todos.json"]
-    answer: 1
+    options: ["They are still there, because the server saved them when it stopped","They were saved in a file called todos.json next to the server","They are gone, because they lived only in the memory of the running program"]
+    answer: 2
     why: "An in-memory list disappears when the program stops. Section 3 stores data in a database so it survives restarts."
   - q: "Which method changes only some fields of an existing todo?"
-    options: ["PATCH", "GET", "DELETE"]
-    answer: 0
+    options: ["GET","PATCH","DELETE"]
+    answer: 1
     why: "PATCH sends only the fields that change. POST creates a new item."
 ---
 

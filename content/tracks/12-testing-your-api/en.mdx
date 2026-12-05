@@ -8,15 +8,15 @@ summary: "Write automated tests that call your notes API like a client would, ru
 estimatedMinutes: 15
 quiz:
   - q: "Why do you export the app from its own file and call listen in another file?"
-    options: ["So a test can send requests straight to the app without starting a real server on a port", "So the app runs faster in production", "Because the language refuses to listen in the same file as the routes"]
+    options: ["So a test can call the app directly without opening a port","So the app runs faster in production","Because the language refuses to listen in the same file as the routes"]
     answer: 0
     why: "A test imports the app and calls it directly. If the file also started listening, every test run would open a port and might clash with the server you already have running."
   - q: "Why must the tests use a separate database and never your real one?"
-    options: ["Tests are too slow for the real database", "A separate database makes the tests pass more often", "Every test starts by deleting all rows, which would erase your real users and notes"]
+    options: ["Tests are too slow to run against the real database","A separate database makes the tests pass more often","Every test starts by deleting all rows, which would erase your real data"]
     answer: 2
     why: "Tests begin by emptying the tables so each one starts clean. On the real database that would wipe real data. The tests refuse to run when the test URL equals the real one."
   - q: "Why empty the tables before each test and not just once?"
-    options: ["Postgres forgets its tables after every request", "So every test starts from the same known state and cannot be broken by what an earlier test left behind", "So the tests can run on any port"]
+    options: ["Postgres forgets its tables after every request","So each test starts from the same known state","So the tests can run on any port"]
     answer: 1
     why: "If a test left a user behind, the next test's signup would answer 409 and fail for a reason that has nothing to do with its own code. A clean start makes each test independent of the others."
 ---

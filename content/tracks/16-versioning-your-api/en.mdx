@@ -8,19 +8,19 @@ summary: "Change an API without breaking the people who use it: what counts as a
 estimatedMinutes: 15
 quiz:
   - q: "Which change to a response is the safest, because old clients keep working?"
-    options: ["Adding a new field, like createdAt", "Renaming text to body", "Changing id from a number to a string"]
+    options: ["Adding a new field, like createdAt","Renaming text to body","Changing id from a number to a string"]
     answer: 0
     why: "A client that reads only the fields it knows simply ignores one more. Renaming a field or changing a type breaks every client that expects the old one."
   - q: "You keep /v1/notes and add /v2/notes. What does that let you do?"
-    options: ["Delete the database of the old version", "Stop caring about old clients forever", "Change the new version freely, while apps that still use the old one keep working until they move"]
+    options: ["Delete the database of the old version","Stop caring about old clients forever","Change the new version freely, while old apps keep working until they move"]
     answer: 2
     why: "The version in the path is a promise. Each version keeps its shape, so people choose when to upgrade."
   - q: "What is the Deprecation header on a /v1 response for?"
-    options: ["It encrypts the answer", "It tells clients, in a way their code can notice, that this version is going away and they should move to the new one", "It makes the response faster"]
+    options: ["It encrypts the answer so only the client can read it","It tells clients' code that this version is going away and they should move","It makes the response faster by skipping checks"]
     answer: 1
     why: "People do not read your announcements, but their tools can read headers. The header, together with a Sunset date, is a warning that arrives with every answer."
   - q: "What is the best sign that it is safe to switch off /v1?"
-    options: ["You published a new version", "Your request log shows that almost nobody calls /v1 any more, and the Sunset date has passed", "The developer who wrote it left"]
+    options: ["You published a new version of the API","Your log shows almost nobody calls /v1 any more, and the Sunset date has passed","The developer who wrote /v1 has left the team"]
     answer: 1
     why: "The log of method and path from T13 tells you who still calls the old routes. Retiring a version is a decision based on that, after a date you announced."
 ---
@@ -135,7 +135,7 @@ app.use("/v1/notes", notesRouter(1));
 app.use("/v2/notes", notesRouter(2));
 ```
 
-If you wrote `PATCH` and `DELETE` for notes in T13, move them into `notesRouter` too (use `router.patch("/:id", ...)` and `router.delete("/:id", ...)`, with the same code). They answer the same in both versions.
+Move your `PATCH` and `DELETE` routes from T13 into `notesRouter` too (use `router.patch("/:id", ...)` and `router.delete("/:id", ...)`, with the same code). They answer the same in both versions.
 
 </Code>
 
@@ -227,7 +227,7 @@ app.include_router(notes_router(1), prefix="/v1/notes")
 app.include_router(notes_router(2), prefix="/v2/notes")
 ```
 
-If you wrote `PATCH` and `DELETE` for notes in T13, move them into `notes_router` too (use `@router.patch("/{note_id}")` and `@router.delete("/{note_id}", status_code=204)`, with the same code). They answer the same in both versions.
+Move your `PATCH` and `DELETE` routes from T13 into `notes_router` too (use `@router.patch("/{note_id}")` and `@router.delete("/{note_id}", status_code=204)`, with the same code). They answer the same in both versions.
 
 </Code>
 

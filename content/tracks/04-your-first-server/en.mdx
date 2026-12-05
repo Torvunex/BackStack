@@ -9,19 +9,19 @@ estimatedMinutes: 15
 challenges: ["01-health-check"]
 quiz:
   - q: "A server is running on port 3000. Which URL reaches it from the same computer?"
-    options: ["http://localhost:3000/health", "http://localhost/3000/health", "http://3000:localhost/health"]
+    options: ["http://localhost:3000/health","http://localhost/3000/health","http://3000:localhost/health"]
     answer: 0
     why: "The port goes after the host name, separated by a colon: localhost:3000."
   - q: "You ask the server for a path it has no route for, like /nope. What should it answer?"
-    options: ["200 OK", "404 Not Found", "500 Internal Server Error"]
-    answer: 1
+    options: ["200 OK","500 Internal Server Error","404 Not Found"]
+    answer: 2
     why: "404 means the thing you asked for does not exist. 500 would mean the server itself broke."
   - q: "Why does the server read its port from the PORT environment variable?"
-    options: ["So the same code can run on any port without editing it", "Because port 3000 is not allowed", "To make the server faster"]
+    options: ["So the same code can run on any port without editing it","Because port 3000 is not allowed","To make the server faster"]
     answer: 0
     why: "Whoever runs the program, such as you or a hosting service, chooses the port. The code uses 3000 only when PORT is not set."
   - q: "You change your server code while it is running. What must you do to see the change?"
-    options: ["Nothing, it updates by itself", "Stop the server with Ctrl+C and start it again", "Reinstall Node or Python"]
+    options: ["Nothing, it updates by itself","Stop the server with Ctrl+C and start it again","Reinstall Node or Python"]
     answer: 1
     why: "A running server keeps the old code in memory. Restart it to load the new code."
 ---

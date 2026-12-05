@@ -9,20 +9,20 @@ estimatedMinutes: 15
 challenges: ["06-protected-notes"]
 quiz:
   - q: "Why does the sessions table store the SHA-256 hash of the token and not the token?"
-    options: ["So the token is shorter", "So a copy of the database does not contain working tokens that anyone could use to sign in", "Because Postgres cannot store random text"]
-    answer: 1
+    options: ["So the token is shorter and easier to store","Because Postgres cannot store random text in a column","So a copy of the database holds no working tokens"]
+    answer: 2
     why: "The server only needs to recognise a token when it comes back. It hashes the incoming token and compares hashes, so the real token exists only in the client's hands."
   - q: "Why can the token use a fast hash (SHA-256) when passwords need a slow one (argon2)?"
-    options: ["Tokens are not important", "A token is 32 random bytes that nobody can guess, but people choose guessable passwords", "SHA-256 is slower than argon2"]
-    answer: 1
+    options: ["A token is 32 random bytes nobody can guess, but passwords are guessable","Tokens are not important, so weak protection is fine","SHA-256 is slower than argon2, so it is safer for tokens"]
+    answer: 0
     why: "Slow hashing protects weak, guessable secrets. A random 32-byte token has far too many possibilities to guess, so a fast hash is enough and keeps every request quick."
   - q: "A user signs in with an unknown email, and another with a known email but a wrong password. What should the server answer?"
-    options: ["401 with 'No such email' for the first and 401 with 'Wrong password' for the second", "401 with the same message, 'Wrong email or password', for both", "404 for the first and 401 for the second"]
+    options: ["401 with 'No such email' for the first and 401 with 'Wrong password' for the second","401 with the same message, 'Wrong email or password', for both","404 for the first and 401 for the second"]
     answer: 1
     why: "Different messages let anyone test which emails have an account. One message gives an attacker nothing."
   - q: "User B asks for GET /notes/5, and note 5 belongs to user A. Why answer 404 and not 403?"
-    options: ["403 is only for servers without a database", "404 does not reveal that note 5 exists, so B learns nothing about A's data", "404 is faster to send"]
-    answer: 1
+    options: ["403 is only used by servers that have no database","404 is faster for the server to send than 403","404 does not reveal that note 5 exists, so B learns nothing"]
+    answer: 2
     why: "403 says 'it exists, but not for you'. 404 gives the same answer as for a note that never existed. Note ids are public guesses, so the less they confirm, the better."
 ---
 
@@ -488,7 +488,7 @@ Run it as in T10.
 1. **`/login` loads the user by email**, with a placeholder. If there is no such user, or `hasher.verify(hash, password)` says the password does not match, the route raises the same `HTTPException(401, "Wrong email or password")`. `verify` takes the stored hash first and the typed password second. It raises `VerifyMismatchError` for a wrong password, which is why the code catches that one error. It reads the settings and the salt out of the hash text, so you do not have to.
 2. **The token** is made with `secrets.token_hex(32)` and sent in the response. The row saved in `sessions` holds only `hash_token(token)`, the user's id, and `expires_at`, which the database computes as `now() + interval '30 days'`. The real token is sent once and is not saved anywhere on the server.
 3. **`current_user_id` is a dependency.** FastAPI calls a function you list in `Depends(...)` before the route and gives the route its result. This one reads the `Authorization` header (`Header()` tells FastAPI to take the parameter from a header). If it starts with `Bearer `, the rest is the token. It hashes the token and looks for a session with that hash and `expires_at > now()`, so an expired session counts as no session. When nothing is found it raises a `401`, and the route never runs. Otherwise it returns the user's id.
-4. **`user_id: Annotated[int, Depends(current_user_id)]`** in a route's parameters is what protects it. `/health`, `/signup` and `/login` have none, so anyone can call them.
+4. **`user_id: Annotated[int, Depends(current_user_id)]`** in a route's parameters is what protects it. `/health`, `/signup` and `/login` have none, so anyone can call them. Every notes route you add must list `Depends(current_user_id)`; a route without it is open to anyone.
 5. **Every notes query uses `user_id`.** The list has `where user_id = %s`. The insert saves `user_id` with the note. The id the client sends is never trusted as an owner: the owner always comes from the session.
 6. **`GET /notes/{note_id}`** has `where id = %s and user_id = %s`. For someone else's note, no row matches, so it answers the same `404` as for a note that does not exist. A `401` is raised by the dependency before the route body runs, so an unsigned request never reaches the query.
 

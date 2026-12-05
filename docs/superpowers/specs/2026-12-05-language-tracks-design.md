@@ -45,7 +45,8 @@ multiple-choice questions (ungraded, no XP; instant feedback; see "My calls").
 | Validation | Zod | Pydantic (built into FastAPI) |
 | Database driver | `pg` | `psycopg` 3 |
 | Password hashing | `argon2` | `argon2-cffi` |
-| Tests | Vitest + Supertest | pytest + FastAPI `TestClient` |
+| Loading `.env` | `tsx --env-file` (built in) | `python-dotenv` |
+| Tests | Vitest + Supertest | pytest + FastAPI `TestClient` (its HTTP client, `httpx`, must be installed) |
 
 Database: **PostgreSQL**, same as the judge's sandbox. Locally, learners use a free
 hosted Postgres (e.g. Neon) so nobody has to install a database server or Docker on a

@@ -15,7 +15,7 @@
 - English only (`en.mdx`); no `bn.mdx` files.
 - Every code example appears as a **pair**: `<Code node>` immediately followed by `<Code python>` (whitespace only between them), same behaviour in both.
 - `<Only node>` / `<Only python>` for prose that applies to one language; short, sparing.
-- Stack, exactly: Node 24 LTS + TypeScript run with `tsx`, Express 5, Zod, `pg`, `argon2`, Vitest + Supertest · Python 3.13, FastAPI + Uvicorn, Pydantic, `psycopg` 3, `argon2-cffi`, pytest + FastAPI `TestClient`. No other libraries in lesson code.
+- Stack, exactly: Node 24 LTS + TypeScript run with `tsx`, Express 5, Zod, `pg`, `argon2`, Vitest + Supertest · Python 3.13, FastAPI + Uvicorn, Pydantic, `psycopg` 3, `argon2-cffi`, `python-dotenv` (loads `.env`), pytest + FastAPI `TestClient` (needs `httpx`). No other libraries in lesson code.
 - Servers read the port from the `PORT` env var (default `3000` in both languages) and the database from `DATABASE_URL`, matching the judge's learner contract.
 - Auth is a random session token stored **hashed** in a `sessions` table, sent as `Authorization: Bearer <token>`.
 - Table names lessons and the exam use: `users(id, email, password_hash, name)`, `notes(id, user_id, text)`, `sessions(token_hash, user_id, expires_at)`.

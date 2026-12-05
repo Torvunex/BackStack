@@ -8,20 +8,20 @@ summary: "Add a role to every user, check it in one reusable place, answer 401 o
 estimatedMinutes: 15
 quiz:
   - q: "A signed-in user without the admin role calls GET /admin/users. Which answer is right?"
-    options: ["401, because they are not allowed", "404, so nobody learns that the route exists", "403, because the server knows who they are and they may not do this"]
+    options: ["401, because they are not allowed to use it","404, so nobody learns that the route exists at all","403, because the server knows who they are and they may not do this"]
     answer: 2
     why: "401 means 'I do not know who you are'. This user is known, so the answer is 403. Here 404 would not help: the admin routes of an API are not secret, and a clear 403 helps honest users."
   - q: "Where should the server get the user's role from, on every request?"
-    options: ["From the database, using the user id found through the session", "From a field called role in the request body", "From a header called X-Role that the client sends"]
+    options: ["From the database, using the user id found through the session","From a field called role in the request body","From a header called X-Role that the client sends"]
     answer: 0
     why: "Everything the client sends can be made up. Only the database is under your control, and reading it each time means a role change takes effect immediately."
   - q: "Why is the role check one function used by many routes, and not a few lines copied into each route?"
-    options: ["It makes the code run faster", "So the rule lives in one place: fixing it or changing it once fixes every route, and a new route cannot forget it by accident", "Because the language does not allow an if inside a route"]
+    options: ["It makes the code run noticeably faster","So the rule lives in one place and a new route cannot forget it","Because the language does not allow an if inside a route"]
     answer: 1
     why: "Copied checks drift apart, and one forgotten copy is a hole. A single guard is easy to read, test and fix, and to put in front of a route."
   - q: "A new user signs up and sends {\"role\": \"admin\"} in the body. What should happen?"
-    options: ["The user becomes an admin, because they asked", "The server answers 500", "The extra key is ignored, and the user gets the default role 'user'"]
-    answer: 2
+    options: ["The user becomes an admin, because they asked","The extra key is ignored, and the user gets the default role 'user'","The server answers 500, because the body has a key it does not know"]
+    answer: 1
     why: "The signup route only reads the keys it knows, and the insert never mentions role, so the database default applies. The only way to become an admin is a change made on the server side."
 ---
 
@@ -62,6 +62,8 @@ alter table users
 - `check (role in ('user', 'admin'))` makes the database itself refuse any other value, such as a typo like `'amdin'`.
 
 Run it as in T9 (`npx tsx --env-file=.env run-sql.ts 003_add_role.sql` or `python run_sql.py 003_add_role.sql`).
+
+Also run it on your **test database**, or the role tests later in this lesson will fail with `column "role" does not exist`. Open the SQL Editor of your `notes-test` project (T12), paste the contents of `003_add_role.sql`, and run it. Node learners can instead run `npx tsx --env-file=.env.test run-sql.ts 003_add_role.sql`.
 
 The signup route does not change. Its `insert` never mentions `role`, so every new user gets the default. This is also why a client cannot make itself an admin: the signup code reads only `email`, `password` and `name`, and ignores any other key in the body.
 

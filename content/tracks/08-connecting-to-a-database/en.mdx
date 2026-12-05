@@ -8,19 +8,19 @@ summary: "Connect your server to a free PostgreSQL database and save notes that 
 estimatedMinutes: 15
 quiz:
   - q: "Why does the database address go in a `.env` file that is listed in `.gitignore`?"
-    options: ["It makes the connection faster", "The address contains a password, and files in Git can end up public", "Express and FastAPI refuse to start without a .env file"]
-    answer: 1
+    options: ["The address contains a password, and files in Git can end up public","It makes the connection to the database faster","Express and FastAPI refuse to start without a .env file"]
+    answer: 0
     why: "The connection string holds your database password. .gitignore keeps the .env file out of Git, so the secret never gets published by accident."
   - q: "Which way of putting the user's text into a query is safe?"
-    options: ["Glue it into the SQL string with a template string or f-string", "Write the SQL with a placeholder ($1 or %s) and send the value separately", "Remove the quote characters from the text first"]
-    answer: 1
+    options: ["Glue it into the SQL string with a template string or f-string","Remove the quote characters from the text first","Use a placeholder ($1 or %s) and send the value separately"]
+    answer: 2
     why: "With a placeholder, the database receives the command and the value separately, so the value can never be read as SQL. Removing quotes is easy to get wrong and is not a real defence."
   - q: "You forgot to run the `create table` statement. What does `POST /notes` do?"
-    options: ["It creates the table automatically", "It answers 400, because the note is invalid", "It answers 500, because the database reports that the table does not exist"]
-    answer: 2
+    options: ["It creates the table automatically and then saves the note","It answers 500, because the database reports that the table does not exist","It answers 400, because the note is not valid for this table"]
+    answer: 1
     why: "The note is fine, so it is not the client's mistake. The database fails, which is your server's problem, so the error handler answers 500."
   - q: "What does `returning id, text` at the end of an `insert` do?"
-    options: ["It sends back the id and text of the row that was just created", "It sorts the table by id and text", "It undoes the insert if the text is empty"]
+    options: ["It sends back the id and text of the row that was just created","It sorts the table by id and text before saving","It undoes the insert again if the text is empty"]
     answer: 0
     why: "The database makes the id itself. returning hands it back in the same step, so you can answer with the new note without a second query."
 ---

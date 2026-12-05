@@ -9,20 +9,20 @@ estimatedMinutes: 15
 challenges: ["05-persist-notes"]
 quiz:
   - q: "Why does the notes table have a user_id column that references users(id)?"
-    options: ["So notes load faster", "So each note belongs to one user, and the database refuses a note for a user that does not exist", "So two users can never write the same note"]
-    answer: 1
+    options: ["So each note belongs to one user, and the database checks that user exists","So notes load faster when you list them","So two users can never write the same note text"]
+    answer: 0
     why: "user_id is a foreign key. It links every note to its owner, and the database checks that the owner is real. Later you will use it to show each user only their own notes."
   - q: "The email column is declared unique. What happens when you insert a second user with an email that already exists?"
-    options: ["The old user is replaced", "Both rows are saved", "The database refuses the insert with an error"]
+    options: ["The old user is replaced","Both rows are saved","The database refuses the insert with an error"]
     answer: 2
     why: "A unique column cannot hold the same value twice. The database enforces it, even if your code forgets to check."
   - q: "A table already holds real data and you need a new column. What is the safe way?"
-    options: ["Edit schema.sql and run it again", "Write a new numbered .sql file that adds the column, and leave the old files alone", "Drop the table and create it again"]
-    answer: 1
+    options: ["Edit schema.sql and run it again","Drop the table and create it again","Write a new numbered .sql file that adds the column"]
+    answer: 2
     why: "Old files describe what already happened. A new numbered file with alter table changes the table step by step and keeps the data."
   - q: "Why does the new created_at column have a default of now()?"
-    options: ["So rows that already exist get a value, and new rows need no extra code", "So the column is faster to search", "So users can choose their own time"]
-    answer: 0
+    options: ["So the column is faster to search and to sort","So rows that already exist get a value, and new rows need no extra code","So users can choose their own time when they write a note"]
+    answer: 1
     why: "The column is not null, so every old row needs a value. The default fills it in, and every new row gets the time it was created."
 ---
 
@@ -289,5 +289,5 @@ For the challenge, use your T8 server code. The challenge creates its own simple
 
 1. Create the three tables and run the two experiments above. What exact error does the database give for user 999, and for the repeated email?
 2. Use the user you already created (or insert one with a new email) and insert a note with that user's `id`. Check it with `select id, text from notes where user_id = <that id>`. Then delete the user with `delete from users where id = <that id>;` and select the notes again. What happened to the note, and which part of the schema caused it?
-3. Write `003_add_note_title.sql` that adds a `title` column of type `text` to `notes`. It needs `not null default ''` so that old rows are valid. Run it and check the column with a `select`.
+3. Write `003_add_note_title.sql` that adds a `title` column of type `text` to `notes`. It needs `not null default ''` so that old rows are valid. Run it and check the column with a `select`. This is practice only: when you are done, run `alter table notes drop column title;` and delete the file, because later lessons use the migration numbers `003` and `004` for other changes.
 4. Run `002_add_created_at.sql` a second time. What happens, and why? What does that tell you about remembering which migration files already ran?

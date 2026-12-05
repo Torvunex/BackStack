@@ -8,19 +8,19 @@ summary: "Build POST /signup: check the input, hash the password with argon2, ne
 estimatedMinutes: 15
 quiz:
   - q: "Why does the users table store a password hash and not the password?"
-    options: ["A hash is shorter, so the table is smaller", "If the database leaks, the passwords do not leak with it, because a hash cannot be turned back into the password", "Postgres refuses to store plain text in a column named password"]
-    answer: 1
+    options: ["A hash cannot be turned back into the password, so a leak does not expose passwords","A hash is shorter, so the table stays smaller and faster to read","Postgres refuses to store plain text in a column called password"]
+    answer: 0
     why: "A hash is one-way. A thief who copies the table gets scrambled values, and a slow hash like argon2 makes guessing each one very expensive."
   - q: "Two users choose the same password. What do you see in their password_hash columns?"
-    options: ["The same text, because the password is the same", "Different text, because argon2 mixes in a random salt each time", "One of the two sign-ups is refused"]
-    answer: 1
+    options: ["The same text, because the password is the same","One of the two sign-ups is refused, to keep passwords unique","Different text, because argon2 adds a random salt to each hash"]
+    answer: 2
     why: "The salt is random for every hash. So two equal passwords look different, and an attacker cannot crack all equal passwords at once. The salt is stored inside the hash text, so checking a password still works."
   - q: "Two sign-ups for the same new email arrive at the same moment. Why is catching the database's unique error safer than first running a select to see if the email exists?"
-    options: ["A select is slower than an insert", "Both requests could pass the select before either insert runs, but the database lets only one insert win", "Postgres does not allow a select on the users table"]
+    options: ["A select is slower than an insert, so the signup would take longer","Two requests could both pass the select, but the database lets only one insert win","Postgres does not allow a select on the users table before an insert"]
     answer: 1
     why: "Check-then-insert has a gap between the two steps. The unique rule is enforced by the database itself, so it holds even in that gap."
   - q: "Which of these is safe to put in a response or a log line?"
-    options: ["The request body of POST /signup", "The password_hash of the new user", "The new user's id"]
+    options: ["The request body of POST /signup","The password_hash of the new user","The new user's id"]
     answer: 2
     why: "The body holds the real password, and a hash that leaks can still be attacked offline. An id gives nothing away. Return the id, email and name, and log none of the secrets."
 ---

@@ -9,19 +9,19 @@ estimatedMinutes: 15
 challenges: ["07-admin-and-paging"]
 quiz:
   - q: "POST /password/forgot is called with an email that has no account. What should it answer?"
-    options: ["404, with the message 'No such email'", "400, with the message 'Unknown email'", "The same 202 answer as for an email that has an account, and send nothing"]
+    options: ["404, with the message 'No such email'","400, with the message 'Unknown email'","The same 202 answer as for an email with an account, and send nothing"]
     answer: 2
     why: "If the answer differed, anyone could use the form to find out which emails have an account. The same reply for both cases tells an attacker nothing."
   - q: "After a successful reset, why does the server delete all of that user's sessions?"
-    options: ["Because the person who forgot the password is probably still signed in on every device", "Because someone who had got into the account with the old password must be signed out, since the password was just replaced", "To make the sessions table smaller"]
+    options: ["Because the person who forgot the password is probably still signed in on every device","Anyone who got in with the old password must be signed out","To make the sessions table smaller"]
     answer: 1
     why: "A reset is often done because the account may have been taken over. Any session an intruder holds would otherwise stay valid. Deleting them all forces everybody, including the owner, to sign in again with the new password."
   - q: "Why does POST /password/change ask for the current password, although the user is signed in?"
-    options: ["A session token can be stolen or left open on a shared computer, and the current password proves the person at the keyboard really knows it", "Because argon2 cannot hash a password without the old one", "To make the request slower"]
+    options: ["A token can be stolen or left open, and the password proves who is at the keyboard","Because argon2 cannot hash a password without the old one","To make the request slower on purpose"]
     answer: 0
     why: "A valid token only proves that someone has the token. Asking for the password again makes a stolen or forgotten session far less useful to a thief."
   - q: "Two requests arrive at the same moment with the same reset token. How does the code make sure only one of them works?"
-    options: ["It checks used_at in a select, then updates it in a second statement", "It uses a single update ... where used_at is null ... returning, so the database lets only one of them change the row", "It cannot be done, so the token may work twice"]
+    options: ["It checks used_at in a select, then updates it in a second statement","It uses one update with where used_at is null, so only one request can change the row","It cannot be done, so the token may work twice, and that is accepted"]
     answer: 1
     why: "A check followed by a separate update leaves a gap in which both requests pass the check. One update statement with the condition inside is atomic: the second request finds no matching row."
 ---
@@ -67,6 +67,8 @@ create table password_resets (
 ```
 
 `used_at` has no `not null`, on purpose: it is empty (`null`) until the token is used. `unique` on `token_hash` lets the database find a token fast and refuse a duplicate. `on delete cascade` removes a user's reset rows with the user.
+
+Run it on your real database, and also on your **test database**: open the SQL Editor of your `notes-test` project (T12), paste the contents of `004_password_resets.sql` and run it. The tests below empty `password_resets`, and without the table in the test database every test would fail. Node learners can instead run `npx tsx --env-file=.env.test run-sql.ts 004_password_resets.sql`.
 
 ## The fake mailer
 

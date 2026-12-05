@@ -8,20 +8,20 @@ summary: "Read settings from the environment with safe defaults, log one safe li
 estimatedMinutes: 15
 quiz:
   - q: "DATABASE_URL has no default value in the settings code. Why?"
-    options: ["A missing database address should stop the server at start with a clear message, and a made-up default could connect it to the wrong database", "Defaults only work for numbers", "Render does not allow defaults"]
+    options: ["A missing address should stop the server with a clear message at start","Defaults only work for numbers, never for text","Render does not allow defaults in its settings"]
     answer: 0
     why: "Some settings have a harmless default, like PORT 3000. A database address does not. Failing at once with a clear message beats starting up and breaking on the first request."
   - q: "Which of these may go into a request log line?"
-    options: ["The Authorization header, to help debugging", "The JSON body of POST /login", "The method, the path, the status and how long it took"]
+    options: ["The Authorization header, to help debugging","The JSON body of POST /login","The method, the path, the status and how long it took"]
     answer: 2
     why: "Headers hold tokens and bodies hold passwords. Logs are copied and kept for a long time. Method, path, status and duration tell you what happened and give nothing away."
   - q: "Where does the deployed server get its DATABASE_URL?"
-    options: ["From the .env file, which you commit to GitHub so Render can read it", "From the environment settings of the service in Render's dashboard", "From the build command, written in plain text"]
+    options: ["From the .env file, which you commit to GitHub so Render can read it","From the environment settings of the service in Render's dashboard","From the build command, written in plain text"]
     answer: 1
     why: "The .env file stays on your computer and out of Git. Render lets you store settings for the service, and it hands them to your program as environment variables."
   - q: "You open your deployed API after a long time and the first request takes almost a minute. What is the most likely reason?"
-    options: ["Your code has a bug", "Neon deleted the database", "The free instance goes to sleep when nobody uses it and needs time to wake up"]
-    answer: 2
+    options: ["Your code has a bug that shows up after a while","The free instance sleeps when nobody uses it and needs time to wake up","Neon deleted the database because nobody used it"]
+    answer: 1
     why: "Render's free web service stops after a period without requests and starts again on the next one. The code and the data are fine. This is the price of free hosting."
 ---
 
@@ -374,7 +374,83 @@ The track ends with an exam, and you are nearly there. It is one project, the **
 - With `Authorization: Bearer <token>`: `GET /notes`, `POST /notes` (`201`), `GET /notes/:id`, `PATCH /notes/:id`, and `DELETE /notes/:id` (`204`). Without a token the answer is `401`. Another user's note is `404`. Bad input is `400`.
 - In the database: notes are stored with the right `user_id`, and the `users` table does not contain the plain password.
 
-One honest gap: **you have not built `PATCH` and `DELETE` for notes yet.** T11 gave you list, create and read-one. You know how from T5 (the routes) and T7 (the `404` and the status codes), and you know the pattern from T11 (always filter by `user_id`, answer `404` for someone else's note). Build them now as practice, and run the tests. For `PATCH`, change the text of one of your own notes and answer with the updated note. For `DELETE`, remove one of your own notes and answer `204` with no body. Both answer `404` when the note is not yours or does not exist, and `400` for a bad id or bad input. The exam statement in the Lab gives the exact answers it expects.
+Two of those routes are new: **`PATCH /notes/:id`** and **`DELETE /notes/:id`**. T11 gave you list, create and read-one, and you know the pattern: the id is checked first, every query is filtered by `user_id`, and a note that is not yours looks the same as a note that does not exist, so it answers `404`. The two routes follow it exactly.
+
+- `PATCH` takes a body `{"text": "..."}` with the same rules as creating a note. It runs `update notes set text = $1 where id = $2 and user_id = $3 returning id, text`. One row back means it worked and you answer `200` with `{id, text}`. No row means the note is not yours or does not exist: `404` with `"Note not found"`. A bad id or a bad body is `400`.
+- `DELETE` runs `delete from notes where id = $1 and user_id = $2 returning id`. One row back means `204` with no body. No row means `404`. A bad id is `400`.
+
+`returning` is what lets one statement both change the row and tell you whether there was a row to change, so you never need a `select` first.
+
+<Code node>
+
+```ts
+// app.ts: add these two routes right after app.get("/notes/:id", ...)
+app.patch("/notes/:id", async (req, res) => {
+  const userId: number = res.locals.userId;
+  const id = parseId(req.params.id);
+  const { text } = createNoteSchema.parse(req.body);
+  const result = await pool.query<Note>(
+    "update notes set text = $1 where id = $2 and user_id = $3 returning id, text",
+    [text, id, userId],
+  );
+  if (result.rows.length === 0) {
+    throw new HttpError(404, "Note not found");
+  }
+  res.json(result.rows[0]);
+});
+
+app.delete("/notes/:id", async (req, res) => {
+  const userId: number = res.locals.userId;
+  const id = parseId(req.params.id);
+  const result = await pool.query(
+    "delete from notes where id = $1 and user_id = $2 returning id",
+    [id, userId],
+  );
+  if (result.rows.length === 0) {
+    throw new HttpError(404, "Note not found");
+  }
+  res.status(204).end();
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: add Response to the "from fastapi import ..." line, then add these two
+# routes right after read_note
+@app.patch("/notes/{note_id}")
+def update_note(note_id: int, body: NoteCreate, user_id: Annotated[int, Depends(current_user_id)]):
+    if note_id < 1 or note_id > 2147483647:
+        raise HTTPException(status_code=400, detail="id must be a whole number from 1 to 2147483647")
+    with connect() as conn:
+        note = conn.execute(
+            "update notes set text = %s where id = %s and user_id = %s returning id, text",
+            (body.text, note_id, user_id),
+        ).fetchone()
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return note
+
+
+@app.delete("/notes/{note_id}", status_code=204)
+def delete_note(note_id: int, user_id: Annotated[int, Depends(current_user_id)]):
+    if note_id < 1 or note_id > 2147483647:
+        raise HTTPException(status_code=400, detail="id must be a whole number from 1 to 2147483647")
+    with connect() as conn:
+        deleted = conn.execute(
+            "delete from notes where id = %s and user_id = %s returning id",
+            (note_id, user_id),
+        ).fetchone()
+    if deleted is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return Response(status_code=204)
+```
+
+</Code>
+
+Both routes sit behind the same guard as the other notes routes, so an unsigned request gets `401` before anything else happens. In Python that guard is `Depends(current_user_id)` in each route's parameters, so keep it in both. Write a test for each route (see Try it, item 5), run all your tests, and compare with the exam statement in the Lab, which gives the exact answers it expects.
 
 What you hand in is **your server files plus a `schema.sql`**:
 
@@ -394,7 +470,7 @@ What you hand in is **your server files plus a `schema.sql`**:
 
 Do not hand in `.env`, your tests or `node_modules`/`.venv`. The Lab accepts up to 10 files and 64 KB in total, with only the libraries of this course installed, and it gives your server a `PORT` and a `DATABASE_URL`, exactly like the challenges.
 
-You can open the exam as soon as you like. It is best to finish the lessons first: it is the proof that you can build a backend, and passing it unlocks more languages. Add `PATCH` and `DELETE`, run your tests, and then open the Notes API exam in the Lab.
+You can open the exam as soon as you like. It is best to finish the lessons first: it is the proof that you can build a backend, and passing it unlocks more languages. Run your tests, and then open the Notes API exam in the Lab.
 
 ## Try it
 
@@ -402,4 +478,4 @@ You can open the exam as soon as you like. It is best to finish the lessons firs
 2. Run the server with `PORT=abc` set in front of the start command (or in `.env`). What happens? Why is that better than starting anyway?
 3. Call `/health`, `/signup` with a wrong body, and `/notes` without a token, and read your log lines. Can you tell from each line alone what happened? Is any secret in them?
 4. In your Render service, change the `DATABASE_URL` value to something wrong and let it redeploy. What does the Logs tab show? Change it back.
-5. Add `PATCH /notes/:id` and `DELETE /notes/:id`, with a test for each: one for the success answer, and one that a different user gets `404`.
+5. Write a test for `PATCH /notes/:id` and one for `DELETE /notes/:id`. For each, check the success answer, and check that a different user gets `404`. For `DELETE`, also check that the note is really gone afterwards.

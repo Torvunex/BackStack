@@ -8,19 +8,19 @@ summary: "Return a long list of notes in pages with a cursor, sort it by an allo
 estimatedMinutes: 15
 quiz:
   - q: "A client asks for GET /notes?sort=password. What should your API do?"
-    options: ["Sort by the password column, because the client asked for it", "Ignore the parameter and return the list in any order", "Answer 400, because only the sorts you listed are allowed"]
+    options: ["Sort by the password column, because the client asked for it","Ignore the parameter and return the list in any order","Answer 400, because only the sorts you listed are allowed"]
     answer: 2
     why: "The client may only choose from a short list you wrote down. The sort name is never pasted into the SQL, so an unknown name is simply a bad request."
   - q: "Why does the server ask the database for limit + 1 rows when the client asked for limit rows?"
-    options: ["The extra row shows whether a next page exists, and is not sent to the client", "Because the first row is always skipped", "To make the query slower on purpose"]
+    options: ["The extra row shows whether a next page exists, and is not sent to the client","Because the first row is always skipped","To make the query slower on purpose"]
     answer: 0
     why: "If the database returns more rows than the page size, there is more data after this page, so a cursor for the next page is needed. If not, next is null."
   - q: "What is the main problem with paging by skipping rows (offset), compared with a cursor?"
-    options: ["Offset cannot be used with a limit", "When rows are added or removed while someone is paging, the pages shift, so items are shown twice or never", "Offset only works with numbers"]
+    options: ["Offset cannot be used with a limit","When rows change while someone is paging, pages shift and items repeat or vanish","Offset only works with numbers"]
     answer: 1
     why: "A cursor says 'continue after this exact row', so changes before that row do not move the page. 'Skip 20 rows' means something different every time the table changes."
   - q: "The user types q=50% into the search box. Why does the code put backslashes in front of % and _ before using ilike?"
-    options: ["So that the search is faster", "Because % and _ are wildcards in ilike, and the user wants to find the characters themselves", "To protect against SQL injection, which the placeholder does not stop"]
+    options: ["So that the search runs faster on big tables","Because % and _ are wildcards in ilike, and the user wants those characters themselves","To protect against SQL injection, which the placeholder does not stop"]
     answer: 1
     why: "The placeholder already stops SQL injection. But inside a pattern, % means 'anything' and _ means 'any one character', so they must be escaped to be searched for literally."
 ---

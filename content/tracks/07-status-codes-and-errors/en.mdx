@@ -9,19 +9,19 @@ estimatedMinutes: 15
 challenges: ["02-echo-json", "03-validate-input", "04-todo-crud"]
 quiz:
   - q: "A client creates a todo successfully. Which status should the server answer?"
-    options: ["200 OK", "201 Created", "204 No Content"]
-    answer: 1
+    options: ["201 Created","200 OK","204 No Content"]
+    answer: 0
     why: "201 means a new thing was created. 200 also says success, but 201 tells the client more, and clients and tests expect it for creation."
   - q: "A DELETE worked. What should the server send back?"
-    options: ["204 No Content, with an empty body", "404 Not Found", "201 Created with the deleted todo"]
-    answer: 0
+    options: ["404 Not Found","201 Created with the deleted todo","204 No Content, with an empty body"]
+    answer: 2
     why: "204 means it worked and there is nothing to send. The client does not need the body of something that no longer exists."
   - q: "A client creates a todo whose title is already used, and your rules say titles must be unique. Which status fits?"
-    options: ["400 Bad Request", "404 Not Found", "409 Conflict"]
+    options: ["400 Bad Request","404 Not Found","409 Conflict"]
     answer: 2
     why: "The request is well formed, but it clashes with what already exists. That is what 409 Conflict means."
   - q: "Why send every error through one handler?"
-    options: ["It makes the server run faster", "Every error answers in the same shape, and the code lives in one place", "Express and FastAPI require it"]
+    options: ["It makes the server run a little faster","Every error answers in the same shape, and the code lives in one place","Express and FastAPI will not start without one"]
     answer: 1
     why: "With one handler, clients can rely on {\"error\": ...} everywhere, and changing the shape means changing one place instead of every route."
 ---

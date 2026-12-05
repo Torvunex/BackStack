@@ -8,19 +8,19 @@ summary: "Read JSON bodies, check them with Zod or Pydantic, and answer bad inpu
 estimatedMinutes: 15
 quiz:
   - q: "A client sends {\"title\": 5} to a route that needs the title to be text. What should the server answer?"
-    options: ["201 Created", "400 Bad Request with a JSON error", "404 Not Found"]
-    answer: 1
+    options: ["201 Created","404 Not Found","400 Bad Request with a JSON error"]
+    answer: 2
     why: "The request itself is wrong, so the client made the mistake. 400 means bad request. 404 is for things that do not exist."
   - q: "Why does the server validate input even if the website's form already checks it?"
-    options: ["Forms never work", "Anyone can send requests without the form, for example with curl", "Validation makes the server faster"]
-    answer: 1
+    options: ["Anyone can send requests without the form, for example with curl","Forms never work in a browser","Validation makes the server faster"]
+    answer: 0
     why: "The server cannot trust anything that arrives over the network. Checks in the browser help users, but only checks on the server protect your data."
   - q: "What does the header Content-Type: application/json tell the server?"
-    options: ["That the body of the request is JSON text", "That the server must answer in JSON", "That the request is safe"]
-    answer: 0
+    options: ["That the server must answer in JSON","That the body of the request is JSON text","That the request is safe"]
+    answer: 1
     why: "The header describes the body. The server uses it to decide how to read the body."
   - q: "In this course, which is the shape of an error answer?"
-    options: ["{\"error\": \"title: ...\"} with a 4xx status", "Plain text with status 200", "An HTML page"]
+    options: ["{\"error\": \"title: ...\"} with a 4xx status","Plain text with status 200","An HTML page"]
     answer: 0
     why: "Every error answer is JSON with an error key, and the status code says what kind of error it is. Clients can then handle errors the same way everywhere."
 ---
