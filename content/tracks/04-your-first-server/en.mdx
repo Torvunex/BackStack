@@ -1,0 +1,280 @@
+---
+slug: "04-your-first-server"
+order: 4
+section: 1
+title:
+  en: "Your first server"
+summary: "Start a web server, answer GET /health, and call it with a browser and curl."
+estimatedMinutes: 15
+challenges: ["01-health-check"]
+quiz:
+  - q: "A server is running on port 3000. Which URL reaches it from the same computer?"
+    options: ["http://localhost:3000/health", "http://localhost/3000/health", "http://3000:localhost/health"]
+    answer: 0
+    why: "The port goes after the host name, separated by a colon: localhost:3000."
+  - q: "You ask the server for a path it has no route for, like /nope. What should it answer?"
+    options: ["200 OK", "404 Not Found", "500 Internal Server Error"]
+    answer: 1
+    why: "404 means the thing you asked for does not exist. 500 would mean the server itself broke."
+  - q: "Why does the server read its port from the PORT environment variable?"
+    options: ["So the same code can run on any port without editing it", "Because port 3000 is not allowed", "To make the server faster"]
+    answer: 0
+    why: "Whoever runs the program, such as you or a hosting service, chooses the port. The code uses 3000 only when PORT is not set."
+  - q: "You change your server code while it is running. What must you do to see the change?"
+    options: ["Nothing, it updates by itself", "Stop the server with Ctrl+C and start it again", "Reinstall Node or Python"]
+    answer: 1
+    why: "A running server keeps the old code in memory. Restart it to load the new code."
+---
+
+**Goal:** start a web server on a port, answer `GET /health` with `{"status":"ok"}`, and call it with a browser and `curl`.
+
+This is where Foundation becomes real. In Foundation you learned that a client sends a request and a server sends a response. Now you will write the server.
+
+## What a health check is
+
+A **health check** is a tiny route that says "I am alive". Hosting services and monitoring tools call it every few seconds. If it stops answering, they know something is wrong. It is the traditional first route of any backend.
+
+You will build a server with one route:
+
+- `GET /health` answers `200` with the JSON `{"status":"ok"}`
+- Any other path answers `404`
+
+## Install the framework
+
+Writing a web server from scratch is a lot of work. A **framework** gives you the common parts, so you only describe your routes. This track uses Express for Node and FastAPI for Python.
+
+Make a new folder called `health-server` and open it in VS Code with a terminal, as in T1. Then:
+
+<Code node>
+
+```bash
+npm init -y
+npm install express
+npm install -D tsx @types/node @types/express
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+```
+
+</Code>
+
+<Only node>
+
+`@types/express` only helps your editor understand Express. It does not change how the server runs.
+
+</Only>
+
+<Only python>
+
+Activate the environment as in T1 (`.venv\Scripts\Activate.ps1` on Windows, `source .venv/bin/activate` on macOS and Linux). Then install the framework and the server that runs it:
+
+```bash
+pip install fastapi uvicorn
+```
+
+FastAPI is the framework. Uvicorn is the program that listens on the network and passes requests to it.
+
+</Only>
+
+## Write the server
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+
+import uvicorn
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+Read it from the top.
+
+<Only node>
+
+1. `import express from "express"` brings in the framework. `express()` makes your app.
+2. `process.env.PORT` reads the **environment variable** called `PORT`. An environment variable is a setting that lives outside your code. The `?? 3000` means "or 3000 if it is not set". `Number(...)` turns the text into a number.
+3. `app.get("/health", ...)` is a **route**: when a `GET` request for `/health` arrives, run this function. The function gets the request (`_req`, unused here) and the response (`res`).
+4. `res.json({ status: "ok" })` sends the data as JSON with status 200 and the right `Content-Type` header.
+5. `app.listen(port, ...)` starts the server. The function runs once it is ready.
+
+</Only>
+
+<Only python>
+
+1. `app = FastAPI()` makes your app.
+2. `@app.get("/health")` above a function is a **route**: when a `GET` request for `/health` arrives, run the function below it. The `@` line is called a decorator.
+3. The function returns a dict. FastAPI sends it as JSON with status 200 and the right `Content-Type` header.
+4. `os.environ.get("PORT", "3000")` reads the **environment variable** called `PORT`. An environment variable is a setting that lives outside your code. `"3000"` is used if it is not set. `int(...)` turns the text into a number.
+5. `uvicorn.run(...)` starts the server on that port. `host="0.0.0.0"` means "accept connections on every network address of this computer".
+6. The `if __name__ == "__main__":` line means "only do this when the file is run directly with `python main.py`".
+
+</Only>
+
+## Run it
+
+<Code node>
+
+```bash
+npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Only node>
+
+The terminal prints `Server listening on port 3000` and then waits. That is correct: a server keeps running until you stop it.
+
+</Only>
+
+<Only python>
+
+Uvicorn prints a few lines, including `Uvicorn running on http://0.0.0.0:3000`, and then waits. That is correct: a server keeps running until you stop it.
+
+</Only>
+
+Stop it any time with **Ctrl+C** in that terminal. Start it again after every code change.
+
+## Call it from a browser
+
+With the server running, open `http://localhost:3000/health` in your browser. `localhost` means "this computer". `3000` is the port. You should see:
+
+```json
+{"status":"ok"}
+```
+
+Now open `http://localhost:3000/nope`. The page shows a "not found" message. The route does not exist, so the framework answered `404` for you.
+
+## Call it with curl
+
+`curl` is a terminal tool that sends a request and prints the response. Open a **second terminal** (the server keeps the first one busy) and run:
+
+```bash
+curl -i http://localhost:3000/health
+```
+
+On Windows PowerShell, type `curl.exe` instead of `curl`, because PowerShell uses `curl` as a shortcut for something else.
+
+The `-i` flag shows the response headers too. The response looks something like this (shortened):
+
+```text
+HTTP/1.1 200 OK
+...
+Content-Type: application/json; charset=utf-8
+...
+
+{"status":"ok"}
+```
+
+Now ask for a path that does not exist:
+
+```bash
+curl -i http://localhost:3000/nope
+```
+
+The first line is `HTTP/1.1 404 Not Found`. To print only the status code, use `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/nope`, which prints `404`. On Windows PowerShell, write `NUL` instead of `/dev/null` and use `curl.exe`.
+
+## Change the port
+
+The code takes its port from `PORT`. Set it for one run:
+
+On macOS and Linux:
+
+<Code node>
+
+```bash
+PORT=4000 npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+PORT=4000 python main.py
+```
+
+</Code>
+
+On Windows PowerShell:
+
+<Code node>
+
+```powershell
+$env:PORT = "4000"
+npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```powershell
+$env:PORT = "4000"
+python main.py
+```
+
+</Code>
+
+The server now answers at `http://localhost:4000/health`. On Windows, `$env:PORT` stays set in that terminal until you close it. If you see an error that the port is already in use, an old copy of the server is still running: stop it with Ctrl+C, or choose another port this way.
+
+Why bother? When your backend runs on a hosting service, or is checked by the BackStack Lab, the one in charge picks the port and sets `PORT`. Your code just obeys.
+
+## Your first challenge
+
+You now have everything the first Lab challenge needs. Open **01-health-check** in the Lab and build exactly this: `GET /health` answers `200` with `{"status":"ok"}`, and any unknown path answers `404`. Your server must read its port from `PORT`, as above.
+
+## Try it
+
+1. Start the server and open `/health` in the browser, then with `curl -i`. Compare what you see in each.
+2. Add a second route, `GET /hello`, that answers `{"message":"Hello"}`. Restart the server and call it.
+3. Call `/hello` with a path you did not define, like `/hello/there`. What status do you get?
+4. Run the server on port `5000` using `PORT` and call it there.
+5. Then go and do the **01-health-check** challenge.

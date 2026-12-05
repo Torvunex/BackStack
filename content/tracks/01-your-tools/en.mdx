@@ -1,0 +1,225 @@
+---
+slug: "01-your-tools"
+order: 1
+section: 1
+title:
+  en: "Your tools"
+summary: "Install the runtime and an editor, open a terminal, and run your first script."
+estimatedMinutes: 15
+quiz:
+  - q: "What does the terminal let you do?"
+    options: ["Type commands that the computer runs for you", "Draw the pages of a website", "Make your internet faster"]
+    answer: 0
+    why: "The terminal is a text window where you type commands and read the answers."
+  - q: "Why do you use a project folder for each program you write?"
+    options: ["Windows refuses to run files that are not in folders", "It keeps the files and installed packages of one project away from the others", "It makes the code run faster"]
+    answer: 1
+    why: "Each project gets its own files and its own installed packages, so projects do not disturb each other."
+  - q: "You run your script and the terminal says the file is not found. What is the most likely cause?"
+    options: ["Your internet is down", "The terminal is open in a different folder than the one with your file", "VS Code is too old"]
+    answer: 1
+    why: "Commands run in the folder the terminal is currently in. Use cd to move into the project folder."
+---
+
+**Goal:** install the tools for your track, open a terminal, and run a first script that prints a line of text.
+
+## What you are setting up
+
+To write a backend you need three things:
+
+- A **runtime**: the program that reads your code and runs it. For the Node.js track it is Node.js. For the Python track it is Python.
+- An **editor**: a program for writing code. We use Visual Studio Code (VS Code). It is free.
+- A **terminal**: a text window where you type commands. You will use it all the time.
+
+Pick the steps for your track below. Everything here is free and works on a cheap laptop.
+
+## Install your editor
+
+Download VS Code from `code.visualstudio.com` and install it with the default choices. Open it once to check that it starts.
+
+## Install your runtime
+
+<Only node>
+
+Go to `nodejs.org` and download the installer for the **LTS** version. LTS means "long-term support": the stable one. This course uses Node 24. Run the installer and keep the default choices.
+
+</Only>
+
+<Only python>
+
+Go to `python.org/downloads` and download **Python 3.13**. On Windows, tick the box **Add python.exe to PATH** on the first screen of the installer, then click Install. On macOS, run the installer. On Linux, Python is usually already installed; if `python3 --version` shows 3.12 or newer, you can continue.
+
+</Only>
+
+## Open a terminal
+
+You can use the terminal inside VS Code, so everything stays in one window. In VS Code, choose **Terminal** then **New Terminal** from the top menu. A panel opens at the bottom.
+
+On Windows this terminal is **PowerShell**. On macOS and Linux it is usually `zsh` or `bash`. Most commands in this course are the same on all of them. Where they differ, the lesson shows both.
+
+Check that your runtime is installed:
+
+<Code node>
+
+```bash
+node --version
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python --version
+```
+
+</Code>
+
+<Only python>
+
+On macOS and Linux the command is `python3`, not `python`. Use `python3` wherever the course says `python`.
+
+</Only>
+
+<Only node>
+
+You should see a version starting with `v24`. If the terminal says the command is not found, close VS Code, open it again, and retry.
+
+</Only>
+
+<Only python>
+
+You should see `Python 3.13` followed by a number. If the terminal says the command is not found, close VS Code, open it again, and retry. On Windows, if it still fails, run the installer again and make sure the PATH box is ticked.
+
+</Only>
+
+## Five commands to know
+
+You will use these again and again:
+
+| Command | What it does |
+|---|---|
+| `pwd` | Shows which folder you are in |
+| `ls` | Lists the files in this folder |
+| `cd name` | Moves into the folder called `name` |
+| `cd ..` | Moves one folder up |
+| `mkdir name` | Makes a new folder called `name` |
+
+These work the same in PowerShell, zsh and bash. Commands always run in the folder the terminal is currently in. Many beginner problems come from being in the wrong folder.
+
+## Make a project folder
+
+Each program gets its own folder. Make one called `hello` and move into it:
+
+```bash
+mkdir hello
+cd hello
+```
+
+Then open this folder in VS Code: choose **File** then **Open Folder** and pick `hello`. Open a new terminal there. It starts inside the folder.
+
+## Set up the project
+
+<Code node>
+
+```bash
+npm init -y
+npm install -D tsx @types/node
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+```
+
+</Code>
+
+<Only node>
+
+`npm` comes with Node. It installs packages, which are code that other people wrote and shared. `npm init -y` creates a `package.json` file, which is the list of things your project needs. `tsx` is a small tool that runs TypeScript files directly, so there is no build step. `@types/node` only helps the editor understand Node's built-in names. A `node_modules` folder appears: that is where the packages live.
+
+</Only>
+
+<Only python>
+
+`python -m venv .venv` makes a **virtual environment**: a private folder for this project's packages. Without it, every project would share one big pile of packages and they would clash. Each time you open a new terminal for this project, **activate** the environment:
+
+On Windows (PowerShell):
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+On macOS and Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+After activating, your prompt starts with `(.venv)`. If Windows says that running scripts is disabled, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` and try again. It only changes that one terminal.
+
+`pip` is Python's package installer. It installs into the active environment, so always activate first.
+
+</Only>
+
+## Your first script
+
+In VS Code, make a new file in the `hello` folder and save it with this name and content:
+
+<Code node>
+
+```ts
+// hello.ts
+const name = "BackStack";
+console.log(`Hello from ${name}!`);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# hello.py
+name = "BackStack"
+print(f"Hello from {name}!")
+```
+
+</Code>
+
+The first line starts with `//` (Node) or `#` (Python). That is a **comment**: a note for humans that the computer ignores. The second line stores some text in a **variable** called `name`. The third line prints text to the terminal, filling in the variable. T2 explains these properly.
+
+Run it from the terminal:
+
+<Code node>
+
+```bash
+npx tsx hello.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python hello.py
+```
+
+</Code>
+
+You should see:
+
+```text
+Hello from BackStack!
+```
+
+If you see that line, your tools work. `npx tsx hello.ts` means: run the `tsx` tool that you installed in this project, and give it `hello.ts`.
+
+## Try it
+
+1. Change `BackStack` to your own name and run the script again.
+2. Add a second line that prints a different message.
+3. On purpose, delete a closing quote on one line and run it. Read what the terminal says. You will learn to read errors in the next lesson.
+4. Use `cd ..` to leave the folder, then `cd hello` to go back in.

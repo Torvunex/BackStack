@@ -1,0 +1,302 @@
+---
+slug: "03-working-with-data"
+order: 3
+section: 1
+title:
+  en: "Working with data"
+summary: "Turn JSON into data and back, handle errors, and use modules and packages."
+estimatedMinutes: 15
+quiz:
+  - q: "What does parsing JSON mean?"
+    options: ["Turning JSON text into data your program can use", "Sending JSON over the internet", "Checking that the file is saved"]
+    answer: 0
+    why: "Parsing reads the text and builds lists, objects or dicts, numbers and strings from it. Turning data back into text is called stringifying (Node) or dumping (Python)."
+  - q: "Why put risky code, like reading a file, inside try?"
+    options: ["It makes the code run faster", "If something goes wrong, you can handle the error and the program does not crash", "try fixes the error by itself"]
+    answer: 1
+    why: "When an error happens inside try, the program jumps to the catch or except part, where you decide what to do."
+  - q: "What is a module?"
+    options: ["A file whose code other files can import and reuse", "A type of error", "A package that you must install first"]
+    answer: 0
+    why: "A module is just a file of code. Importing it lets you reuse its functions without copying them."
+  - q: "Where do packages go when you install them for a project?"
+    options: ["Into the project: node_modules for npm, the virtual environment for pip", "Into the Windows folder", "They are not stored at all"]
+    answer: 0
+    why: "Each project keeps its own packages, so different projects can use different versions."
+---
+
+**Goal:** turn JSON into data and back, handle errors with `try`, and use modules and packages. You will build a script that reads a `notes.json` file.
+
+This lesson assumes you did T2. You will use lists, objects (dicts), functions and loops from there.
+
+## JSON to data and back
+
+In Foundation you saw that JSON is data written as text. A backend does two things with it all day: it **parses** text into data it can use, and it **stringifies** data back into text to send.
+
+<Code node>
+
+```ts
+// json-basics.ts
+const text = '{"name": "Ayesha", "age": 19}';
+
+const user = JSON.parse(text);
+console.log(user.name);
+
+user.age = 20;
+console.log(JSON.stringify(user));
+```
+
+</Code>
+
+<Code python>
+
+```python
+# json_basics.py
+import json
+
+text = '{"name": "Ayesha", "age": 19}'
+
+user = json.loads(text)
+print(user["name"])
+
+user["age"] = 20
+print(json.dumps(user))
+```
+
+</Code>
+
+This prints `Ayesha`, then `{"name":"Ayesha","age":20}`. The first call turns text into data. The second turns data back into text.
+
+<Only node>
+
+`JSON` is built into Node. You do not install anything.
+
+</Only>
+
+<Only python>
+
+`import json` brings in Python's built-in `json` tools. The `s` in `loads` and `dumps` stands for "string": they work on text. (Python's output has a space after each `:` and `,`; both are valid JSON.)
+
+</Only>
+
+## When things go wrong
+
+Files go missing. Text turns out not to be valid JSON. If you do nothing, the program crashes with an error. Use `try` to say "attempt this, and tell me if it fails":
+
+<Code node>
+
+```ts
+// try-catch.ts
+try {
+  const data = JSON.parse("{ this is not json }");
+  console.log(data);
+} catch (error) {
+  console.log("That was not valid JSON.");
+}
+console.log("The program keeps going.");
+```
+
+</Code>
+
+<Code python>
+
+```python
+# try_except.py
+import json
+
+try:
+    data = json.loads("{ this is not json }")
+    print(data)
+except json.JSONDecodeError:
+    print("That was not valid JSON.")
+print("The program keeps going.")
+```
+
+</Code>
+
+This prints `That was not valid JSON.` and then `The program keeps going.` The moment the parse fails, the code jumps out of `try` and runs the `catch` (Node) or `except` (Python) part. Nothing after the failing line inside `try` runs.
+
+<Only node>
+
+`catch` catches any error that happens inside `try`.
+
+</Only>
+
+<Only python>
+
+Python lets you name the kind of error you expect, here `json.JSONDecodeError`. Only that kind is caught. Others still crash the program, which is usually what you want: you handle the errors you expect and let surprises show up.
+
+</Only>
+
+Handle an error when you know what to do about it, like showing a friendly message. Do not use `try` just to hide errors.
+
+## Modules: splitting code into files
+
+Real programs are too big for one file. A **module** is a file whose code other files can use. You mark what to share, and other files **import** it.
+
+<Code node>
+
+```ts
+// formatting.ts
+export function formatNote(note: { id: number; text: string }): string {
+  return `${note.id}. ${note.text}`;
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# formatting.py
+def format_note(note: dict) -> str:
+    return f"{note['id']}. {note['text']}"
+```
+
+</Code>
+
+<Only node>
+
+`export` makes the function available to other files. Another file in the same folder gets it with `import { formatNote } from "./formatting";`. The `./` means "in this folder".
+
+</Only>
+
+<Only python>
+
+Every `.py` file is already a module. Another file in the same folder gets this function with `from formatting import format_note`. (The type hint `dict` means "a dict".)
+
+</Only>
+
+## Packages: code other people wrote
+
+A **package** is a bundle of code that someone else wrote and shared. You install it into your project, then import it like a module. You will install your first one in the next lesson.
+
+<Only node>
+
+`npm` is Node's package manager. From inside your project folder:
+
+```bash
+npm install express
+```
+
+This downloads Express into the `node_modules` folder and records it in `package.json`. You never share `node_modules`. Anyone who gets your project runs `npm install` and npm downloads everything listed in `package.json`.
+
+</Only>
+
+<Only python>
+
+`pip` is Python's package manager. Activate your virtual environment first (T1), then:
+
+```bash
+pip install fastapi uvicorn
+```
+
+This downloads the packages into your `.venv` folder. To record what the project needs, run `pip freeze > requirements.txt`. You never share `.venv`. Anyone who gets your project makes their own virtual environment and runs `pip install -r requirements.txt`.
+
+</Only>
+
+## Build it: read your notes
+
+Make a new folder `notes-reader` with `formatting` from above (the file for your language) and this file, saved as `notes.json`:
+
+```json
+[
+  { "id": 1, "text": "Learn JSON" },
+  { "id": 2, "text": "Install the tools" },
+  { "id": 3, "text": "Build my first server" }
+]
+```
+
+Now the script that reads it. It uses everything in this lesson: a file read, a parse, a loop, a module and a `try`.
+
+<Code node>
+
+```ts
+// read-notes.ts
+import { readFileSync } from "node:fs";
+import { formatNote } from "./formatting";
+
+try {
+  const text = readFileSync("notes.json", "utf-8");
+  const notes = JSON.parse(text);
+
+  console.log(`You have ${notes.length} notes:`);
+  for (const note of notes) {
+    console.log(formatNote(note));
+  }
+} catch (error) {
+  console.log("Could not read notes.json. Is the file there and valid JSON?");
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# read_notes.py
+import json
+from pathlib import Path
+
+from formatting import format_note
+
+try:
+    text = Path("notes.json").read_text(encoding="utf-8")
+    notes = json.loads(text)
+
+    print(f"You have {len(notes)} notes:")
+    for note in notes:
+        print(format_note(note))
+except (OSError, json.JSONDecodeError):
+    print("Could not read notes.json. Is the file there and valid JSON?")
+```
+
+</Code>
+
+Run it from the `notes-reader` folder:
+
+<Code node>
+
+```bash
+npx tsx read-notes.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python read_notes.py
+```
+
+</Code>
+
+You should see:
+
+```text
+You have 3 notes:
+1. Learn JSON
+2. Install the tools
+3. Build my first server
+```
+
+`node:fs` (Node) and `pathlib` (Python) are built into the language and read files. The file name `notes.json` is relative: the script looks for it in the folder you ran the command from. If you see the "Could not read" message, check that you are in the right folder.
+
+<Only node>
+
+Set up this folder like the `hello` folder in T1 first: `npm init -y` and `npm install -D tsx @types/node`.
+
+</Only>
+
+<Only python>
+
+This script uses only built-in modules, so you do not need to install anything or activate a virtual environment.
+
+</Only>
+
+## Try it
+
+1. Add a fourth note to `notes.json` and run the script again.
+2. Break the JSON on purpose by deleting a comma. Run the script. You should see your friendly message, not a crash.
+3. Rename `notes.json` and run again. Same friendly message, different cause. Put the name back.
+4. Add a second function to `formatting`, such as one that returns the note text in capital letters, and use it in the script.
