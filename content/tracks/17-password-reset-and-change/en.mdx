@@ -1,0 +1,525 @@
+---
+slug: "17-password-reset-and-change"
+order: 17
+section: 6
+title:
+  en: "Password reset and change"
+summary: "Let people who forgot their password get back in with a single-use, 30-minute reset token stored hashed, answer the same way for every email, sign everything out after a reset, and make a password change ask for the current one."
+estimatedMinutes: 20
+challenges: ["07-admin-and-paging"]
+quiz:
+  - q: "POST /password/forgot is called with an email that has no account. What should it answer?"
+    options: ["404, with the message 'No such email'", "400, with the message 'Unknown email'", "The same 202 answer as for an email that has an account, and send nothing"]
+    answer: 2
+    why: "If the answer differed, anyone could use the form to find out which emails have an account. The same reply for both cases tells an attacker nothing."
+  - q: "After a successful reset, why does the server delete all of that user's sessions?"
+    options: ["Because the person who forgot the password is probably still signed in on every device", "Because someone who had got into the account with the old password must be signed out, since the password was just replaced", "To make the sessions table smaller"]
+    answer: 1
+    why: "A reset is often done because the account may have been taken over. Any session an intruder holds would otherwise stay valid. Deleting them all forces everybody, including the owner, to sign in again with the new password."
+  - q: "Why does POST /password/change ask for the current password, although the user is signed in?"
+    options: ["A session token can be stolen or left open on a shared computer, and the current password proves the person at the keyboard really knows it", "Because argon2 cannot hash a password without the old one", "To make the request slower"]
+    answer: 0
+    why: "A valid token only proves that someone has the token. Asking for the password again makes a stolen or forgotten session far less useful to a thief."
+  - q: "Two requests arrive at the same moment with the same reset token. How does the code make sure only one of them works?"
+    options: ["It checks used_at in a select, then updates it in a second statement", "It uses a single update ... where used_at is null ... returning, so the database lets only one of them change the row", "It cannot be done, so the token may work twice"]
+    answer: 1
+    why: "A check followed by a separate update leaves a gap in which both requests pass the check. One update statement with the condition inside is atomic: the second request finds no matching row."
+---
+
+**Goal:** build `POST /password/forgot`, `POST /password/reset` and `POST /password/change`, with a single-use reset token that is stored hashed and expires after 30 minutes.
+
+People forget passwords. Without a way back in, they would have to ask you, and you cannot tell the real owner from someone pretending. The standard answer is a **reset link sent to the email address of the account**: only the owner can read that mailbox. This lesson builds the server side. It also builds the other half: changing a password you do remember.
+
+A reset flow is one of the most attacked parts of any service. Every rule below exists because someone was hurt without it.
+
+## The flow
+
+1. The user asks `POST /password/forgot` with their email.
+2. If an account has that email, the server makes a random **reset token**, stores only its hash, and sends the user a link that contains the token. The server answers the same way whether or not the account exists.
+3. The user opens the link, types a new password, and the page calls `POST /password/reset` with the token and the new password.
+4. The server checks the token (known, not used, not expired), saves the new password hash, marks the token as used, and signs the user out everywhere.
+
+## The rules
+
+- **A long random token.** 32 random bytes written as hex, exactly like a session token in T11. Nobody can guess it.
+- **Store only its hash.** The `password_resets` table keeps the SHA-256 hash. A copy of the database must not contain working reset links.
+- **30 minutes.** The token stops working after `expires_at`. A link sitting in an old mailbox is a risk.
+- **Single use.** Once used, `used_at` is filled in, and the token never works again.
+- **The same answer for every email.** `forgot` answers `202` for an unknown email too, with the same text.
+- **Sign out everywhere after a reset.** All of that user's sessions are deleted.
+- **New passwords follow T10's rules**: 8 to 200 characters.
+
+## The table
+
+Another migration. Create `004_password_resets.sql` and run it as before:
+
+```sql
+-- 004_password_resets.sql
+
+create table password_resets (
+  id serial primary key,
+  user_id integer not null references users (id) on delete cascade,
+  token_hash text not null unique,
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+```
+
+`used_at` has no `not null`, on purpose: it is empty (`null`) until the token is used. `unique` on `token_hash` lets the database find a token fast and refuse a duplicate. `on delete cascade` removes a user's reset rows with the user.
+
+## The fake mailer
+
+A real server sends an email. That needs an email account, a sending service and often a domain, which you do not have yet. So your server will **pretend to send an email**: it prints the link in the server's log. You read the link in your terminal and use it, which is exactly what a person would do with an email. The function is small and lives in one place, so that later you can replace it with a real one and change nothing else:
+
+<Code node>
+
+```ts
+// app.ts
+function sendResetEmail(email: string, token: string) {
+  const link = `http://localhost:${config.port}/reset-password?token=${token}`;
+  console.log(`[fake mailer] To: ${email}. Reset link: ${link}`);
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+def send_reset_email(email: str, token: str) -> None:
+    link = f"http://localhost:{PORT}/reset-password?token={token}"
+    print(f"[fake mailer] To: {email}. Reset link: {link}", flush=True)
+```
+
+</Code>
+
+There is no page at that address: you have no front end yet. A front end would show a form, and then call your `POST /password/reset` with the token from the link. For now you copy the token out of the log line.
+
+Two warnings. First, **this prints a working secret to the log**. That is fine on your laptop. On a deployed server such as Render, the logs can be seen by others, and a reset link in them is an account takeover. Replace the fake mailer before you let real people use the service. Second, only this one function may print a token. Your request logger from T13 must keep logging only the method, the path, the status and the time. It never sees the token, because the token travels in the **body** of `POST /password/reset`, and the logger never logs bodies. If you ever put a token in a URL path, such as `/password/reset/abc123`, the logger would write it down. That is one more reason the token goes in the body.
+
+## Changes to the existing code
+
+Both `reset` and `change` change several rows, and either everything must happen or nothing. A **transaction** does this: a group of statements that the database treats as one unit. You open it with `begin`. If all went well, `commit` makes every change permanent together. If anything fails, `rollback` throws all of them away, as if none had run. Without it, a crash half-way could save the new password and leave the old sessions alive.
+
+<Only node>
+
+Make these changes in `app.ts`.
+
+1. Import the `PoolClient` type from `pg`. Change the line `import { DatabaseError, Pool } from "pg";` to:
+
+```ts
+import { DatabaseError, Pool, type PoolClient } from "pg";
+```
+
+2. Add one password rule in one place, and use it. Put this next to the other schemas, and change `signupSchema` so that its `password` line reads `password: passwordSchema,`:
+
+```ts
+const passwordSchema = z.string().min(8).max(200);
+
+const forgotSchema = z.object({ email: emailSchema });
+
+const resetSchema = z.object({
+  token: z.string().min(1).max(200),
+  newPassword: passwordSchema,
+});
+
+const changeSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: passwordSchema,
+});
+```
+
+3. `change` must know which session is making the request, so it can keep that one. In `requireLogin`, add one line just before `next()`:
+
+```ts
+  res.locals.tokenHash = hashToken(token);
+```
+
+4. Add a helper that runs some work inside a transaction:
+
+```ts
+async function inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const result = await work(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+```
+
+</Only>
+
+<Only python>
+
+Make these changes in `main.py`.
+
+1. Add `Response` to the `fastapi` import (the line `from fastapi import APIRouter, Depends, ...`).
+
+2. Add one password rule in one place, and use it. Put this next to the other types, and change `SignupBody` so that its `password` line reads `password: Password`:
+
+```python
+Password = Annotated[str, StringConstraints(min_length=8, max_length=200)]
+
+
+class ForgotBody(BaseModel):
+    email: Email
+
+
+class ResetBody(BaseModel):
+    token: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    newPassword: Password  # the names match the JSON keys
+
+
+class ChangeBody(BaseModel):
+    currentPassword: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    newPassword: Password
+```
+
+3. `change` must know which session is making the request, so it can keep that one. Replace your `current_user_id` function with these two. `current_session` does the work `current_user_id` did, and also returns the token's hash. `current_user_id` now only picks the user id out of it. Every route that uses `Depends(current_user_id)` keeps working, and FastAPI runs `current_session` only once per request:
+
+```python
+def current_session(authorization: Annotated[str | None, Header()] = None) -> dict:
+    token = ""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[len("Bearer "):].strip()
+    token_hash = hash_token(token)
+    with connect() as conn:
+        session = conn.execute(
+            "select user_id from sessions where token_hash = %s and expires_at > now()",
+            (token_hash,),
+        ).fetchone()
+    if token == "" or session is None:
+        raise HTTPException(status_code=401, detail="Missing or invalid token")
+    return {"user_id": session["user_id"], "token_hash": token_hash}
+
+
+def current_user_id(session: Annotated[dict, Depends(current_session)]) -> int:
+    return session["user_id"]
+```
+
+4. Python needs no helper for transactions. `with connect() as conn:` is one: psycopg commits when the block ends, and rolls everything back if an error is raised inside it.
+
+</Only>
+
+## The three routes
+
+<Code node>
+
+```ts
+// app.ts: add above the 404 handler
+app.post("/password/forgot", async (req, res) => {
+  const { email } = forgotSchema.parse(req.body);
+  const found = await pool.query<{ id: number }>("select id from users where email = $1", [email]);
+  const user = found.rows[0];
+  if (user) {
+    const token = randomBytes(32).toString("hex");
+    await inTransaction(async (client) => {
+      // only the newest link works
+      await client.query("delete from password_resets where user_id = $1 and used_at is null", [user.id]);
+      await client.query(
+        "insert into password_resets (user_id, token_hash, expires_at) values ($1, $2, now() + interval '30 minutes')",
+        [user.id, hashToken(token)],
+      );
+    });
+    sendResetEmail(email, token);
+  }
+  res.status(202).json({ message: "If that email has an account, a reset link is on its way." });
+});
+
+app.post("/password/reset", async (req, res) => {
+  const { token, newPassword } = resetSchema.parse(req.body);
+  const passwordHash = await argon2.hash(newPassword);
+  await inTransaction(async (client) => {
+    const used = await client.query<{ user_id: number }>(
+      `update password_resets set used_at = now()
+       where token_hash = $1 and used_at is null and expires_at > now()
+       returning user_id`,
+      [hashToken(token)],
+    );
+    if (used.rows.length === 0) {
+      throw new HttpError(400, "This reset link is not valid or has expired");
+    }
+    const userId = used.rows[0].user_id;
+    await client.query("update users set password_hash = $1 where id = $2", [passwordHash, userId]);
+    await client.query("update password_resets set used_at = now() where user_id = $1 and used_at is null", [userId]);
+    await client.query("delete from sessions where user_id = $1", [userId]);
+  });
+  res.status(204).end();
+});
+
+app.post("/password/change", requireLogin, async (req, res) => {
+  const userId: number = res.locals.userId;
+  const tokenHash: string = res.locals.tokenHash;
+  const { currentPassword, newPassword } = changeSchema.parse(req.body);
+  const found = await pool.query<{ password_hash: string }>(
+    "select password_hash from users where id = $1",
+    [userId],
+  );
+  if (!(await argon2.verify(found.rows[0].password_hash, currentPassword))) {
+    throw new HttpError(403, "Current password is wrong");
+  }
+  const passwordHash = await argon2.hash(newPassword);
+  await inTransaction(async (client) => {
+    await client.query("update users set password_hash = $1 where id = $2", [passwordHash, userId]);
+    // sign out every other device, and keep this one
+    await client.query("delete from sessions where user_id = $1 and token_hash <> $2", [userId, tokenHash]);
+  });
+  res.status(204).end();
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: add above the __main__ block
+@app.post("/password/forgot", status_code=202)
+def forgot_password(body: ForgotBody):
+    token = None
+    with connect() as conn:
+        user = conn.execute("select id from users where email = %s", (body.email,)).fetchone()
+        if user is not None:
+            token = secrets.token_hex(32)
+            # only the newest link works
+            conn.execute("delete from password_resets where user_id = %s and used_at is null", (user["id"],))
+            conn.execute(
+                "insert into password_resets (user_id, token_hash, expires_at) "
+                "values (%s, %s, now() + interval '30 minutes')",
+                (user["id"], hash_token(token)),
+            )
+    if token is not None:
+        send_reset_email(body.email, token)
+    return {"message": "If that email has an account, a reset link is on its way."}
+
+
+@app.post("/password/reset", status_code=204)
+def reset_password(body: ResetBody):
+    password_hash = hasher.hash(body.newPassword)
+    with connect() as conn:
+        used = conn.execute(
+            "update password_resets set used_at = now() "
+            "where token_hash = %s and used_at is null and expires_at > now() "
+            "returning user_id",
+            (hash_token(body.token),),
+        ).fetchone()
+        if used is None:
+            raise HTTPException(status_code=400, detail="This reset link is not valid or has expired")
+        user_id = used["user_id"]
+        conn.execute("update users set password_hash = %s where id = %s", (password_hash, user_id))
+        conn.execute("update password_resets set used_at = now() where user_id = %s and used_at is null", (user_id,))
+        conn.execute("delete from sessions where user_id = %s", (user_id,))
+    return Response(status_code=204)
+
+
+@app.post("/password/change", status_code=204)
+def change_password(body: ChangeBody, session: Annotated[dict, Depends(current_session)]):
+    with connect() as conn:
+        row = conn.execute("select password_hash from users where id = %s", (session["user_id"],)).fetchone()
+    try:
+        hasher.verify(row["password_hash"], body.currentPassword)
+    except VerifyMismatchError:
+        raise HTTPException(status_code=403, detail="Current password is wrong")
+    password_hash = hasher.hash(body.newPassword)
+    with connect() as conn:
+        conn.execute("update users set password_hash = %s where id = %s", (password_hash, session["user_id"]))
+        # sign out every other device, and keep this one
+        conn.execute(
+            "delete from sessions where user_id = %s and token_hash <> %s",
+            (session["user_id"], session["token_hash"]),
+        )
+    return Response(status_code=204)
+```
+
+</Code>
+
+## What the code does
+
+<Only node>
+
+1. **`forgot`** reads the email and looks for the user. Only when one exists does it make a token with `randomBytes(32)` and store the **hash** with an expiry made by the database (`now() + interval '30 minutes'`). It first deletes that user's unused tokens, so that only the newest link works. Then it calls the fake mailer. The last line is outside the `if`: **both cases answer `202`** with the same text, so a stranger cannot tell them apart. (`202 Accepted` means "I took your request, and the work happens separately", which is exactly true of an email.)
+2. **`reset`** is built around one statement: `update password_resets set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning user_id`. It finds the token, checks that it is unused and not expired, and marks it as used, **all at once**. If two requests with the same token arrive together, the database lets only one of them change the row. The other gets no row back. A select followed by a separate update would leave a gap between them where both could pass. When no row comes back, the token is wrong, used or old, and the answer is the same `400` for all three, so it tells an attacker nothing.
+3. **The rest of `reset`** runs in the same transaction: the new password hash is saved, any other unused reset links of that user are voided, and **every session of that user is deleted**. The `argon2.hash` runs before the transaction starts, because it is slow and a transaction should be short. If anything throws, `inTransaction` rolls back, and the token is not marked as used.
+4. **`change`** has `requireLogin` in front, so it needs a valid session. It loads the user's stored hash by the id **from the session**, and `argon2.verify` compares it with `currentPassword`. A wrong one is `403`. After that it saves the new hash and deletes the user's sessions **except** `token_hash <> $2`, the one making this request. The user stays signed in here and is signed out everywhere else.
+5. **`204`**: success, with no body, as in T7. `res.status(204).end()` sends the status and nothing else.
+
+</Only>
+
+<Only python>
+
+1. **`forgot`** reads the email and looks for the user. Only when one exists does it make a token with `secrets.token_hex(32)` and store the **hash** with an expiry made by the database (`now() + interval '30 minutes'`). It first deletes that user's unused tokens, so that only the newest link works. After the `with` block has committed, it calls the fake mailer. The last line is outside the `if`: **both cases answer `202`** with the same text, so a stranger cannot tell them apart. (`202 Accepted` means "I took your request, and the work happens separately", which is exactly true of an email.)
+2. **`reset`** is built around one statement: `update password_resets set used_at = now() where token_hash = %s and used_at is null and expires_at > now() returning user_id`. It finds the token, checks that it is unused and not expired, and marks it as used, **all at once**. If two requests with the same token arrive together, the database lets only one of them change the row. The other gets no row back. A select followed by a separate update would leave a gap between them where both could pass. When no row comes back, the token is wrong, used or old, and the answer is the same `400` for all three, so it tells an attacker nothing.
+3. **The rest of `reset`** runs in the same `with` block, which is one transaction: the new password hash is saved, any other unused reset links of that user are voided, and **every session of that user is deleted**. The `hasher.hash` runs before the block, because it is slow and a transaction should be short. If the `HTTPException` is raised, or anything else fails, psycopg rolls back, and the token is not marked as used.
+4. **`change`** depends on `current_session`, so it needs a valid session, and it gets the user id and the hash of the token of this request. It loads the user's stored hash by the id **from the session**, and `hasher.verify` compares it with `currentPassword`; a wrong one raises `VerifyMismatchError`, which becomes a `403`. After that it saves the new hash and deletes the user's sessions **except** `token_hash <> %s`, the one making this request. The user stays signed in here and is signed out everywhere else.
+5. **`204`**: success, with no body, as in T7. `status_code=204` in the decorator and `Response(status_code=204)` as the return value send the status and nothing else.
+
+</Only>
+
+Notice what is **not** in any of these routes: no password and no token is ever written to the log (only the fake mailer prints the link, and only for a known email), and none of them returns a password or a hash.
+
+One small leak remains, like the one in T11. For an unknown email the server answers faster, because it skips the database writes. An attacker with a stopwatch can measure it. Real services send the email from a background queue so that the response time is the same. That is beyond this lesson, but it is good to know that even careful code leaves small clues.
+
+## Call it
+
+Start the server. Make sure `asha@example.com` exists (sign up, as in T11) and log in to get a token. Then:
+
+```bash
+curl -i -X POST http://localhost:3000/password/forgot -H "Content-Type: application/json" -d '{"email":"asha@example.com"}'
+curl -i -X POST http://localhost:3000/password/forgot -H "Content-Type: application/json" -d '{"email":"nobody@example.com"}'
+```
+
+Both answer `202` with the same body. Look at the terminal where the server runs. For Asha only, a line like `[fake mailer] To: asha@example.com. Reset link: http://localhost:3000/reset-password?token=9f2c...` appeared. Copy the long token after `token=` and use it (replace `PASTE_RESET_TOKEN_HERE`):
+
+```bash
+curl -i -X POST http://localhost:3000/password/reset -H "Content-Type: application/json" -d '{"token":"PASTE_RESET_TOKEN_HERE","newPassword":"a brand new password"}'
+curl -i -X POST http://localhost:3000/password/reset -H "Content-Type: application/json" -d '{"token":"PASTE_RESET_TOKEN_HERE","newPassword":"another password again"}'
+curl -i http://localhost:3000/notes -H "Authorization: Bearer PASTE_OLD_LOGIN_TOKEN_HERE"
+```
+
+You should see `204`, then `400` with `{"error":"This reset link is not valid or has expired"}` (a token works once), then `401`: the login token you got **before** the reset no longer works. Log in with the new password and it works.
+
+Now change the password while signed in. With the new login token (replace `PASTE_NEW_LOGIN_TOKEN_HERE`):
+
+```bash
+curl -i -X POST http://localhost:3000/password/change -H "Content-Type: application/json" -H "Authorization: Bearer PASTE_NEW_LOGIN_TOKEN_HERE" -d '{"currentPassword":"not my password","newPassword":"yet another password"}'
+curl -i -X POST http://localhost:3000/password/change -H "Content-Type: application/json" -H "Authorization: Bearer PASTE_NEW_LOGIN_TOKEN_HERE" -d '{"currentPassword":"a brand new password","newPassword":"yet another password"}'
+```
+
+The first is `403` with `{"error":"Current password is wrong"}`. The second is `204`. Your token still works, and any other login token you made earlier does not.
+
+Finally, look in the SQL Editor: `select user_id, token_hash, expires_at, used_at from password_resets;`. The `token_hash` is not the token you copied, and `used_at` is filled in for the used one.
+
+## Tests
+
+The new table must be emptied before each test, so it goes into the `truncate` list:
+
+<Code node>
+
+```ts
+// app.test.ts
+beforeEach(async () => {
+  await pool.query("truncate users, notes, sessions, password_resets restart identity cascade");
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# conftest.py
+@pytest.fixture(autouse=True)
+def clean_tables():
+    with psycopg.connect(test_url) as conn:
+        conn.execute("truncate users, notes, sessions, password_resets restart identity cascade")
+```
+
+</Code>
+
+And a test of the whole flow. The fake mailer prints the link, so the test reads what was printed to find the token, like a person reading their mail:
+
+<Code node>
+
+```ts
+// app.test.ts: add "vi" to the vitest import at the top of the file
+describe("password reset", () => {
+  it("resets once, signs out old sessions, and answers the same for unknown emails", async () => {
+    const oldToken = await signUpAndLogIn("asha@example.com");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const mailed = () => log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("[fake mailer]"));
+
+    const unknown = await request(app).post("/password/forgot").send({ email: "nobody@example.com" });
+    expect(unknown.status).toBe(202);
+    expect(mailed()).toEqual([]);
+
+    const known = await request(app).post("/password/forgot").send({ email: "asha@example.com" });
+    expect(known.status).toBe(202);
+    expect(known.body).toEqual(unknown.body);
+    expect(mailed()).toHaveLength(1);
+    const resetToken = mailed()[0].split("token=")[1];
+    log.mockRestore();
+
+    const newPassword = "a brand new password";
+    const first = await request(app).post("/password/reset").send({ token: resetToken, newPassword });
+    expect(first.status).toBe(204);
+    const second = await request(app).post("/password/reset").send({ token: resetToken, newPassword });
+    expect(second.status).toBe(400);
+
+    const old = await request(app).get("/notes").set("Authorization", `Bearer ${oldToken}`);
+    expect(old.status).toBe(401);
+    const login = await request(app).post("/login").send({ email: "asha@example.com", password: newPassword });
+    expect(login.status).toBe(200);
+  });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# test_api.py
+def test_reset_works_once_signs_out_old_sessions_and_answers_the_same_for_unknown_emails(client, capsys):
+    old_token = sign_up_and_log_in(client, "asha@example.com")
+    capsys.readouterr()  # forget anything printed so far
+
+    def mailed():
+        lines = capsys.readouterr().out.splitlines()
+        return [line for line in lines if "[fake mailer]" in line]
+
+    unknown = client.post("/password/forgot", json={"email": "nobody@example.com"})
+    assert unknown.status_code == 202
+    assert mailed() == []
+
+    known = client.post("/password/forgot", json={"email": "asha@example.com"})
+    assert known.status_code == 202
+    assert known.json() == unknown.json()
+    sent = mailed()
+    assert len(sent) == 1
+    reset_token = sent[0].split("token=")[1].strip()
+
+    new_password = "a brand new password"
+    first = client.post("/password/reset", json={"token": reset_token, "newPassword": new_password})
+    assert first.status_code == 204
+    second = client.post("/password/reset", json={"token": reset_token, "newPassword": new_password})
+    assert second.status_code == 400
+
+    assert client.get("/notes", headers=auth(old_token)).status_code == 401
+    login = client.post("/login", json={"email": "asha@example.com", "password": new_password})
+    assert login.status_code == 200
+```
+
+</Code>
+
+## What a real email service adds
+
+Your fake mailer replaces a whole part of the system. A real one adds:
+
+- **A sending service**, such as an email API, and a **domain** you own, with the DNS records that prove the mail really comes from you. Without them, the message lands in the spam folder or is refused.
+- **A background queue.** The route should not wait for the mail server. It puts the job in a queue and answers at once, which also removes the timing difference described above.
+- **Rate limits.** A person, or a program, could call `forgot` thousands of times to flood someone's mailbox, or call `change` to guess the current password. A real service limits requests per email and per address.
+- **A web page for the link.** The link opens a form on your site. The page then calls `POST /password/reset` with the token.
+- **A notice after the change.** Many services email "your password was changed", so the owner notices if it was not them.
+- **No secrets in the logs.** The link must go to the mail service, never to your logs.
+
+## Your challenge
+
+Open `07-admin-and-paging` in the Lab and read its statement. It asks for the paged `GET /notes` from T14 and the admin-only route from T15. It tells you the exact keys, statuses and limits the judge checks. As before, your server takes its port from `PORT` and its database from `DATABASE_URL`. Remember that your hand-in must include the new migrations in `schema.sql`, or the tables will not match.
+
+## Try it
+
+1. Call `forgot` for your email twice, and run `select user_id, used_at from password_resets;` in the SQL Editor. How many rows are there? Which line of the code kept the old link from working?
+2. Make a token old on purpose: run `update password_resets set expires_at = now() - interval '1 minute';`, then try to use the newest token. What do you get, and which part of the `update` statement decided it?
+3. Try `reset` with `newPassword` set to `short`. Which status? Then try with a made-up token that has 64 hex characters. Is the answer different from an expired one? Why should it not be?
+4. Sign in on two "devices" (log in twice and keep both tokens). Call `change` with the first token. Then call `GET /notes` with each token. Which one still works?
+5. Look at your server log after all of this. Find every line that contains a token or a password. There should be exactly one kind: the fake mailer's. Why is that line not a problem on your laptop, and what would you do before deploying?
+6. Old rows pile up in `password_resets`. Write a SQL statement that deletes the rows whose `expires_at` is more than a day in the past.
