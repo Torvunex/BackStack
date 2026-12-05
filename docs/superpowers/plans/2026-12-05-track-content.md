@@ -44,11 +44,11 @@
 - Create: `content/tracks/.gitkeep` (removed in Task 2)
 
 **Interfaces:**
-- Produces `trackLessonMetaSchema` and `type TrackLessonMeta`: `lessonMetaSchema` (without `videoId`) plus `section: 1|2|3|4|5`, `challenges?: string[]` (challenge slugs, non-empty strings), `quiz: QuizQuestion[]` (2–4 items), where `QuizQuestion = { q: string; options: string[] /* 2–4 */; answer: number /* index into options */; why: string }`.
+- Produces `trackLessonMetaSchema` and `type TrackLessonMeta`: `lessonMetaSchema` (without `videoId`) plus `section: 1|2|3|4|5|6`, `challenges?: string[]` (challenge slugs, non-empty strings), `quiz: QuizQuestion[]` (2–4 items), where `QuizQuestion = { q: string; options: string[] /* 2–4 */; answer: number /* index into options */; why: string }`.
 - Produces in `apps/web/src/lib/tracks.ts`: `listTrackLessons(root?: string): Promise<TrackLessonMeta[]>` (sorted by `order`; same error style as `listLessons` in `content.ts`: invalid frontmatter, slug ≠ directory, duplicate order, missing `en.mdx` all throw with the file path), `getTrackLesson(slug: string, root?: string): Promise<{ meta: TrackLessonMeta; source: string } | null>` (null for unknown or path-escaping slugs), and `findCodePairProblems(source: string): string[]` (empty when fine). Root defaults to `defaultContentRoot()` from `content.ts`; lessons are under `<root>/tracks/`.
 
 - [ ] **Step 1: Write failing tests**
-  - `track.test.ts`: a valid meta parses; `section: 6` fails; a quiz with 1 question fails; a question with 5 options fails; `answer: 3` with 3 options fails; `challenges: [""]` fails.
+  - `track.test.ts`: a valid meta parses; `section: 7` fails; a quiz with 1 question fails; a question with 5 options fails; `answer: 3` with 3 options fails; `challenges: [""]` fails.
   - `tracks.test.ts` (temp dir fixtures, like `content.test.ts`): sorts by order; invalid frontmatter throws with `<slug>/en.mdx` in the message; slug/directory mismatch throws; `getTrackLesson("../foundation/x")` returns null.
   - `findCodePairProblems`:
     - `'<Code node>\n```ts\na\n```\n</Code>\n\n<Code python>\n```py\nb\n```\n</Code>'` → `[]`
