@@ -116,12 +116,14 @@ Now delete `app.use("/notes", requireLogin);` and the three old note routes (`ap
 
 ```ts
 // app.ts
+// Unix time (seconds) of 1 December 2026, the day v1 was deprecated
+const deprecatedSince = "@1796083200";
 const v1Sunset = "Thu, 01 Jul 2027 00:00:00 GMT";
 
 // announce that v1 is going away, on every answer under these paths
 app.use(["/notes", "/v1/notes"], (_req, res, next) => {
   res.set({
-    Deprecation: "true",
+    Deprecation: deprecatedSince,
     Sunset: v1Sunset,
     Link: '</v2/notes>; rel="successor-version"',
   });
@@ -200,6 +202,8 @@ Now delete the three old note routes (`@app.get("/notes")`, `@app.post("/notes",
 
 ```python
 # main.py
+# Unix time (seconds) of 1 December 2026, the day v1 was deprecated
+V1_DEPRECATED_SINCE = "@1796083200"
 V1_SUNSET = "Thu, 01 Jul 2027 00:00:00 GMT"
 
 
@@ -212,7 +216,7 @@ def is_v1_path(path: str) -> bool:
 async def announce_v1_deprecation(request: Request, call_next):
     response = await call_next(request)
     if is_v1_path(request.url.path):
-        response.headers["Deprecation"] = "true"
+        response.headers["Deprecation"] = V1_DEPRECATED_SINCE
         response.headers["Sunset"] = V1_SUNSET
         response.headers["Link"] = '</v2/notes>; rel="successor-version"'
     return response
@@ -253,7 +257,7 @@ Having `/v1` and `/v2` side by side costs you work: every fix must be made twice
 
 1. **Say it in the open**: a note in your documentation, a message to the people you know use it.
 2. **Say it in every answer.** That is the code you just wrote.
-   - `Deprecation: true` means "this version is deprecated: still working, but do not start new things with it". (Some APIs put a date here instead of `true`. The idea is the same.)
+   - `Deprecation: @1796083200` means "this version is deprecated: still working, but do not start new things with it". The standard (RFC 9745) writes the value as `@` and a Unix time in seconds: the moment the version was deprecated. Here that is 1 December 2026. Older drafts used `true`, and you may still see that in the wild.
    - `Sunset: Thu, 01 Jul 2027 00:00:00 GMT` is the date when it will stop working, written in the format HTTP uses for dates.
    - `Link: </v2/notes>; rel="successor-version"` points to the replacement.
 
@@ -272,7 +276,7 @@ curl -i http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HER
 curl -i http://localhost:3000/notes -H "Authorization: Bearer PASTE_TOKEN_HERE"
 ```
 
-The first answer shows `{"items":[{"id":1,"text":"buy rice"}],"next":null}`, and in the headers `Deprecation: true`, `Sunset: ...` and `Link: ...`. The second shows `{"items":[{"id":1,"text":"buy rice","createdAt":"2026-12-05T10:30:00.000Z"}],"next":null}` and none of those headers. The third is the same as the first. All the other routes (`/health`, `/signup`, `/login`, `/admin/users`) work as before.
+The first answer shows `{"items":[{"id":1,"text":"buy rice"}],"next":null}`, and in the headers `Deprecation: @1796083200`, `Sunset: ...` and `Link: ...`. The second shows `{"items":[{"id":1,"text":"buy rice","createdAt":"2026-12-05T10:30:00.000Z"}],"next":null}` and none of those headers. The third is the same as the first. All the other routes (`/health`, `/signup`, `/login`, `/admin/users`) work as before.
 
 ## Test it
 
@@ -288,7 +292,7 @@ describe("versions", () => {
     const res = await request(app).get("/v1/notes").set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
     expect(res.body.items).toEqual([{ id: 1, text: "buy rice" }]);
-    expect(res.headers.deprecation).toBe("true");
+    expect(res.headers.deprecation).toBe("@1796083200");
   });
 
   it("v2 adds createdAt as an ISO time and has no deprecation header", async () => {
@@ -318,7 +322,7 @@ def test_v1_keeps_id_and_text_and_announces_its_end(client):
     response = client.get("/v1/notes", headers=auth(token))
     assert response.status_code == 200
     assert response.json()["items"] == [{"id": 1, "text": "buy rice"}]
-    assert response.headers["deprecation"] == "true"
+    assert response.headers["deprecation"] == "@1796083200"
 
 
 def test_v2_adds_created_at_as_an_iso_time_and_has_no_deprecation_header(client):

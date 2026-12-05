@@ -5,7 +5,7 @@ section: 6
 title:
   en: "Password reset and change"
 summary: "Let people who forgot their password get back in with a single-use, 30-minute reset token stored hashed, answer the same way for every email, sign everything out after a reset, and make a password change ask for the current one."
-estimatedMinutes: 20
+estimatedMinutes: 15
 challenges: ["07-admin-and-paging"]
 quiz:
   - q: "POST /password/forgot is called with an email that has no account. What should it answer?"
@@ -270,6 +270,8 @@ app.post("/password/change", requireLogin, async (req, res) => {
   const passwordHash = await argon2.hash(newPassword);
   await inTransaction(async (client) => {
     await client.query("update users set password_hash = $1 where id = $2", [passwordHash, userId]);
+    // a pending reset link must not outlive the change
+    await client.query("update password_resets set used_at = now() where user_id = $1 and used_at is null", [userId]);
     // sign out every other device, and keep this one
     await client.query("delete from sessions where user_id = $1 and token_hash <> $2", [userId, tokenHash]);
   });
@@ -332,6 +334,11 @@ def change_password(body: ChangeBody, session: Annotated[dict, Depends(current_s
     password_hash = hasher.hash(body.newPassword)
     with connect() as conn:
         conn.execute("update users set password_hash = %s where id = %s", (password_hash, session["user_id"]))
+        # a pending reset link must not outlive the change
+        conn.execute(
+            "update password_resets set used_at = now() where user_id = %s and used_at is null",
+            (session["user_id"],),
+        )
         # sign out every other device, and keep this one
         conn.execute(
             "delete from sessions where user_id = %s and token_hash <> %s",
@@ -349,7 +356,7 @@ def change_password(body: ChangeBody, session: Annotated[dict, Depends(current_s
 1. **`forgot`** reads the email and looks for the user. Only when one exists does it make a token with `randomBytes(32)` and store the **hash** with an expiry made by the database (`now() + interval '30 minutes'`). It first deletes that user's unused tokens, so that only the newest link works. Then it calls the fake mailer. The last line is outside the `if`: **both cases answer `202`** with the same text, so a stranger cannot tell them apart. (`202 Accepted` means "I took your request, and the work happens separately", which is exactly true of an email.)
 2. **`reset`** is built around one statement: `update password_resets set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning user_id`. It finds the token, checks that it is unused and not expired, and marks it as used, **all at once**. If two requests with the same token arrive together, the database lets only one of them change the row. The other gets no row back. A select followed by a separate update would leave a gap between them where both could pass. When no row comes back, the token is wrong, used or old, and the answer is the same `400` for all three, so it tells an attacker nothing.
 3. **The rest of `reset`** runs in the same transaction: the new password hash is saved, any other unused reset links of that user are voided, and **every session of that user is deleted**. The `argon2.hash` runs before the transaction starts, because it is slow and a transaction should be short. If anything throws, `inTransaction` rolls back, and the token is not marked as used.
-4. **`change`** has `requireLogin` in front, so it needs a valid session. It loads the user's stored hash by the id **from the session**, and `argon2.verify` compares it with `currentPassword`. A wrong one is `403`. After that it saves the new hash and deletes the user's sessions **except** `token_hash <> $2`, the one making this request. The user stays signed in here and is signed out everywhere else.
+4. **`change`** has `requireLogin` in front, so it needs a valid session. It loads the user's stored hash by the id **from the session**, and `argon2.verify` compares it with `currentPassword`. A wrong one is `403`. After that it saves the new hash, voids any pending reset links, and deletes the user's sessions **except** `token_hash <> $2`, the one making this request. The user stays signed in here and is signed out everywhere else.
 5. **`204`**: success, with no body, as in T7. `res.status(204).end()` sends the status and nothing else.
 
 </Only>
@@ -359,7 +366,7 @@ def change_password(body: ChangeBody, session: Annotated[dict, Depends(current_s
 1. **`forgot`** reads the email and looks for the user. Only when one exists does it make a token with `secrets.token_hex(32)` and store the **hash** with an expiry made by the database (`now() + interval '30 minutes'`). It first deletes that user's unused tokens, so that only the newest link works. After the `with` block has committed, it calls the fake mailer. The last line is outside the `if`: **both cases answer `202`** with the same text, so a stranger cannot tell them apart. (`202 Accepted` means "I took your request, and the work happens separately", which is exactly true of an email.)
 2. **`reset`** is built around one statement: `update password_resets set used_at = now() where token_hash = %s and used_at is null and expires_at > now() returning user_id`. It finds the token, checks that it is unused and not expired, and marks it as used, **all at once**. If two requests with the same token arrive together, the database lets only one of them change the row. The other gets no row back. A select followed by a separate update would leave a gap between them where both could pass. When no row comes back, the token is wrong, used or old, and the answer is the same `400` for all three, so it tells an attacker nothing.
 3. **The rest of `reset`** runs in the same `with` block, which is one transaction: the new password hash is saved, any other unused reset links of that user are voided, and **every session of that user is deleted**. The `hasher.hash` runs before the block, because it is slow and a transaction should be short. If the `HTTPException` is raised, or anything else fails, psycopg rolls back, and the token is not marked as used.
-4. **`change`** depends on `current_session`, so it needs a valid session, and it gets the user id and the hash of the token of this request. It loads the user's stored hash by the id **from the session**, and `hasher.verify` compares it with `currentPassword`; a wrong one raises `VerifyMismatchError`, which becomes a `403`. After that it saves the new hash and deletes the user's sessions **except** `token_hash <> %s`, the one making this request. The user stays signed in here and is signed out everywhere else.
+4. **`change`** depends on `current_session`, so it needs a valid session, and it gets the user id and the hash of the token of this request. It loads the user's stored hash by the id **from the session**, and `hasher.verify` compares it with `currentPassword`; a wrong one raises `VerifyMismatchError`, which becomes a `403`. After that it saves the new hash, voids any pending reset links, and deletes the user's sessions **except** `token_hash <> %s`, the one making this request. The user stays signed in here and is signed out everywhere else.
 5. **`204`**: success, with no body, as in T7. `status_code=204` in the decorator and `Response(status_code=204)` as the return value send the status and nothing else.
 
 </Only>
@@ -430,8 +437,12 @@ And a test of the whole flow. The fake mailer prints the link, so the test reads
 <Code node>
 
 ```ts
-// app.test.ts: add "vi" to the vitest import at the top of the file
+// app.test.ts: add "vi" and "afterEach" to the vitest import at the top of the file
 describe("password reset", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("resets once, signs out old sessions, and answers the same for unknown emails", async () => {
     const oldToken = await signUpAndLogIn("asha@example.com");
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -446,7 +457,6 @@ describe("password reset", () => {
     expect(known.body).toEqual(unknown.body);
     expect(mailed()).toHaveLength(1);
     const resetToken = mailed()[0].split("token=")[1];
-    log.mockRestore();
 
     const newPassword = "a brand new password";
     const first = await request(app).post("/password/reset").send({ token: resetToken, newPassword });
@@ -507,7 +517,7 @@ Your fake mailer replaces a whole part of the system. A real one adds:
 - **A sending service**, such as an email API, and a **domain** you own, with the DNS records that prove the mail really comes from you. Without them, the message lands in the spam folder or is refused.
 - **A background queue.** The route should not wait for the mail server. It puts the job in a queue and answers at once, which also removes the timing difference described above.
 - **Rate limits.** A person, or a program, could call `forgot` thousands of times to flood someone's mailbox, or call `change` to guess the current password. A real service limits requests per email and per address.
-- **A web page for the link.** The link opens a form on your site. The page then calls `POST /password/reset` with the token.
+- **A web page for the link.** The link opens a form on your site. The page then calls `POST /password/reset` with the token. The token sits in the link's query string, and that can end up in the logs of the web host or in a `Referer` header. That is why it is single-use and expires in 30 minutes: a copy that leaks is soon useless.
 - **A notice after the change.** Many services email "your password was changed", so the owner notices if it was not them.
 - **No secrets in the logs.** The link must go to the mail service, never to your logs.
 

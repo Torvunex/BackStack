@@ -168,7 +168,7 @@ app.use((req, res, next) => {
   const start = performance.now();
   res.on("finish", () => {
     const ms = Math.round(performance.now() - start);
-    console.log(`${req.method} ${req.path} ${res.statusCode} ${ms}ms`);
+    console.log(`${req.method} ${req.originalUrl.split("?")[0]} ${res.statusCode} ${ms}ms`);
   });
   next();
 });
@@ -198,7 +198,7 @@ async def log_requests(request: Request, call_next):
 
 <Only node>
 
-This is a **middleware**, like the `requireLogin` guard from T11, but it runs for every request because it is registered with `app.use` and no path. It notes the start time, then calls `next()` so Express goes on to the route. The answer is not ready yet, so the line cannot be printed now. `res.on("finish", ...)` asks Express to run a function once the answer has been sent. Only then is the status code and the total time known. `req.path` is the path without the query string.
+This is a **middleware**, like the `requireLogin` guard from T11, but it runs for every request because it is registered with `app.use` and no path. It notes the start time, then calls `next()` so Express goes on to the route. The answer is not ready yet, so the line cannot be printed now. `res.on("finish", ...)` asks Express to run a function once the answer has been sent. Only then is the status code and the total time known. `req.originalUrl` is the full address the client asked for, and `.split("?")[0]` cuts off the query string, so the line has the whole path and nothing secret. (`req.path` looks similar, but inside a router mounted with `app.use("/notes", ...)`, which Section 6 uses, it shows only the part after `/notes`.)
 
 </Only>
 
