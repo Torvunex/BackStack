@@ -65,7 +65,7 @@ python -m venv .venv
 
 <Only node>
 
-`@types/express` only helps your editor understand Express. It does not change how the server runs.
+`@types/express` only helps your editor understand Express. It does not change how the server runs. Copy `tsconfig.json` from your `hello` folder into this folder too.
 
 </Only>
 
@@ -202,7 +202,7 @@ curl -i http://localhost:3000/health
 
 On Windows PowerShell, type `curl.exe` instead of `curl`, because PowerShell uses `curl` as a shortcut for something else.
 
-The `-i` flag shows the response headers too. The response looks something like this (shortened):
+The `-i` flag shows the response headers too. The response looks something like this (shortened; the exact headers depend on the framework):
 
 ```text
 HTTP/1.1 200 OK
@@ -219,7 +219,7 @@ Now ask for a path that does not exist:
 curl -i http://localhost:3000/nope
 ```
 
-The first line is `HTTP/1.1 404 Not Found`. To print only the status code, use `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/nope`, which prints `404`. On Windows PowerShell, write `NUL` instead of `/dev/null` and use `curl.exe`.
+The first line is `HTTP/1.1 404 Not Found`. The body text after it depends on the framework; the status is what matters. To print only the status code, use `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/nope`, which prints `404`. On Windows PowerShell, write `NUL` instead of `/dev/null` and use `curl.exe`.
 
 ## Change the port
 

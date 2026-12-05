@@ -31,6 +31,8 @@ To write a backend you need three things:
 - An **editor**: a program for writing code. We use Visual Studio Code (VS Code). It is free.
 - A **terminal**: a text window where you type commands. You will use it all the time.
 
+New to backend ideas such as servers and requests? Do the free [Foundation course](/learn) first. It takes about an hour and this track builds on it.
+
 Pick the steps for your track below. Everything here is free and works on a cheap laptop.
 
 ## Install your editor
@@ -140,6 +142,24 @@ python -m venv .venv
 <Only node>
 
 `npm` comes with Node. It installs packages, which are code that other people wrote and shared. `npm init -y` creates a `package.json` file, which is the list of things your project needs. `tsx` is a small tool that runs TypeScript files directly, so there is no build step. `@types/node` only helps the editor understand Node's built-in names. A `node_modules` folder appears: that is where the packages live.
+
+One more file helps your editor. Create a file named `tsconfig.json` in the `hello` folder with this content:
+
+```json
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleDetection": "force",
+    "strict": true,
+    "lib": ["es2022"],
+    "types": ["node"],
+    "noEmit": true
+  }
+}
+```
+
+It tells VS Code how to read your TypeScript, so it does not show false red underlines. It does not change how `tsx` runs your code. Copy this file into every Node project folder you make in this track.
 
 </Only>
 

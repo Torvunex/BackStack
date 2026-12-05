@@ -169,11 +169,11 @@ Every `.py` file is already a module. Another file in the same folder gets this 
 
 ## Packages: code other people wrote
 
-A **package** is a bundle of code that someone else wrote and shared. You install it into your project, then import it like a module. You will install your first one in the next lesson.
+A **package** is a bundle of code that someone else wrote and shared. You install it into your project, then import it like a module. You will install your first one in the next lesson, so just read the examples below for now. Do not run them yet.
 
 <Only node>
 
-`npm` is Node's package manager. From inside your project folder:
+`npm` is Node's package manager. For example, from inside a project folder:
 
 ```bash
 npm install express
@@ -185,7 +185,7 @@ This downloads Express into the `node_modules` folder and records it in `package
 
 <Only python>
 
-`pip` is Python's package manager. Activate your virtual environment first (T1), then:
+`pip` is Python's package manager. For example, with your virtual environment active (T1):
 
 ```bash
 pip install fastapi uvicorn
@@ -196,6 +196,12 @@ This downloads the packages into your `.venv` folder. To record what the project
 </Only>
 
 ## Build it: read your notes
+
+<Only node>
+
+After you make the new folder, set it up like `hello` in T1: run `npm init -y` and `npm install -D tsx @types/node` inside it, and copy `tsconfig.json` from `hello`.
+
+</Only>
 
 Make a new folder `notes-reader` with `formatting` from above (the file for your language) and this file, saved as `notes.json`:
 
@@ -281,12 +287,6 @@ You have 3 notes:
 ```
 
 `node:fs` (Node) and `pathlib` (Python) are built into the language and read files. The file name `notes.json` is relative: the script looks for it in the folder you ran the command from. If you see the "Could not read" message, check that you are in the right folder.
-
-<Only node>
-
-Set up this folder like the `hello` folder in T1 first: `npm init -y` and `npm install -D tsx @types/node`.
-
-</Only>
 
 <Only python>
 
