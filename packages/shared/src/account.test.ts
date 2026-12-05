@@ -6,7 +6,7 @@ import {
   passwordSchema,
   resetSchema,
   skipsPutSchema,
-} from "./account";
+} from "./account.ts";
 
 describe("onboardingPutSchema", () => {
   const full = { status: "completed", goal: "job", experience: "none", weeklyTime: "1h" };

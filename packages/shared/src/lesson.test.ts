@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { lessonMetaSchema } from "./lesson";
+import { lessonMetaSchema } from "./lesson.ts";
 
 const valid = {
   slug: "http-basics",

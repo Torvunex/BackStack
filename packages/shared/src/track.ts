@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lessonMetaSchema } from "./lesson";
+import { lessonMetaSchema } from "./lesson.ts";
 
 export const quizQuestionSchema = z
   .object({

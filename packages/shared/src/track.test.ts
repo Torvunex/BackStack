@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trackLessonMetaSchema } from "./track";
+import { trackLessonMetaSchema } from "./track.ts";
 
 const q = { q: "What?", options: ["a", "b", "c"], answer: 1, why: "Because." };
 const valid = {

@@ -1,3 +1,3 @@
-export * from "./lesson";
-export * from "./track";
-export * from "./account";
+export * from "./lesson.ts";
+export * from "./track.ts";
+export * from "./account.ts";
