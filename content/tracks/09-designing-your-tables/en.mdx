@@ -157,7 +157,9 @@ load_dotenv()
 
 
 def main():
-    database_url = os.environ["DATABASE_URL"]
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        sys.exit("DATABASE_URL is not set. Put it in your .env file.")
     if len(sys.argv) < 2:
         sys.exit("Usage: python run_sql.py <file.sql>")
 
@@ -179,7 +181,9 @@ if __name__ == "__main__":
 
 It reads the file you name and sends its whole text to the database. Postgres runs a file sent in one go as one unit: if any statement fails, none of them are applied, so you never end up with half a schema.
 
-You have to start from a database that does not already have a `notes` table, or `create table notes` fails with "relation already exists". The T8 table is just practice data. You can either create a fresh free Neon project for this lesson and copy its new connection string into `.env`, or run `drop table notes;` in the SQL Editor first. `drop table` deletes the table and everything in it for good. It is fine for practice rows, and you must never run it casually on a database that holds real data.
+Use a **fresh Neon project** for this lesson: create a new free project in the Neon console, copy its connection string, and put it in the `.env` of this new folder. Your T8 folder and its `.env` stay untouched and keep pointing at the old database, so your T8 server keeps working.
+
+Do not run this schema on your T8 database. It already has a `notes` table, so `create table notes` would fail with "relation already exists". If you drop that table to make room, the T8 server stops saving notes, because the new `notes` table also needs a `user_id` that the T8 code does not send. (`drop table` deletes a table and everything in it for good. Never run it casually on a database that holds real data.)
 
 Run the schema:
 
@@ -267,11 +271,11 @@ The habits that make migrations safe:
 
 Open `05-persist-notes` in the Lab and read its statement. It asks for the notes API from T8: your server, reading `DATABASE_URL`, saving notes with `POST /notes` and listing them with `GET /notes`. Read what the statement says about how its database is prepared, and use the T8 server code for the challenge.
 
-Note that once your own database has the new `notes` table, the T8 server's insert fails, because that table now also needs a `user_id`. That is expected. In Section 4 the sign-in system supplies the user, and the notes routes will start using `user_id`.
+For the challenge, use your T8 server code. The challenge creates its own simple `notes` table, so it does not need the tables from this lesson. In Section 4 the sign-in system supplies the user, and the notes routes will start using `user_id`.
 
 ## Try it
 
 1. Create the three tables and run the two experiments above. What exact error does the database give for user 999, and for the repeated email?
-2. Insert a user, then a note with that user's `id`. Use `select id, text from notes where user_id = 1`. Then delete the user with `delete from users where id = 1;` and select the notes again. What happened to the note, and which part of the schema caused it?
+2. Use the user you already created (or insert one with a new email) and insert a note with that user's `id`. Check it with `select id, text from notes where user_id = <that id>`. Then delete the user with `delete from users where id = <that id>;` and select the notes again. What happened to the note, and which part of the schema caused it?
 3. Write `003_add_note_title.sql` that adds a `title` column of type `text` to `notes`. It needs `not null default ''` so that old rows are valid. Run it and check the column with a `select`.
 4. Run `002_add_created_at.sql` a second time. What happens, and why? What does that tell you about remembering which migration files already ran?

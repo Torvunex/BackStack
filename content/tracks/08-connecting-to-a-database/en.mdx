@@ -213,7 +213,9 @@ from pydantic import BaseModel, StringConstraints
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 load_dotenv()
-DATABASE_URL = os.environ["DATABASE_URL"]
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise SystemExit("DATABASE_URL is not set. Put it in your .env file.")
 
 app = FastAPI()
 
@@ -316,6 +318,8 @@ python main.py
 </Only>
 
 ## Try it with curl
+
+Use the curl form for your system from T6 (on PowerShell: `curl.exe`, and `\"` inside the JSON).
 
 ```bash
 curl -i -X POST http://localhost:3000/notes -H "Content-Type: application/json" -d '{"text":"buy rice"}'
