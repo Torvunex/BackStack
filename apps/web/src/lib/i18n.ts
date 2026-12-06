@@ -8,6 +8,8 @@ export type Theme = (typeof THEMES)[number];
 
 export const LANG_COOKIE = "bs_lang";
 export const THEME_COOKIE = "bs_theme";
+/** "collapsed" | "open"; read by the layout so the sidebar renders at the right width. */
+export const SIDEBAR_COOKIE = "bs_sidebar";
 
 const catalogs: Record<Lang, Record<string, string>> = { en, bn };
 

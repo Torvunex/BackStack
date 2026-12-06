@@ -29,11 +29,10 @@ const nextConfig: NextConfig = {
   // /api/* is forwarded to the backend by src/proxy.ts (it also adds the visitor IP).
   transpilePackages: ["@backstack/shared"],
   // Lessons are read from disk at request time, which file tracing cannot see.
-  // Bundle them with the lesson routes so they exist in the deployed functions.
+  // Bundle them with every route: the root layout reads them for the sidebar.
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
-    "/learn": ["../../content/**/*"],
-    "/learn/[slug]": ["../../content/**/*"],
+    "/**": ["../../content/**/*"],
   },
   turbopack: {
     rules: {

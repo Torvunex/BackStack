@@ -13,6 +13,18 @@
   }
 }
 
+/* rail: the desktop sidebar collapsed to icons (data-collapsed="true" on the
+   sidebar, set by the server from the bs_sidebar cookie). Phones never use the
+   rail: there the sidebar is a full-width drawer. :is() keeps the specificity
+   above plain md: utilities so rail:w-[60px] beats md:w-60. */
+@custom-variant rail {
+  @media (width >= 48rem) {
+    &:is([data-collapsed="true"], [data-collapsed="true"] *) {
+      @slot;
+    }
+  }
+}
+
 /* ---------- Design tokens ----------
    Neutral greys plus one emerald accent. Light is the default; the dark set
    applies to [data-theme="dark"], and to "system" when the OS prefers dark.
