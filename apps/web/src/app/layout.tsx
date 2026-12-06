@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import { ViewTransition } from "react";
-import { listLessons } from "@/lib/content";
+import { listLessonsOrEmpty } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession } from "@/lib/session";
 import { MobileNav } from "@/components/sidebar/MobileNav";
@@ -18,7 +18,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const [{ lang, theme, sidebarCollapsed }, session] = await Promise.all([getPrefs(), getSession()]);
   // Course progress only shows when signed in; skip the extra work otherwise.
   const [progress, lessons] =
-    session.status === "signedIn" ? await Promise.all([getProgress(), listLessons()]) : [null, []];
+    session.status === "signedIn" ? await Promise.all([getProgress(), listLessonsOrEmpty()]) : [null, []];
   return (
     <html lang={lang} data-theme={theme} className={geist.variable}>
       <body>

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import matter from "gray-matter";
+import { cache } from "react";
 import { lessonMetaSchema, type LessonMeta } from "@backstack/shared";
 import type { Lang } from "./i18n";
 
@@ -71,7 +72,7 @@ export function assertUniqueOrder(lessons: { slug: string; order: number }[]): v
   }
 }
 
-export async function listLessons(root = defaultContentRoot()): Promise<LessonMeta[]> {
+async function readLessons(root: string): Promise<LessonMeta[]> {
   const entries = await readdir(courseDir(root), { withFileTypes: true });
   const lessons: LessonMeta[] = [];
   for (const entry of entries.filter((e) => e.isDirectory())) {
@@ -82,6 +83,23 @@ export async function listLessons(root = defaultContentRoot()): Promise<LessonMe
   }
   assertUniqueOrder(lessons);
   return lessons.sort((a, b) => a.order - b.order);
+}
+
+/** All lessons, sorted by order. Deduplicated per request (the layout and /learn both read it). */
+export const listLessons = cache((root?: string) => readLessons(root ?? defaultContentRoot()));
+
+/**
+ * For the always-rendered layout: a broken lesson file must not take every page
+ * down, so log it and return no lessons (the sidebar then hides the course line).
+ * /learn still uses listLessons and fails loudly.
+ */
+export async function listLessonsOrEmpty(root?: string): Promise<LessonMeta[]> {
+  try {
+    return await listLessons(root);
+  } catch (err) {
+    console.error("Could not list lessons for the sidebar:", err);
+    return [];
+  }
 }
 
 export async function getLesson(

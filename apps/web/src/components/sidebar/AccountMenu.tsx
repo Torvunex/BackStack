@@ -6,10 +6,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { LANGS, t, type Lang } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
-import { Icon } from "./parts";
-
-const LANG_SHORT: Record<Lang, string> = { en: "EN", bn: "বাং" };
-const LANG_NAME: Record<Lang, string> = { en: "English", bn: "বাংলা" };
+import { Icon, LANG_NAME, LANG_SHORT, segmentClass, segmentGroupClass } from "./parts";
 
 const menuItem =
   "ring-focus flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted " +
@@ -139,7 +136,7 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
           <div role="group" aria-label={t(lang, "lang.label")} className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-muted">
             <Icon name="language" />
             <span aria-hidden="true">{t(lang, "lang.label")}</span>
-            <span className="ml-auto flex rounded-[7px] border border-border text-[11px]">
+            <span className={segmentGroupClass}>
               {LANGS.map((v) => (
                 <button
                   key={v}
@@ -150,10 +147,7 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
                   lang={v}
                   tabIndex={-1}
                   onClick={() => setLanguage(v)}
-                  className={
-                    "ring-focus px-[7px] py-0.5 font-medium first:rounded-l-[6px] last:rounded-r-[6px] transition-colors duration-(--dur-fast) " +
-                    (v === lang ? "bg-surface-2 text-fg" : "text-subtle hover:text-fg focus-visible:text-fg")
-                  }
+                  className={segmentClass(v === lang)}
                 >
                   {LANG_SHORT[v]}
                 </button>

@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { getLesson, listLessons } from "./content";
+import { getLesson, listLessons, listLessonsOrEmpty } from "./content";
 
 let root: string;
 
@@ -30,6 +30,24 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
+});
+
+describe("listLessonsOrEmpty", () => {
+  it("returns the lessons when the content is valid", async () => {
+    await lesson("one", meta("one", 1));
+    expect((await listLessonsOrEmpty(root)).map((l) => l.slug)).toEqual(["one"]);
+  });
+
+  it("logs and returns no lessons instead of throwing on a broken lesson", async () => {
+    await lesson("broken", { slug: "broken", order: -1, title: { en: "" }, summary: "s", estimatedMinutes: 5 });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await listLessonsOrEmpty(root)).toEqual([]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("sidebar"), expect.any(Error));
+    } finally {
+      log.mockRestore();
+    }
+  });
 });
 
 describe("listLessons", () => {

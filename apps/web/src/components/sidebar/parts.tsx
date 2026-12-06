@@ -63,3 +63,12 @@ export function LogoMark() {
     </span>
   );
 }
+
+/** Segmented control (Light / Dark / Auto, EN / বাং): the frame and one segment. */
+export const segmentGroupClass = "ml-auto flex rounded-[7px] border border-border text-[11px]";
+export const segmentClass = (on: boolean) =>
+  "ring-focus px-[7px] py-0.5 font-medium first:rounded-l-[6px] last:rounded-r-[6px] transition-colors duration-(--dur-fast) " +
+  (on ? "bg-surface-2 text-fg" : "text-subtle hover:text-fg focus-visible:text-fg");
+
+export const LANG_SHORT = { en: "EN", bn: "বাং" } as const;
+export const LANG_NAME = { en: "English", bn: "বাংলা" } as const;

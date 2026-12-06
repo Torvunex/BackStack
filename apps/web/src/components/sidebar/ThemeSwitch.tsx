@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { t, type Lang, type Theme } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
-import { Icon, itemClass } from "./parts";
+import { Icon, itemClass, segmentClass, segmentGroupClass } from "./parts";
 
 const ORDER: Theme[] = ["light", "dark", "system"]; // shown as Light / Dark / Auto
 
@@ -43,17 +43,14 @@ export function ThemeSwitch({ lang, theme }: { lang: Lang; theme: Theme }) {
       <span className="contents rail:hidden">
         <Icon name="theme" />
         <span id={labelId}>{t(lang, "theme.label")}</span>
-        <span role="group" aria-labelledby={labelId} className="ml-auto flex rounded-[7px] border border-border text-[11px]">
+        <span role="group" aria-labelledby={labelId} className={segmentGroupClass}>
           {ORDER.map((v) => (
             <button
               key={v}
               type="button"
               aria-pressed={v === current}
               onClick={() => choose(v)}
-              className={
-                "ring-focus px-[7px] py-0.5 font-medium first:rounded-l-[6px] last:rounded-r-[6px] transition-colors duration-(--dur-fast) " +
-                (v === current ? "bg-surface-2 text-fg" : "text-subtle hover:text-fg")
-              }
+              className={segmentClass(v === current)}
             >
               {t(lang, `theme.${v}`)}
             </button>

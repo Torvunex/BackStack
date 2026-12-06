@@ -7,6 +7,7 @@ import { nextUp } from "@/lib/course";
 import { t, type Lang, type Theme } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
 import { AccountMenu } from "./AccountMenu";
+import { LanguageSwitch } from "./LanguageSwitch";
 import { Icon, LogoMark, itemClass } from "./parts";
 import { CollapseButton, NavLink } from "./SidebarControls";
 import { ThemeSwitch } from "./ThemeSwitch";
@@ -62,7 +63,8 @@ export function Sidebar({ lang, theme, session, progress, lessons, collapsed }: 
       <div className="flex-1" />
 
       <ThemeSwitch lang={lang} theme={theme} />
-      {session.status === "signedIn" ? <AccountMenu lang={lang} user={session.user} /> : null}
+      {/* Signed in, language lives in the account menu; everyone else gets it here. */}
+      {session.status === "signedIn" ? <AccountMenu lang={lang} user={session.user} /> : <LanguageSwitch lang={lang} />}
     </aside>
   );
 }
@@ -76,8 +78,8 @@ function ProgressBlock({ lang, xp, progress, lessons }: { lang: Lang; xp: number
     <div>
       <div className={groupLabel}>{t(lang, "sidebar.progress")}</div>
       <div className="px-2.5 pt-1 pb-2 text-xs text-muted rail:hidden">
-        {/* Without progress (API hiccup) only XP is certain, so the course line waits. */}
-        {progress ? (
+        {/* Without progress (API hiccup) or lessons (content error) only XP is certain. */}
+        {progress && lessons.length > 0 ? (
           <>
             {t(lang, "sidebar.course", { n: done, total: lessons.length })}
             <div aria-hidden="true" className="mt-1.5 h-[3px] rounded-full bg-border">

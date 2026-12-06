@@ -23,9 +23,9 @@ const slugs = lessons.map((l) => l.slug);
 const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", xp: 20, language: "en", theme: "dark", onboarded: true };
 const signedIn: Session = { status: "signedIn", user };
 
-function render(session: Session, progress: Progress | null, collapsed = false) {
+function render(session: Session, progress: Progress | null, collapsed = false, list = lessons) {
   return renderToStaticMarkup(
-    <Sidebar lang="en" theme="system" session={session} progress={progress} lessons={lessons} collapsed={collapsed} />,
+    <Sidebar lang="en" theme="system" session={session} progress={progress} lessons={list} collapsed={collapsed} />,
   );
 }
 
@@ -79,6 +79,25 @@ describe("Sidebar", () => {
   it("uses the theme labels Light / Dark / Auto", () => {
     const html = render({ status: "signedOut" }, null);
     for (const label of [">Light<", ">Dark<", ">Auto<"]) expect(html).toContain(label);
+  });
+
+  it("offers EN / বাং to visitors who are not signed in", () => {
+    for (const session of [{ status: "signedOut" }, { status: "unknown" }] as Session[]) {
+      const html = render(session, null);
+      expect(html).toContain(">বাং<");
+      expect(html).toContain(">EN<");
+    }
+  });
+
+  it("keeps language in the (closed) account menu for signed-in users", () => {
+    expect(render(signedIn, { completed: [], skipped: [], streak: 0 })).not.toContain("বাং");
+  });
+
+  it("hides the course line when no lessons could be read", () => {
+    const html = render(signedIn, { completed: [], skipped: [], streak: 2 }, false, []);
+    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("Continue:");
+    expect(html).toContain("20 XP");
   });
 
   it("uses no emoji", () => {
