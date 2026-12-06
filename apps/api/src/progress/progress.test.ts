@@ -89,7 +89,67 @@ describe("progress", () => {
     const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookie);
     expect(me.body.user.xp).toBe(0);
     const progress = await request(app).get("/api/v1/progress").set("Cookie", cookie);
-    expect(progress.body).toEqual({ completed: [], streak: 0 });
+    expect(progress.body).toEqual({ completed: [], skipped: [], streak: 0 });
+  });
+
+  describe("lesson skips", () => {
+    const put = (cookie: string, slugs: unknown) =>
+      request(app).put("/api/v1/progress/skips").set("Cookie", cookie).send({ slugs });
+    const get = async (cookie: string) => (await request(app).get("/api/v1/progress").set("Cookie", cookie)).body;
+
+    it("stores skips without touching XP, streak or daily activity", async () => {
+      const { cookie } = await signUp();
+      const res = await put(cookie, ["a", "b"]);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ skipped: ["a", "b"] });
+      const p = await get(cookie);
+      expect(p).toEqual({ completed: [], skipped: ["a", "b"], streak: 0 });
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookie);
+      expect(me.body.user.xp).toBe(0);
+      expect(await db.select().from(dailyActivity)).toHaveLength(0);
+    });
+
+    it("replaces the previous set and clears with an empty list", async () => {
+      const { cookie } = await signUp();
+      await put(cookie, ["a", "b"]);
+      expect((await put(cookie, ["b"])).body).toEqual({ skipped: ["b"] });
+      expect((await get(cookie)).skipped).toEqual(["b"]);
+      expect((await put(cookie, [])).body).toEqual({ skipped: [] });
+      expect((await get(cookie)).skipped).toEqual([]);
+    });
+
+    it("deduplicates and does not store completed slugs", async () => {
+      const { cookie } = await signUp();
+      await request(app).post("/api/v1/progress/lessons/a/complete").set("Cookie", cookie);
+      const res = await put(cookie, ["a", "b", "b"]);
+      expect(res.body).toEqual({ skipped: ["b"] });
+      expect((await get(cookie)).skipped).toEqual(["b"]);
+    });
+
+    it("rejects unknown slugs with 400 and leaves the previous set intact", async () => {
+      const { cookie } = await signUp();
+      await put(cookie, ["a"]);
+      const res = await put(cookie, ["b", "made-up"]);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: "Unknown lesson" });
+      expect((await get(cookie)).skipped).toEqual(["a"]);
+    });
+
+    it("requires auth and a valid body", async () => {
+      expect((await request(app).put("/api/v1/progress/skips").send({ slugs: [] })).status).toBe(401);
+      const { cookie } = await signUp();
+      expect((await put(cookie, "nope")).status).toBe(400);
+    });
+
+    it("completing a skipped lesson awards XP once and removes the skip", async () => {
+      const { cookie } = await signUp();
+      await put(cookie, ["a", "b"]);
+      const first = await request(app).post("/api/v1/progress/lessons/a/complete").set("Cookie", cookie);
+      const second = await request(app).post("/api/v1/progress/lessons/a/complete").set("Cookie", cookie);
+      expect(first.body).toMatchObject({ xpAwarded: 10, totalXp: 10 });
+      expect(second.body).toMatchObject({ xpAwarded: 0, totalXp: 10 });
+      expect(await get(cookie)).toMatchObject({ completed: ["a"], skipped: ["b"] });
+    });
   });
 
   it("GET /progress returns completed slugs and the streak", async () => {

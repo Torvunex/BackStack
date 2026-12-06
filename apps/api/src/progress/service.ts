@@ -1,6 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { dailyActivity, lessonProgress, users } from "../db/schema.js";
+import { dailyActivity, lessonProgress, lessonSkips, users } from "../db/schema.js";
 import { computeStreak, localDay } from "./streak.js";
 
 export const XP_PER_LESSON = 10;
@@ -18,6 +18,7 @@ export async function completeLesson(db: Db, user: Learner, slug: string, now = 
       .values({ userId: user.id, lessonSlug: slug, completedAt: now })
       .onConflictDoNothing()
       .returning({ slug: lessonProgress.lessonSlug });
+    await tx.delete(lessonSkips).where(and(eq(lessonSkips.userId, user.id), eq(lessonSkips.lessonSlug, slug)));
     await tx
       .insert(dailyActivity)
       .values({ userId: user.id, day: localDay(now, user.timezone) })
@@ -37,6 +38,24 @@ export async function completeLesson(db: Db, user: Learner, slug: string, now = 
 }
 
 export async function getProgress(db: Db, user: Learner, now = new Date()) {
-  const rows = await db.select({ slug: lessonProgress.lessonSlug }).from(lessonProgress).where(eq(lessonProgress.userId, user.id));
-  return { completed: rows.map((r) => r.slug), streak: await streakFor(db, user, now) };
+  const done = await db.select({ slug: lessonProgress.lessonSlug }).from(lessonProgress).where(eq(lessonProgress.userId, user.id));
+  const skips = await db.select({ slug: lessonSkips.lessonSlug }).from(lessonSkips).where(eq(lessonSkips.userId, user.id));
+  return {
+    completed: done.map((r) => r.slug),
+    skipped: skips.map((r) => r.slug).sort(),
+    streak: await streakFor(db, user, now),
+  };
+}
+
+/** Replaces the user's skipped set. Completed lessons are never stored as skipped. Returns the stored set. */
+export async function setSkips(db: Db, userId: string, slugs: string[]): Promise<string[]> {
+  return db.transaction(async (tx) => {
+    await tx.delete(lessonSkips).where(eq(lessonSkips.userId, userId));
+    const done = new Set(
+      (await tx.select({ slug: lessonProgress.lessonSlug }).from(lessonProgress).where(eq(lessonProgress.userId, userId))).map((r) => r.slug),
+    );
+    const keep = [...new Set(slugs)].filter((s) => !done.has(s)).sort();
+    if (keep.length > 0) await tx.insert(lessonSkips).values(keep.map((lessonSlug) => ({ userId, lessonSlug })));
+    return keep;
+  });
 }
