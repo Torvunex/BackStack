@@ -28,6 +28,7 @@ const paths = {
   language: <path d="M5 8h14M5 8a7 7 0 0 0 14 0M12 3v2M4 21l4-9 4 9M5.5 18h5" />,
   signOut: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof paths;
