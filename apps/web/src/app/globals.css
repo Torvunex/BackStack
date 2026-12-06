@@ -1,14 +1,174 @@
 @import "tailwindcss";
 
-/* Explicit theme choice via data-theme; "system" follows the OS preference. */
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
-
-:root { color-scheme: light; --bg: #ffffff; --fg: #171717; }
-[data-theme="dark"] { color-scheme: dark; --bg: #0a0a0a; --fg: #ededed; }
-@media (prefers-color-scheme: dark) {
-  [data-theme="system"] { color-scheme: dark; --bg: #0a0a0a; --fg: #ededed; }
+/* Explicit theme choice via data-theme; "system" follows the OS preference.
+   dark: covers both an explicit dark choice and "system" on a dark OS. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) {
+      @slot;
+    }
+  }
 }
-body { background: var(--bg); color: var(--fg); }
+
+/* ---------- Design tokens ----------
+   Neutral greys plus one emerald accent. Light is the default; the dark set
+   applies to [data-theme="dark"], and to "system" when the OS prefers dark.
+   Keep the two dark blocks identical. */
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --fg: #171717;
+  --muted: #525252;
+  --subtle: #737373;
+  --border: #e5e5e5;
+  --border-strong: #d4d4d4;
+  --surface: #fafafa;
+  --surface-2: #f0f0f0;
+  --accent: #10b981;
+  --accent-text: #047857;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-md: 0 8px 20px -6px rgb(0 0 0 / 0.12), 0 2px 4px rgb(0 0 0 / 0.04);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-slow: 360ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --fg: #ededed;
+  --muted: #a3a3a3;
+  --subtle: #737373;
+  --border: #262626;
+  --border-strong: #333333;
+  --surface: #171717;
+  --surface-2: #1f1f1f;
+  --accent-text: #34d399;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 10px 24px -8px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.03);
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+    color-scheme: dark;
+    --bg: #0a0a0a;
+    --fg: #ededed;
+    --muted: #a3a3a3;
+    --subtle: #737373;
+    --border: #262626;
+    --border-strong: #333333;
+    --surface: #171717;
+    --surface-2: #1f1f1f;
+    --accent-text: #34d399;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 10px 24px -8px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.03);
+  }
+}
+
+/* Expose the tokens to Tailwind: bg-surface, border-border, text-muted,
+   rounded-md, shadow-md, duration-(--dur), ease-out ...
+   radius/shadow/ease keep Tailwind's own names, so they map to themselves:
+   Tailwind's copy sits in @layer theme and the unlayered values above win. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --ease-out: var(--ease-out);
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------- Motion ----------
+   CSS only and never longer than 0.4 s. prefers-reduced-motion turns off the
+   transforms, the stagger and the page crossfade (end of this block). */
+.lift {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+@media (hover: hover) {
+  .lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+}
+.ring-focus:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.press {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+/* Staggered entrance: set style={{ "--i": index }}; 40 ms per item, capped at 8. */
+.fade-up {
+  animation: fade-up var(--dur-slow) var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 40ms);
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Page crossfade: layout.tsx wraps <main> in <ViewTransition default="page">. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.page) {
+  animation: vt-fade var(--dur) var(--ease-out) both reverse;
+}
+::view-transition-new(.page) {
+  animation: vt-fade var(--dur) var(--ease-out) both;
+}
+@keyframes vt-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lift:hover,
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+  .fade-up {
+    animation: none;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
 
 /* Lesson body (rendered MDX) */
 .lesson { line-height: 1.7; }
