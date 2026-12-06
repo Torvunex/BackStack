@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { getPrefs } from "@/lib/prefsServer";
-import { getUser } from "@/lib/session";
+import { getSession } from "@/lib/session";
 import { Navbar } from "@/components/Navbar";
 import "./globals.css";
 
 export const metadata: Metadata = { title: "BackStack", description: "Learn backend development step by step." };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const [{ lang, theme }, user] = await Promise.all([getPrefs(), getUser()]);
+  const [{ lang, theme }, session] = await Promise.all([getPrefs(), getSession()]);
+  const user = session.status === "signedIn" ? session.user : null;
   return (
     <html lang={lang} data-theme={theme}>
       <body>

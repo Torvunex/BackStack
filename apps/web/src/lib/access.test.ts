@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { isFree, loginHref, lessonGate, welcomeRedirect, type Session } from "./access";
+import { safeNext, type ApiUser } from "./api";
+
+const user = (onboarded: boolean): ApiUser => ({
+  id: "u1", email: "a@b.c", displayName: "A", timezone: "UTC", xp: 0, language: "en", theme: "light", onboarded,
+});
+const signedIn = (onboarded = true): Session => ({ status: "signedIn", user: user(onboarded) });
+const signedOut: Session = { status: "signedOut" };
+const unknown: Session = { status: "unknown" };
+
+describe("lessonGate", () => {
+  it("always allows free lessons, even when signed out or unknown", () => {
+    expect(isFree("00-welcome")).toBe(true);
+    expect(lessonGate(signedOut, "00-welcome")).toBe("allow");
+    expect(lessonGate(unknown, "00-welcome")).toBe("allow");
+  });
+  it("allows signed-in users on locked lessons", () => {
+    expect(lessonGate(signedIn(), "01-x")).toBe("allow");
+  });
+  it("shows waking when the session is unknown", () => {
+    expect(lessonGate(unknown, "01-x")).toBe("waking");
+  });
+  it("sends signed-out users to login", () => {
+    expect(lessonGate(signedOut, "01-x")).toBe("login");
+  });
+});
+
+describe("loginHref", () => {
+  it("encodes next", () => {
+    expect(loginHref("/learn/01-x?y=1")).toBe("/login?next=%2Flearn%2F01-x%3Fy%3D1");
+  });
+});
+
+describe("welcomeRedirect", () => {
+  it("is null for onboarded, signed-out and unknown sessions", () => {
+    expect(welcomeRedirect(signedIn(true), "/learn/01-x")).toBeNull();
+    expect(welcomeRedirect(signedOut, "/learn/01-x")).toBeNull();
+    expect(welcomeRedirect(unknown, "/learn/01-x")).toBeNull();
+  });
+  it("redirects signed-in, not-onboarded users to /welcome with a safe next", () => {
+    expect(welcomeRedirect(signedIn(false), "/learn/01-x")).toBe("/welcome?next=%2Flearn%2F01-x");
+    expect(welcomeRedirect(signedIn(false), "//evil.com")).toBe("/welcome?next=%2Flearn");
+  });
+});
+
+describe("safeNext", () => {
+  it("rejects off-site and malformed targets", () => {
+    for (const bad of ["https://evil.com", "//evil.com", "/\\evil.com", "learn", "", null, undefined]) {
+      expect(safeNext(bad)).toBe("/learn");
+    }
+  });
+  it("keeps same-site paths", () => {
+    expect(safeNext("/learn/02-x?y=1")).toBe("/learn/02-x?y=1");
+  });
+});

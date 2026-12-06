@@ -11,6 +11,7 @@ export interface ApiUser {
   xp: number;
   language: string;
   theme: string;
+  onboarded: boolean;
 }
 
 /** Browser-side JSON request that sends the session cookie. */
