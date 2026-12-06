@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 import { Button } from "./Button";
 import { Tag } from "./Tag";
@@ -23,6 +21,13 @@ describe("Button", () => {
     expect(html).toContain('aria-busy="true"');
     expect(html).toMatch(/<button[^>]*\sdisabled(?:=|>|\s)/);
     expect(html).toMatch(/class="[^"]*\binvisible\b[^"]*"[^>]*>Save</);
+  });
+
+  it("only lifts on hover when motion is allowed", () => {
+    const classes = renderToStaticMarkup(<Button variant="primary">Go</Button>).match(/class="([^"]*)"/)![1].split(" ");
+    const translates = classes.filter((c) => c.includes("translate-"));
+    expect(translates.length).toBeGreaterThan(0);
+    for (const c of translates) expect(c.startsWith("motion-safe:")).toBe(true);
   });
 
   it("is neither busy nor disabled by default", () => {

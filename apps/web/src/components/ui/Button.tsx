@@ -15,12 +15,20 @@ type LinkButtonProps = Common & { href: string; loading?: never } & Omit<Compone
 type NativeButtonProps = Common & { href?: undefined; loading?: boolean } & Omit<ComponentProps<"button">, keyof Common>;
 export type ButtonProps = LinkButtonProps | NativeButtonProps;
 
+/**
+ * Transition type for in-app navigations that should crossfade the page.
+ * The layout's <ViewTransition> animates only transitions carrying it, so a
+ * router.refresh() does not blink the page. Pass it to <Link transitionTypes>.
+ */
+export const PAGE_NAV = "page-nav";
+
 // Shared look: pill shape, focus ring, press-in; hover lifts 1px via `translate`
-// (a separate property from `transform`, so it composes with .press).
+// (a separate property from `transform`, so it composes with .press's scale).
+// This transition list (utilities layer) wins over .press's (components layer).
 const base =
   "ring-focus press relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-medium " +
-  "transition-[translate,background-color,border-color,color,box-shadow] duration-(--dur-fast) ease-(--ease-out) " +
-  "not-disabled:hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60 aria-busy:cursor-wait";
+  "transition-[translate,transform,background-color,border-color,color,box-shadow] duration-(--dur-fast) ease-(--ease-out) " +
+  "motion-safe:not-disabled:hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60 aria-busy:cursor-wait";
 
 const variants: Record<Variant, string> = {
   primary: "bg-fg text-bg not-disabled:hover:shadow-[0_0_0_3px_rgb(16_185_129/0.25)]",
@@ -40,9 +48,9 @@ function classes(variant: Variant, size: Size, className?: string) {
 /** The site's one button family. Renders a `<Link>` when `href` is set. */
 export function Button(props: ButtonProps) {
   if (props.href !== undefined) {
-    const { variant, size = "md", className, children, ...linkProps } = props;
+    const { variant, size = "md", className, children, transitionTypes = [PAGE_NAV], ...linkProps } = props;
     return (
-      <Link {...linkProps} className={classes(variant, size, className)}>
+      <Link {...linkProps} transitionTypes={transitionTypes} className={classes(variant, size, className)}>
         <span className="inline-flex items-center gap-2">{children}</span>
       </Link>
     );
