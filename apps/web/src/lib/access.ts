@@ -23,3 +23,9 @@ export function welcomeRedirect(session: Session, next: string): string | null {
   if (session.status !== "signedIn" || session.user.onboarded) return null;
   return `/welcome?next=${encodeURIComponent(safeNext(next))}`;
 }
+
+/** Where to send someone right after signing in or registering: new users go through /welcome first. */
+export function afterAuthPath(user: { onboarded: boolean }, next?: string): string {
+  const target = safeNext(next);
+  return user.onboarded ? target : `/welcome?next=${encodeURIComponent(target)}`;
+}
