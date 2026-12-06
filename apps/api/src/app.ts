@@ -4,6 +4,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import type { Db } from "./db/index.js";
 import { authRouter } from "./auth/routes.js";
+import { onboardingRouter } from "./onboarding/routes.js";
 import { progressRouter } from "./progress/routes.js";
 
 export interface AppDeps {
@@ -40,6 +41,7 @@ export function createApp(deps: AppDeps) {
 
   if (deps.db) {
     app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10, registerLimit: deps.registerLimit ?? 10, proxySecret: deps.proxySecret }));
+    app.use("/api/v1/onboarding", onboardingRouter(deps.db));
     app.use("/api/v1/progress", progressRouter(deps.db, deps.lessonSlugs));
   }
 
