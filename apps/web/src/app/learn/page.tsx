@@ -8,6 +8,7 @@ import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
 import { LessonRow, type RowState } from "@/components/course/LessonRow";
 import { SkipMode } from "@/components/course/SkipMode";
+import { mapNotices } from "@/components/course/mapNotices";
 
 export default async function Learn({ searchParams }: { searchParams: Promise<{ mode?: string | string[] }> }) {
   const [{ mode }, session] = await Promise.all([searchParams, getSession()]);
@@ -15,12 +16,11 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
   if (welcome) redirect(welcome);
 
   const [{ lang }, lessons, progress] = await Promise.all([getPrefs(), listLessons(), getProgress()]);
-  const signedIn = session.status === "signedIn";
   const signedOut = session.status === "signedOut";
   const done = new Set(progress?.completed ?? []);
   const skipped = new Set(progress?.skipped ?? []);
   const next = progress ? nextUp(lessons, progress.completed, progress.skipped) : null;
-  const skipping = mode === "skip" && signedIn && progress !== null;
+  const { banner, progressNote, signedInBar, skipping } = mapNotices(session, progress, mode);
 
   const stateOf = (slug: string): RowState =>
     !progress ? "todo" : done.has(slug) ? "done" : skipped.has(slug) ? "skipped" : next?.slug === slug ? "next" : "todo";
@@ -34,13 +34,13 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
           : `${t(lang, "learn.subtitle")} · ${t(lang, "learn.minutes", { n: roundedMinutes(courseMinutes(lessons)) })}`}
       </p>
 
-      {skipping ? (
+      {skipping && progress ? (
         <div className="mt-5">
           <SkipMode lang={lang} lessons={lessons} completed={progress.completed} skipped={progress.skipped} />
         </div>
       ) : (
         <>
-          {signedOut ? (
+          {banner ? (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-[13px] text-fg">
               <span>{t(lang, "learn.banner")}</span>
               <Button variant="primary" size="sm" href="/register?next=/learn">
@@ -48,7 +48,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
               </Button>
             </div>
           ) : null}
-          {signedIn && progress ? (
+          {signedInBar && progress ? (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
               <span>{t(lang, "learn.progress", { done: done.size, total: lessons.length })}</span>
               <Button variant="quiet" size="sm" href="/learn?mode=skip">
@@ -56,7 +56,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
               </Button>
             </div>
           ) : null}
-          {signedIn && !progress ? (
+          {progressNote ? (
             <p role="note" className="mt-5 text-sm text-muted">{t(lang, "learn.progressUnavailable")}</p>
           ) : null}
           <ol className="mt-5 space-y-2.5">

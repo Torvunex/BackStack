@@ -49,12 +49,12 @@ export function SkipMode({
     <div>
       <p className="text-sm text-muted">{t(lang, "skip.hint")}</p>
       <ul className="mt-5 space-y-2.5 pb-24">
-        {lessons.map((l) => {
+        {lessons.map((l, i) => {
           const isDone = done.has(l.slug);
           const checked = isDone || ticked.has(l.slug);
           const title = (lang === "bn" && l.title.bn) || l.title.en;
           return (
-            <li key={l.slug}>
+            <li key={l.slug} className="fade-up" style={{ "--i": i } as React.CSSProperties}>
               <label
                 className={`flex items-center gap-3.5 rounded-xl border px-4 py-3.5 ${
                   isDone ? "border-border opacity-60" : "lift cursor-pointer border-border hover:border-accent"
