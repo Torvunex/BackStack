@@ -1,12 +1,12 @@
 import argon2 from "argon2";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, gt, lt, lte } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { sessions, userOnboarding, users } from "../db/schema.js";
+import { passwordResets, sessions, userOnboarding, users } from "../db/schema.js";
 
 export const SESSION_TTL_DAYS = 30;
-const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
-const hashPassword = (p: string) => argon2.hash(p, { type: argon2.argon2id });
+export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+export const hashPassword = (p: string) => argon2.hash(p, { type: argon2.argon2id });
 
 // Verified against when the email is unknown, so timing doesn't reveal which emails exist.
 const dummyHash = hashPassword("dummy-password-for-timing");
@@ -103,5 +103,14 @@ export async function updatePreferences(db: Db, userId: string, prefs: { languag
 /** Deletes sessions that have expired; they can never be used again. Returns how many. */
 export async function deleteExpiredSessions(db: Db, now = new Date()) {
   const deleted = await db.delete(sessions).where(lte(sessions.expiresAt, now)).returning({ id: sessions.id });
+  return deleted.length;
+}
+
+/** Deletes password reset links that have expired; they can never be used again. Returns how many. */
+export async function deleteExpiredResets(db: Db, now = new Date()) {
+  const deleted = await db
+    .delete(passwordResets)
+    .where(lt(passwordResets.expiresAt, now))
+    .returning({ id: passwordResets.id });
   return deleted.length;
 }
