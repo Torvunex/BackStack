@@ -15,6 +15,7 @@ const PAUSE_MS = 1600;
 export function TypingCode({ lang }: { lang: Lang }) {
   const [pos, setPos] = useState({ i: 0, n: SNIPPETS[0].code.length });
   const timer = useRef<number | undefined>(undefined);
+  const windowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -35,16 +36,24 @@ export function TypingCode({ lang }: { lang: Lang }) {
       schedule();
     };
     const stop = () => window.clearTimeout(timer.current);
-    const onVisibility = () => {
+    // Run only while the tab is visible and the window is on screen; resume where it left off.
+    let onScreen = true;
+    const sync = () => {
       stop();
-      if (!document.hidden) schedule();
+      if (!document.hidden && onScreen) schedule();
     };
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      sync();
+    });
+    if (windowRef.current) observer.observe(windowRef.current);
 
-    if (!document.hidden) schedule();
-    document.addEventListener("visibilitychange", onVisibility);
+    sync();
+    document.addEventListener("visibilitychange", sync);
     return () => {
       stop();
-      document.removeEventListener("visibilitychange", onVisibility);
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", sync);
     };
   }, []);
 
@@ -52,7 +61,7 @@ export function TypingCode({ lang }: { lang: Lang }) {
   return (
     <div className="min-w-0">
       <p className="sr-only">{t(lang, "home.codeAlt")}</p>
-      <div aria-hidden="true" className="overflow-hidden rounded-[14px] border border-border bg-bg shadow-[0_30px_60px_-30px_rgb(0_0_0/0.45)]">
+      <div ref={windowRef} aria-hidden="true" className="overflow-hidden rounded-[14px] border border-border bg-bg shadow-[0_30px_60px_-30px_rgb(0_0_0/0.45)]">
         <div className="flex items-center gap-[7px] border-b border-border px-3.5 py-[11px] text-xs text-subtle">
           <i className="size-[9px] rounded-full bg-border" />
           <i className="size-[9px] rounded-full bg-border" />

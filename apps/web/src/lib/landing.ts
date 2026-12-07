@@ -39,7 +39,7 @@ export const SNIPPETS: { file: string; tab: string; code: string }[] = [
   const { email, password } = req.body;
   const user = await findUserByEmail(email);
   if (!user || !(await checkPassword(user.hash, password))) {
-    return res.status(401).json({ error: "Wrong email or password" });
+    return res.status(401).json({ error: "Invalid login" });
   }
   const token = await createSession(user.id);
   res.cookie("session", token, { httpOnly: true, sameSite: "lax" });
@@ -72,7 +72,9 @@ export const db = new Pool({
 });
 
 export const notesFor = (userId: string) =>
-  db.query("SELECT id, title FROM notes WHERE user_id = $1", [userId]);`,
+  db.query("SELECT id, title FROM notes WHERE user_id = $1", [
+    userId,
+  ]);`,
   },
   {
     file: "routes/notes.ts",

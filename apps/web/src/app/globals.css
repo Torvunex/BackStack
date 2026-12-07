@@ -98,6 +98,10 @@
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
 }
 
+html {
+  scroll-padding-top: 4rem;
+}
+
 body {
   background: var(--bg);
   color: var(--fg);

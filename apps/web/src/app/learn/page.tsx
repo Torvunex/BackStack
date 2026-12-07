@@ -55,7 +55,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
           {progressNote ? (
             <p role="note" className="mt-5 text-sm text-muted">{t(lang, "learn.progressUnavailable")}</p>
           ) : null}
-          <ol className="mt-5 space-y-2.5">
+          <ol className="mt-5 border-t border-border">
             {lessons.map((l, i) => {
               return (
                 <LessonRow

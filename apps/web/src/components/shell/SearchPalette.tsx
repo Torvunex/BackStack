@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { lessonLink } from "@/lib/access";
 import { t, type Lang } from "@/lib/i18n";
 import { searchLessons, type SearchItem } from "@/lib/search";
@@ -43,16 +43,20 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
     if (open) document.getElementById(`${listId}-${selected}`)?.scrollIntoView({ block: "nearest" });
   }, [open, selected, listId]);
 
+  const close = useCallback(() => {
+    setOpen(false);
+    setQuery("");
+    setSelected(0);
+    triggerRef.current?.focus();
+  }, []);
+
   // While open: Escape closes from anywhere, and Tab stays on the input (the only focusable thing inside).
   useEffect(() => {
     if (!open) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        setOpen(false);
-        setQuery("");
-        setSelected(0);
-        triggerRef.current?.focus();
+        close();
       } else if (e.key === "Tab") {
         e.preventDefault();
         inputRef.current?.focus();
@@ -60,14 +64,8 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, close]);
 
-  const close = () => {
-    setOpen(false);
-    setQuery("");
-    setSelected(0);
-    triggerRef.current?.focus();
-  };
   const choose = (item: SearchItem) => {
     close();
     router.push(lessonLink(item.slug, signedOut));

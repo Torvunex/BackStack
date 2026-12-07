@@ -24,7 +24,7 @@ interface Props {
 const TOPICS = [1, 2, 3, 4] as const;
 const FEATURES = [1, 2, 3] as const;
 
-const section = "scroll-mt-16 border-t border-border py-20 md:py-24";
+const section = "border-t border-border py-20 md:py-24";
 const kicker = "text-xs font-semibold uppercase tracking-[0.1em] text-accent-text";
 const heading = "mt-2.5 text-[28px] font-bold leading-tight tracking-[-0.025em] text-fg md:text-[34px]";
 const lead = "mt-3 max-w-[38em] text-base text-muted";
