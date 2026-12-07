@@ -74,6 +74,18 @@ describe("safeNext", () => {
       expect(safeNext(bad)).toBe("/learn");
     }
   });
+  it("rejects dot segments that normalise to a protocol-relative //host", () => {
+    for (const bad of [
+      "/.//evil.com", "/..//evil.com", "/a/..//evil.com", "/a/../..//evil.com",
+      "/././/evil.com", "/%2e//evil.com", "/%2E%2E//evil.com",
+    ]) {
+      expect(safeNext(bad), bad).toBe("/learn");
+    }
+  });
+  it("keeps legit paths with query and hash", () => {
+    expect(safeNext("/learn/02-x?y=1#h")).toBe("/learn/02-x?y=1#h");
+    expect(safeNext("/welcome?next=%2Flearn%2F01-x")).toBe("/welcome?next=%2Flearn%2F01-x");
+  });
   it("keeps same-site paths", () => {
     expect(safeNext("/learn/02-x?y=1")).toBe("/learn/02-x?y=1");
   });

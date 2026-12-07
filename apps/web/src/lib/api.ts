@@ -47,5 +47,7 @@ export function safeNext(next: string | null | undefined, fallback = "/learn"): 
     return fallback;
   }
   if (url.origin !== SAFE_NEXT_BASE) return fallback;
-  return `${url.pathname}${url.search}${url.hash}`;
+  const result = `${url.pathname}${url.search}${url.hash}`;
+  // Dot segments collapse during parsing ("/.//evil.com" -> "//evil.com"), so re-check what we return.
+  return result.startsWith("//") || result.startsWith("/\\") ? fallback : result;
 }
