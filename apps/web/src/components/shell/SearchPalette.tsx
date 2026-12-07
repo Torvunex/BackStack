@@ -21,6 +21,7 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const shortcutKey = useShortcutKey();
 
@@ -37,6 +38,30 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
 
   const results = searchLessons(items, query);
 
+  // Keep the highlighted row visible when the list scrolls.
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${selected}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, selected, listId]);
+
+  // While open: Escape closes from anywhere, and Tab stays on the input (the only focusable thing inside).
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+        setQuery("");
+        setSelected(0);
+        triggerRef.current?.focus();
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
   const close = () => {
     setOpen(false);
     setQuery("");
@@ -49,10 +74,7 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
   };
 
   const onInputKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (results.length === 0) return;
       const step = e.key === "ArrowDown" ? 1 : -1;
@@ -93,6 +115,7 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
           >
             <input
               autoFocus
+              ref={inputRef}
               type="text"
               role="combobox"
               aria-expanded="true"
@@ -115,7 +138,7 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
                   id={`${listId}-${i}`}
                   role="option"
                   aria-selected={i === selected}
-                  onMouseMove={() => setSelected(i)}
+                  onMouseMove={() => i !== selected && setSelected(i)}
                   onClick={() => choose(item)}
                   className={`cursor-pointer rounded-lg px-3 py-2 ${i === selected ? "bg-surface-2" : ""}`}
                 >
