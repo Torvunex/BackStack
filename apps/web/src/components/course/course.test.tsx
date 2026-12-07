@@ -34,6 +34,22 @@ describe("LessonRow", () => {
     expect(html).toContain('href="/login?next=x"');
     expect(html).toContain("Next up");
   });
+  it("is a plain row: two-digit number, title, summary, See more, no card box", () => {
+    const html = renderToStaticMarkup(
+      <LessonRow lang="en" lesson={lessons[2]} index={2} state="todo" href="/learn/c" free={false} />,
+    );
+    expect(html).toContain(">02<");
+    expect(html).toContain("See more");
+    expect(html).not.toContain("bg-surface");
+    expect(html).not.toContain("rounded-xl");
+  });
+  it("shows a check instead of the number when done", () => {
+    const html = renderToStaticMarkup(
+      <LessonRow lang="en" lesson={lessons[2]} index={2} state="done" href="/learn/c" free={false} />,
+    );
+    expect(html).not.toContain(">02<");
+    expect(html).toContain("<svg");
+  });
 });
 
 describe("SkipMode", () => {

@@ -46,16 +46,24 @@ export function LessonRow({
       <Link
         href={href}
         transitionTypes={[PAGE_NAV]}
-        className="lift ring-focus flex items-center gap-3.5 rounded-xl border border-border bg-surface px-4 py-3.5 hover:border-accent"
+        className="group ring-focus grid grid-cols-[2rem_1fr_auto] items-start gap-x-4 border-b border-border py-5"
       >
-        <NumberCircle index={index} state={state} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold text-fg">{title}</span>
-          <span className="mt-0.5 block text-[12.5px] text-muted">{lesson.summary}</span>
+        <span className="pt-0.5 text-sm text-subtle tabular-nums">
+          {state === "done" ? <Icon name="check" className="size-4 text-fg" /> : String(index).padStart(2, "0")}
         </span>
-        <span className="flex flex-none items-center gap-2.5 text-xs text-subtle">
-          <RowTag lang={lang} state={state} free={free} />
-          {t(lang, "learn.minutes", { n: lesson.estimatedMinutes })}
+        <span className="min-w-0">
+          <span className="block text-[15px] font-semibold text-fg transition-colors group-hover:text-accent-text">{title}</span>
+          <span className="mt-1 block text-[13px] leading-relaxed text-muted">{lesson.summary}</span>
+        </span>
+        <span className="flex flex-none flex-col items-end gap-1.5 text-xs text-subtle">
+          <span className="flex items-center gap-2.5">
+            <RowTag lang={lang} state={state} free={free} />
+            {t(lang, "learn.minutes", { n: lesson.estimatedMinutes })}
+          </span>
+          <span className="inline-flex items-center gap-1 text-[13px] font-medium text-fg">
+            {t(lang, "learn.seeMore")}
+            <Icon name="arrow" className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </span>
         </span>
       </Link>
     </li>
