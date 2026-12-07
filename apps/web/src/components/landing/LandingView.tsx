@@ -2,10 +2,10 @@ import Link from "next/link";
 import type { LessonMeta } from "@backstack/shared";
 import { Button, PAGE_NAV } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
-import { LessonRow, type RowState } from "@/components/course/LessonRow";
+import { LessonRow } from "@/components/course/LessonRow";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { isFree, lessonLink, type Session } from "@/lib/access";
-import { courseMinutes, nextUp, roundedMinutes } from "@/lib/course";
+import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
 import { CURIOUS, heroAction } from "@/lib/landing";
 import { t, type Lang } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
@@ -44,16 +44,11 @@ export function LandingView({ lang, session, progress, lessons, videoId }: Props
   const action = heroAction(session, progress, lessons);
   const note = heroNote(lang, session, progress, lessons);
 
-  // Row states exactly as /learn computes them.
-  const done = new Set(progress?.completed ?? []);
-  const skipped = new Set(progress?.skipped ?? []);
-  const next = progress ? nextUp(lessons, progress.completed, progress.skipped) : null;
-  const stateOf = (slug: string): RowState =>
-    !progress ? "todo" : done.has(slug) ? "done" : skipped.has(slug) ? "skipped" : next?.slug === slug ? "next" : "todo";
+  const stateOf = rowStates(lessons, progress);
 
   return (
     <>
-      {/* Hero */}
+      {/* Hero. 8.5rem = the 3.5rem top bar + <main>'s 2.5rem top and bottom padding. */}
       <div className="relative grid min-h-[calc(100svh-8.5rem)] content-center gap-12 pb-20 lg:grid-cols-[1.05fr_1fr] lg:items-center">
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted">

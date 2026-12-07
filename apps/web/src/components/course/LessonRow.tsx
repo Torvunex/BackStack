@@ -3,9 +3,10 @@ import type { LessonMeta } from "@backstack/shared";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { Tag } from "@/components/ui/Tag";
 import { Icon } from "@/components/sidebar/parts";
+import type { RowState } from "@/lib/course";
 import { t, type Lang } from "@/lib/i18n";
 
-export type RowState = "done" | "skipped" | "next" | "todo";
+export type { RowState };
 
 /** The 22 px numbered circle shared by the map rows and the skip list. */
 export function NumberCircle({ index, state }: { index: number; state: RowState }) {

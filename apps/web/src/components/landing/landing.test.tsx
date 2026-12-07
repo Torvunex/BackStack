@@ -99,7 +99,7 @@ describe("TypingCode", () => {
     expect(html).toContain('class="sr-only"');
     expect(html).toContain("A code window typing short examples");
     expect(html).toContain("auth/login.ts");
-    for (const tab of ["Login", "Password", "Database", "Endpoint"]) expect(html).toContain(tab);
+    for (const tab of ["Login", "Password", "Database", "Endpoint"]) expect(html).toContain(`>${tab}</b>`);
   });
 });
 

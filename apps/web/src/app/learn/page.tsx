@@ -3,10 +3,10 @@ import { listLessons } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession } from "@/lib/session";
 import { isFree, lessonLink, welcomeRedirect } from "@/lib/access";
-import { courseMinutes, nextUp, roundedMinutes } from "@/lib/course";
+import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
 import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
-import { LessonRow, type RowState } from "@/components/course/LessonRow";
+import { LessonRow } from "@/components/course/LessonRow";
 import { SkipMode } from "@/components/course/SkipMode";
 import { mapNotices } from "@/components/course/mapNotices";
 
@@ -18,12 +18,8 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
   const [{ lang }, lessons, progress] = await Promise.all([getPrefs(), listLessons(), getProgress()]);
   const signedOut = session.status === "signedOut";
   const done = new Set(progress?.completed ?? []);
-  const skipped = new Set(progress?.skipped ?? []);
-  const next = progress ? nextUp(lessons, progress.completed, progress.skipped) : null;
   const { banner, progressNote, signedInBar, skipping } = mapNotices(session, progress, mode);
-
-  const stateOf = (slug: string): RowState =>
-    !progress ? "todo" : done.has(slug) ? "done" : skipped.has(slug) ? "skipped" : next?.slug === slug ? "next" : "todo";
+  const stateOf = rowStates(lessons, progress);
 
   return (
     <section className="mx-auto max-w-3xl">

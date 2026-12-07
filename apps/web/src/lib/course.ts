@@ -13,6 +13,21 @@ export function nextUp(lessons: LessonMeta[], completed: string[], skipped: stri
   return byOrder(lessons).find((l) => !finished.has(l.slug)) ?? null;
 }
 
+/** A lesson's status in a course list. */
+export type RowState = "done" | "skipped" | "next" | "todo";
+
+/** Each lesson's status for the lesson lists (/learn and the landing page). No progress = everything "todo". */
+export function rowStates(
+  lessons: LessonMeta[],
+  progress: { completed: string[]; skipped: string[] } | null,
+): (slug: string) => RowState {
+  if (!progress) return () => "todo";
+  const done = new Set(progress.completed);
+  const skipped = new Set(progress.skipped);
+  const next = nextUp(lessons, progress.completed, progress.skipped);
+  return (slug) => (done.has(slug) ? "done" : skipped.has(slug) ? "skipped" : next?.slug === slug ? "next" : "todo");
+}
+
 export function nextInOrder(lessons: LessonMeta[], slug: string): LessonMeta | null {
   const sorted = byOrder(lessons);
   const i = sorted.findIndex((l) => l.slug === slug);
