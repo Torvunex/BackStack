@@ -70,17 +70,21 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, sideb
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return; // e.g. Escape already closed the account menu
+      // Another open dialog (the search palette) owns the keyboard while focus is inside it.
+      const dialog = document.activeElement?.closest('[role="dialog"]');
+      if (dialog && dialog !== drawer) return;
       if (e.key === "Escape") {
         setOpen(false);
         return;
       }
       if (e.key !== "Tab") return;
-      const items = focusables(drawer);
+      // The menu button (the ✕ while open) sits outside the drawer but is part of the trap.
+      const items = [...(buttonRef.current ? [buttonRef.current] : []), ...focusables(drawer)];
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
-      const outside = !drawer.contains(active);
+      const outside = !drawer.contains(active) && active !== buttonRef.current;
       if (e.shiftKey && (active === first || outside)) {
         e.preventDefault();
         last.focus();
