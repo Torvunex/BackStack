@@ -33,6 +33,12 @@ const paths = {
   ),
   redo: <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />,
   signOut: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.3-4.3" />
+    </>
+  ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   arrow: <path d="M5 12h14M13 6l6 6-6 6" />,

@@ -19,6 +19,10 @@ export function lessonGate(session: Session, slug: string): "allow" | "login" | 
 
 export const loginHref = (next: string) => `/login?next=${encodeURIComponent(next)}`;
 
+/** Where a lesson link goes: signed-out visitors are sent to sign in first, except on free lessons. */
+export const lessonLink = (slug: string, signedOut: boolean) =>
+  signedOut && !isFree(slug) ? loginHref(`/learn/${slug}`) : `/learn/${slug}`;
+
 /** Pages where coming back after signing in makes no sense, so the links carry no `next`. */
 const NO_NEXT_PATHS = ["/", "/login", "/register", "/forgot-password", "/reset-password"];
 

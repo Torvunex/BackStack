@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authLinks, isFree, loginHref, lessonGate, welcomeRedirect, type Session } from "./access";
+import { authLinks, isFree, lessonLink, loginHref, lessonGate, welcomeRedirect, type Session } from "./access";
 import { safeNext, type ApiUser } from "./api";
 
 const user = (onboarded: boolean): ApiUser => ({
@@ -88,5 +88,13 @@ describe("safeNext", () => {
   });
   it("keeps same-site paths", () => {
     expect(safeNext("/learn/02-x?y=1")).toBe("/learn/02-x?y=1");
+  });
+});
+
+describe("lessonLink", () => {
+  it("lessonLink sends signed-out visitors to sign-in for locked lessons only", () => {
+    expect(lessonLink("00-welcome", true)).toBe("/learn/00-welcome");
+    expect(lessonLink("06-json", true)).toBe("/login?next=%2Flearn%2F06-json");
+    expect(lessonLink("06-json", false)).toBe("/learn/06-json");
   });
 });

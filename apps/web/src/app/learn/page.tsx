@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { listLessons } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession } from "@/lib/session";
-import { isFree, loginHref, welcomeRedirect } from "@/lib/access";
+import { isFree, lessonLink, welcomeRedirect } from "@/lib/access";
 import { courseMinutes, nextUp, roundedMinutes } from "@/lib/course";
 import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
@@ -61,7 +61,6 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
           ) : null}
           <ol className="mt-5 space-y-2.5">
             {lessons.map((l, i) => {
-              const href = `/learn/${l.slug}`;
               return (
                 <LessonRow
                   key={l.slug}
@@ -69,7 +68,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<{ 
                   lesson={l}
                   index={i}
                   state={stateOf(l.slug)}
-                  href={signedOut && !isFree(l.slug) ? loginHref(href) : href}
+                  href={lessonLink(l.slug, signedOut)}
                   free={signedOut && isFree(l.slug)}
                 />
               );

@@ -1,0 +1,133 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { lessonLink } from "@/lib/access";
+import { t, type Lang } from "@/lib/i18n";
+import { searchLessons, type SearchItem } from "@/lib/search";
+import { Icon } from "../sidebar/parts";
+
+const noopSubscribe = () => () => {};
+const isMac = () => navigator.platform.startsWith("Mac");
+
+/** "⌘" on a Mac once mounted; the server and first client render both say "Ctrl", so hydration matches. */
+function useShortcutKey(): string {
+  return useSyncExternalStore(noopSubscribe, () => (isMac() ? "⌘" : "Ctrl"), () => "Ctrl");
+}
+
+/** A search button plus the lesson-search dialog it opens (also Ctrl/⌘ + K). */
+export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: SearchItem[]; signedOut: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const shortcutKey = useShortcutKey();
+
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const results = searchLessons(items, query);
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    setSelected(0);
+    triggerRef.current?.focus();
+  };
+  const choose = (item: SearchItem) => {
+    close();
+    router.push(lessonLink(item.slug, signedOut));
+  };
+
+  const onInputKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (results.length === 0) return;
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setSelected((selected + step + results.length) % results.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const item = results[selected];
+      if (item) choose(item);
+    }
+  };
+
+  const label = t(lang, "search.open");
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={label}
+        className="ring-focus flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-muted hover:border-border-strong hover:text-fg max-md:size-8 max-md:justify-center max-md:p-0"
+      >
+        <Icon name="search" className="size-4" />
+        <span className="max-md:sr-only">{label}</span>
+        <kbd className="rounded border border-border px-1.5 text-[11px] text-subtle max-md:hidden">{shortcutKey} K</kbd>
+      </button>
+      {open ? (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) close();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t(lang, "search.label")}
+            className="w-full max-w-lg overflow-hidden rounded-[var(--radius-lg)] border border-border bg-surface shadow-md"
+          >
+            <input
+              autoFocus
+              type="text"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-activedescendant={results[selected] ? `${listId}-${selected}` : undefined}
+              aria-autocomplete="list"
+              value={query}
+              placeholder={label}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSelected(0);
+              }}
+              onKeyDown={onInputKey}
+              className="w-full border-b border-border bg-transparent px-4 py-3 text-sm text-fg outline-none placeholder:text-subtle"
+            />
+            <ul id={listId} role="listbox" aria-label={t(lang, "search.label")} className="max-h-80 overflow-y-auto p-1.5">
+              {results.map((item, i) => (
+                <li
+                  key={item.slug}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === selected}
+                  onMouseMove={() => setSelected(i)}
+                  onClick={() => choose(item)}
+                  className={`cursor-pointer rounded-lg px-3 py-2 ${i === selected ? "bg-surface-2" : ""}`}
+                >
+                  <div className="text-sm font-medium text-fg">{item.title}</div>
+                  <div className="truncate text-xs text-muted">{item.summary}</div>
+                </li>
+              ))}
+            </ul>
+            {results.length === 0 ? <p className="px-4 pb-4 text-sm text-muted">{t(lang, "search.empty")}</p> : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

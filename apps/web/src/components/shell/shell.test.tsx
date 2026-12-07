@@ -7,6 +7,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { ThemeButton } from "./ThemeButton";
+import { SearchPalette } from "./SearchPalette";
 
 describe("ThemeButton", () => {
   it("renders both icons, one shown per theme by CSS, and no option list", () => {
@@ -15,5 +16,14 @@ describe("ThemeButton", () => {
     expect(html).toContain("dark:hidden"); // sun: light only
     expect(html).toContain("dark:block"); // moon: dark only
     for (const label of [">Light<", ">Dark<", ">Auto<"]) expect(html).not.toContain(label);
+  });
+});
+
+describe("SearchPalette", () => {
+  it("SearchPalette renders a closed trigger with the shortcut chip", () => {
+    const html = renderToStaticMarkup(<SearchPalette lang="en" items={[]} signedOut />);
+    expect(html).toContain("Search lessons…");
+    expect(html).toContain("Ctrl K");
+    expect(html).not.toContain('role="dialog"');
   });
 });
