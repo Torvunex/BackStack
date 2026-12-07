@@ -62,7 +62,7 @@ export default async function Profile() {
           <Button variant="secondary" href="/welcome?redo=1">{t(lang, "profile.redo")}</Button>
         </div>
       </section>
-      <section className={card}>
+      <section id="password" className={card}>
         <h2 className={heading}>{t(lang, "profile.passwordTitle")}</h2>
         <div className="mt-4">
           <ChangePasswordForm lang={lang} />

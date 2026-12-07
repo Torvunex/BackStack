@@ -1,25 +1,73 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { LessonMeta } from "@backstack/shared";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { SignOutButton } from "@/components/SignOutButton";
 import { PAGE_NAV } from "@/components/ui/Button";
+import { nextUp } from "@/lib/course";
 import { t, type Lang } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
-import { Icon } from "./parts";
+import type { Progress } from "@/lib/session";
+import { Icon, type IconName } from "./parts";
 
 const menuItem =
   "ring-focus flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted " +
   "transition-colors duration-(--dur-fast) hover:bg-surface-2 hover:text-fg focus-visible:bg-surface-2 focus-visible:text-fg";
 
+/** Course count, bar and streak: the old sidebar progress block, now at the top of the menu. */
+export function MenuProgress({ lang, progress, lessons }: { lang: Lang; progress: Progress | null; lessons: LessonMeta[] }) {
+  if (!progress) return null;
+  const slugs = new Set(lessons.map((l) => l.slug));
+  const done = progress.completed.filter((s) => slugs.has(s)).length;
+  const pct = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
+  return (
+    <div className="px-2.5 pt-1.5 pb-2 text-xs text-muted">
+      {/* Without lessons (content error) there is no course to count. */}
+      {lessons.length > 0 ? (
+        <>
+          {t(lang, "sidebar.course", { n: done, total: lessons.length })}
+          <div aria-hidden="true" className="mt-1.5 h-[3px] rounded-full bg-border">
+            <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+          </div>
+        </>
+      ) : null}
+      <div className="mt-2 flex items-center gap-1">
+        <Icon name="flame" className="size-[13px]" />
+        {t(lang, "sidebar.streak", { n: progress.streak })}
+      </div>
+    </div>
+  );
+}
+
+/** The menu's links in order; Continue only when there is a lesson left. */
+export function menuLinks(next: LessonMeta | null): { href: string; key: string; icon: IconName; params?: Record<string, string> }[] {
+  return [
+    ...(next ? [{ href: `/learn/${next.slug}`, key: "sidebar.continue", icon: "play" as const, params: { title: next.title.en } }] : []),
+    { href: "/profile", key: "account.profile", icon: "profile" },
+    { href: "/profile#password", key: "account.password", icon: "lock" },
+    { href: "/welcome?redo=1", key: "account.redo", icon: "redo" },
+  ];
+}
+
 const initial = (name: string, email: string) => (Array.from(name.trim())[0] ?? email[0] ?? "?").toUpperCase();
 
 /**
- * Avatar button that opens the account menu: Profile, Redo the interview,
- * Language and Sign out. Arrow keys / Home / End move between items; Escape,
+ * Avatar button that opens the account menu: progress, Continue, Profile,
+ * Change password, Redo the interview and Sign out. Arrow keys / Home / End move between items; Escape,
  * Tab and a click outside close it and hand focus back to the button.
  */
-export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: string; email: string } }) {
+export function AccountMenu({
+  lang,
+  user,
+  progress,
+  lessons,
+}: {
+  lang: Lang;
+  user: { displayName: string; email: string };
+  progress: Progress | null;
+  lessons: LessonMeta[];
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -118,16 +166,15 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
           role="menu"
           aria-label={t(lang, "account.menu")}
           onKeyDown={onMenuKeyDown}
-          className="fade-up absolute bottom-full left-0 z-50 mb-2 w-[216px] rounded-xl border border-border bg-bg p-1.5 shadow-md"
+          className="fade-up absolute bottom-full left-0 z-50 mb-2 w-[236px] rounded-xl border border-border bg-bg p-1.5 shadow-md"
         >
-          <Link href="/profile" role="menuitem" tabIndex={-1} transitionTypes={[PAGE_NAV]} onClick={() => close(false)} className={menuItem}>
-            <Icon name="profile" />
-            {t(lang, "account.profile")}
-          </Link>
-          <Link href="/welcome?redo=1" role="menuitem" tabIndex={-1} transitionTypes={[PAGE_NAV]} onClick={() => close(false)} className={menuItem}>
-            <Icon name="redo" />
-            {t(lang, "account.redo")}
-          </Link>
+          <MenuProgress lang={lang} progress={progress} lessons={lessons} />
+          {menuLinks(progress ? nextUp(lessons, progress.completed, progress.skipped) : null).map((l) => (
+            <Link key={l.href} href={l.href} role="menuitem" tabIndex={-1} transitionTypes={[PAGE_NAV]} onClick={() => close(false)} className={menuItem}>
+              <Icon name={l.icon} />
+              <span className="truncate">{t(lang, l.key, l.params)}</span>
+            </Link>
+          ))}
           <div className="mt-1 border-t border-border pt-1">
             <SignOutButton lang={lang} role="menuitem" tabIndex={-1} className={menuItem}>
               <Icon name="signOut" />

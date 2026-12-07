@@ -10,13 +10,13 @@ import { AuthButtons, NavLink } from "./SidebarControls";
 interface Props {
   lang: Lang;
   session: Session;
-  /** Not shown in the sidebar body; the account menu takes course progress next. */
+  /** Shown in the account menu, not the sidebar body. */
   progress: Progress | null;
   lessons: LessonMeta[];
 }
 
 /** The headline links plus the account corner. The logo and the theme button live in the top bar (AppShell). */
-export function Sidebar({ lang, session }: Props) {
+export function Sidebar({ lang, session, progress, lessons }: Props) {
   return (
     <aside className="flex h-full w-full flex-col gap-0.5 overflow-y-auto border-r border-border bg-surface px-2.5 py-3 md:w-60">
       <nav aria-label={t(lang, "nav.main")} className="flex flex-col gap-0.5">
@@ -30,7 +30,7 @@ export function Sidebar({ lang, session }: Props) {
       <div className="flex-1" />
 
       {session.status === "signedIn" ? (
-        <AccountMenu lang={lang} user={session.user} />
+        <AccountMenu lang={lang} user={session.user} progress={progress} lessons={lessons} />
       ) : session.status === "signedOut" ? (
         <div className="flex flex-col gap-0.5">
           <AuthButtons lang={lang} />

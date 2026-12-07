@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { Sidebar } from "./Sidebar";
+import { MenuProgress, menuLinks } from "./AccountMenu";
 import type { Session } from "@/lib/access";
 import type { Progress } from "@/lib/session";
 
@@ -79,5 +80,32 @@ describe("Sidebar", () => {
   it("uses no emoji", () => {
     const html = render(signedIn, { completed: [], skipped: [], streak: 0 });
     expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+});
+
+describe("AccountMenu progress", () => {
+  it("MenuProgress shows the course line, bar and streak", () => {
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: slugs.slice(0, 3), skipped: [], streak: 4 }} lessons={lessons} />);
+    expect(html).toContain("Foundations · 3 of 11");
+    expect(html).toContain("4-day streak");
+    expect(html).not.toContain("XP");
+  });
+
+  it("MenuProgress renders nothing without progress", () => {
+    expect(renderToStaticMarkup(<MenuProgress lang="en" progress={null} lessons={lessons} />)).toBe("");
+  });
+
+  it("MenuProgress shows only the streak when there are no lessons", () => {
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} />);
+    expect(html).toContain("2-day streak");
+    expect(html).not.toContain("Foundations");
+  });
+
+  it("menuLinks lists Continue first, then Profile, Change password, Redo the interview", () => {
+    expect(menuLinks(lessons[3]).map((l) => l.href)).toEqual(["/learn/l3", "/profile", "/profile#password", "/welcome?redo=1"]);
+  });
+
+  it("menuLinks drops Continue when there is no next lesson", () => {
+    expect(menuLinks(null).map((l) => l.href)).toEqual(["/profile", "/profile#password", "/welcome?redo=1"]);
   });
 });
