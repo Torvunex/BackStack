@@ -76,12 +76,17 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 ## Deploying the web redesign (onboarding, skip mode, password reset)
 
-Do these in order. Nothing here is done by the build; the owner runs the migration.
+Do these in order. Merging to `main` triggers both deploys (Render and Vercel), so step 1 must happen before the merge. Nothing here is done by the build; the owner runs the migration.
 
-1. **Run migration `0001` on Neon before deploying the API.** The file is `apps/api/drizzle/0001_onboarding_skips_resets.sql`. Run it with the Neon **direct** (unpooled) URL, as in step 3 above (`npm run db:migrate --workspace=@backstack/api`). The new API reads the tables and columns it adds, so deploying the API first would make `/learn`, `/welcome` and sign-in fail.
-2. **Render must have `NODE_ENV=production`.** Without it the API picks the console mailer, which prints live password-reset links to the logs. With it, and with no email provider set, the reset page shows "temporarily unavailable" and no link is ever written anywhere. Render sets this by default, so check it rather than add it.
-3. **Render must run Node 22.18 or newer.** The API imports the shared TypeScript package (`packages/shared`) directly and relies on Node's built-in type stripping, which is on by default from 22.18. The repo pins Node 24 in `engines`, which satisfies this. Keep `packages/shared` as a real workspace directory: do not copy it into `node_modules` or publish it, because type stripping does not run on files under `node_modules`.
-4. **Leave `EMAIL_API_KEY` and `EMAIL_FROM` unset** until the domain and an email provider exist. They are reserved: `pickMailer` returns no mailer in production whatever their value, so reset stays "temporarily unavailable" until a real provider mailer is added.
-5. **Nothing new on Vercel.** No new env vars, no new build settings.
+1. **Run migration `0001` on Neon before merging to `main`.** The file is `apps/api/drizzle/0001_onboarding_skips_resets.sql`. Run it with the Neon **direct** (unpooled) URL, as in step 3 above (`npm run db:migrate --workspace=@backstack/api`). The new API reads the tables and columns it adds, so deploying it first would make `/learn`, `/welcome` and sign-in fail.
+2. **Let the Render API go live first, then check it.** After the merge, wait for the Render deploy to finish and check that `GET https://backstack.onrender.com/api/v1/auth/password/status` returns JSON (`{"resetAvailable":false}`), not a 404 page. This proves the new API is serving.
+3. **Only then let Vercel deploy the web app** (or redeploy it if it built first). The new web app expects the new API; with an old API it cannot show reset, skip or onboarding correctly.
 
-Before the first release after this change, check on a local API that `npm run build -w @backstack/api` and then `node -e 'import("./dist/auth/routes.js").then(() => console.log("ok"))'` from `apps/api` prints `ok`.
+Settings to check on Render before the merge:
+
+- **`NODE_ENV=production`.** Confirm `NODE_ENV=production` is set in the Render dashboard. The API also refuses the console mailer whenever Render's own `RENDER` variable is set, so live password-reset links are never printed to the logs; with no email provider, the reset page shows "temporarily unavailable" and no link is written anywhere.
+- **Node 22.18 or newer.** The API imports the shared TypeScript package (`packages/shared`) directly and relies on Node's built-in type stripping, which is on by default from 22.18. The repo pins Node 24 in `engines`, which satisfies this. Keep `packages/shared` as a real workspace directory: do not copy it into `node_modules` or publish it, because type stripping does not run on files under `node_modules`.
+- **Leave `EMAIL_API_KEY` and `EMAIL_FROM` unset** until the domain and an email provider exist. They are reserved: `pickMailer` returns no mailer in production whatever their value, so reset stays "temporarily unavailable" until a real provider mailer is added.
+- **Nothing new on Vercel.** No new env vars, no new build settings.
+
+Before the first release after this change, check on a local API that `npm run build -w @backstack/api` and then `node -e 'import("./dist/app.js").then(() => console.log("ok"))'` from `apps/api` prints `ok`.

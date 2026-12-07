@@ -317,6 +317,7 @@ The owner chose A. B can be added later for a specific spot if ever needed.
 - Approved mockups: interview look, start choice, signed-out course map.
 - No Bengali for now; motion approach A.
 - The landing page is the owner's to design.
+- Error and warning messages may use red (and the lesson fallback notice amber); everything else stays neutral greys plus emerald.
 
 ## My calls (owner can override)
 
