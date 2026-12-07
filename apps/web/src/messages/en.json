@@ -141,5 +141,21 @@
   "welcome.start.skip.body": "See the course map and tick the topics you know. They're marked as skipped (no XP), and you start at the first one you don't.",
   "welcome.start.look.title": "Let me look around first",
   "welcome.start.look.body": "Go to the course map and decide later.",
-  "welcome.later": "You can redo this any time from your profile."
+  "welcome.later": "You can redo this any time from your profile.",
+  "profile.title": "Your profile",
+  "profile.name": "Display name",
+  "profile.email": "Email",
+  "profile.xp": "XP",
+  "profile.answers": "Your answers",
+  "profile.goal": "Goal",
+  "profile.experience": "Experience",
+  "profile.weeklyTime": "Time each week",
+  "profile.notAnswered": "Not answered",
+  "profile.skippedOn": "Skipped on {date}",
+  "profile.redo": "Redo the interview",
+  "profile.passwordTitle": "Change password",
+  "profile.currentPassword": "Current password",
+  "profile.wrongCurrent": "That's not your current password",
+  "profile.changed": "Password changed. Other devices have been signed out.",
+  "profile.changeSubmit": "Change password"
 }

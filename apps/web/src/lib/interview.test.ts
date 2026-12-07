@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { onboardingPutSchema } from "@backstack/shared";
-import { destination, putBody, startOptions, stepOf, suggestedStart, weeksText } from "./interview";
+import { answerLabel, destination, putBody, startOptions, stepOf, suggestedStart, weeksText } from "./interview";
 
 describe("stepOf", () => {
   it("is the first unanswered question, then the start choice", () => {
@@ -85,5 +85,20 @@ describe("putBody", () => {
   });
   it("is empty apart from the status when nothing was answered", () => {
     expect(putBody({}, "skipped")).toEqual({ status: "skipped" });
+  });
+});
+
+describe("answerLabel", () => {
+  it("reads a saved answer as its option label", () => {
+    expect(answerLabel("goal", "own-app")).toBe("Build my own app");
+    expect(answerLabel("experience", "built-app")).toBe("I've built a website or app");
+    expect(answerLabel("weeklyTime", "2-4h")).toBe("2–4 hours");
+  });
+  it("says Not answered for nulls", () => {
+    expect(answerLabel("experience", null)).toBe("Not answered");
+  });
+  it("shows the free text for goal other, when there is some", () => {
+    expect(answerLabel("goal", "other", "ship a game")).toBe("ship a game");
+    expect(answerLabel("goal", "other")).toBe("Something else");
   });
 });

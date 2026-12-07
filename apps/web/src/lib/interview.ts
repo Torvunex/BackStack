@@ -76,3 +76,15 @@ export function putBody(answers: Answers, status: OnboardingPut["status"], start
     ...(startChoice ? { startChoice } : {}),
   };
 }
+
+/** A saved answer as readable text for the profile page; the "other" goal shows what the learner typed. */
+export function answerLabel(
+  field: "goal" | "experience" | "weeklyTime",
+  value: string | null,
+  goalOther?: string | null,
+  lang: Lang = "en",
+): string {
+  if (!value) return t(lang, "profile.notAnswered");
+  if (field === "goal" && value === "other" && goalOther) return goalOther;
+  return t(lang, field === "goal" && value === "other" ? "welcome.goalOther.answer" : `welcome.${field}.${value}`);
+}
