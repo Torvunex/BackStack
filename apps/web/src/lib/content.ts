@@ -106,16 +106,11 @@ export async function getLesson(
   slug: string,
   lang: Lang,
   root = defaultContentRoot(),
-): Promise<{ meta: LessonMeta; source: string; usedFallback: boolean } | null> {
+): Promise<{ meta: LessonMeta; source: string } | null> {
   if (!SLUG_RE.test(slug)) return null; // also blocks path traversal
   const enFile = fileFor(root, slug, "en");
   const enRaw = await readIfExists(enFile);
   if (enRaw === null) return null;
   const { meta, body: enBody } = parseMeta(enFile, enRaw, slug);
-  if (lang === "bn") {
-    const bnRaw = await readIfExists(fileFor(root, slug, "bn"));
-    if (bnRaw !== null) return { meta, source: matter(bnRaw).content, usedFallback: false };
-    return { meta, source: enBody, usedFallback: true };
-  }
-  return { meta, source: enBody, usedFallback: false };
+  return { meta, source: enBody };
 }

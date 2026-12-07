@@ -3,7 +3,7 @@
 A full-stack monorepo for a backend engineering learning platform and interactive lab (`apps/web` + `apps/api`).
 
 ## Architecture
-- **`apps/web`** — Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, bilingual UI (`en` / `bn`), and theme preferences.
+- **`apps/web`** — Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, English UI, and theme preferences.
 - **`apps/api`** — Express 5, TypeScript, Zod environment validation, Helmet, CORS with credentials, Cookie Parser, and PostgreSQL via Drizzle ORM.
 - **Infrastructure (`docker-compose.yml`)** — Local PostgreSQL 17 and Redis 7 containers with healthchecks.
 

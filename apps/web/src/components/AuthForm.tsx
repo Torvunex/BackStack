@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiRequest, type ApiUser } from "@/lib/api";
 import { afterAuthPath } from "@/lib/access";
 import { applyPrefCookies } from "@/lib/prefs";
-import { parseLang, parseTheme, t, type Lang } from "@/lib/i18n";
+import { parseTheme, t, type Lang } from "@/lib/i18n";
 import { Button, PAGE_NAV } from "./ui/Button";
 
 /** Shared look for the auth pages' inputs. */
@@ -51,8 +51,8 @@ export function AuthForm({
     if (res.status === 400) return setError(t(lang, "auth.error.input"));
     if (res.status === 429) return setError(t(lang, "auth.error.rate"));
     if (!res.ok || !res.data) return setError(t(lang, "auth.error.generic"));
-    // A returning user's saved language and theme win over this browser's defaults.
-    if (!register) applyPrefCookies({ language: parseLang(res.data.user.language), theme: parseTheme(res.data.user.theme) });
+    // A returning user's saved theme wins over this browser's default.
+    if (!register) applyPrefCookies({ theme: parseTheme(res.data.user.theme) });
     router.push(afterAuthPath(res.data.user, next));
     router.refresh();
   }

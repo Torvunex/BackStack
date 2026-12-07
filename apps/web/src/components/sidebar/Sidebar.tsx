@@ -7,7 +7,6 @@ import { nextUp } from "@/lib/course";
 import { t, type Lang, type Theme } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
 import { AccountMenu } from "./AccountMenu";
-import { LanguageSwitch } from "./LanguageSwitch";
 import { Icon, LogoMark, itemClass } from "./parts";
 import { AuthButtons, CollapseButton, NavLink } from "./SidebarControls";
 import { ThemeSwitch } from "./ThemeSwitch";
@@ -63,8 +62,7 @@ export function Sidebar({ lang, theme, session, progress, lessons, collapsed }: 
       <div className="flex-1" />
 
       <ThemeSwitch lang={lang} theme={theme} />
-      {/* Signed in, language lives in the account menu; everyone else gets it here. */}
-      {session.status === "signedIn" ? <AccountMenu lang={lang} user={session.user} /> : <LanguageSwitch lang={lang} />}
+      {session.status === "signedIn" ? <AccountMenu lang={lang} user={session.user} /> : null}
     </aside>
   );
 }
@@ -104,7 +102,7 @@ function ProgressBlock({ lang, xp, progress, lessons }: { lang: Lang; xp: number
         <Link href={`/learn/${next.slug}`} transitionTypes={[PAGE_NAV]} className={`${itemClass} mt-1`}>
           <Icon name="play" />
           <span className="truncate rail:sr-only">
-            {t(lang, "sidebar.continue", { title: (lang === "bn" && next.title.bn) || next.title.en })}
+            {t(lang, "sidebar.continue", { title: next.title.en })}
           </span>
         </Link>
       ) : null}

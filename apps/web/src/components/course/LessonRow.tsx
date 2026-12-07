@@ -40,7 +40,7 @@ export function LessonRow({
   href: string;
   free: boolean;
 }) {
-  const title = (lang === "bn" && lesson.title.bn) || lesson.title.en;
+  const title = lesson.title.en;
   return (
     <li className="fade-up" style={{ "--i": index } as React.CSSProperties}>
       <Link

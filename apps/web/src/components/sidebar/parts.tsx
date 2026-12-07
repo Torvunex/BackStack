@@ -25,7 +25,6 @@ const paths = {
     </>
   ),
   redo: <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />,
-  language: <path d="M5 8h14M5 8a7 7 0 0 0 14 0M12 3v2M4 21l4-9 4 9M5.5 18h5" />,
   signOut: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
@@ -66,11 +65,9 @@ export function LogoMark() {
   );
 }
 
-/** Segmented control (Light / Dark / Auto, EN / বাং): the frame and one segment. */
+/** Segmented control (Light / Dark / Auto): the frame and one segment. */
 export const segmentGroupClass = "ml-auto flex rounded-[7px] border border-border text-[11px]";
 export const segmentClass = (on: boolean) =>
   "ring-focus px-[7px] py-0.5 font-medium first:rounded-l-[6px] last:rounded-r-[6px] transition-colors duration-(--dur-fast) " +
   (on ? "bg-surface-2 text-fg" : "text-subtle hover:text-fg focus-visible:text-fg");
 
-export const LANG_SHORT = { en: "EN", bn: "বাং" } as const;
-export const LANG_NAME = { en: "English", bn: "বাংলা" } as const;

@@ -82,16 +82,12 @@ describe("Sidebar", () => {
     for (const label of [">Light<", ">Dark<", ">Auto<"]) expect(html).toContain(label);
   });
 
-  it("offers EN / বাং to visitors who are not signed in", () => {
-    for (const session of [{ status: "signedOut" }, { status: "unknown" }] as Session[]) {
-      const html = render(session, null);
-      expect(html).toContain(">বাং<");
-      expect(html).toContain(">EN<");
+  it("has no language switch (the site is English only)", () => {
+    for (const session of [{ status: "signedOut" }, { status: "unknown" }, signedIn] as Session[]) {
+      const html = render(session, { completed: [], skipped: [], streak: 0 });
+      expect(html).not.toContain(">EN<");
+      expect(html).not.toMatch(/[ঀ-৿]/);
     }
-  });
-
-  it("keeps language in the (closed) account menu for signed-in users", () => {
-    expect(render(signedIn, { completed: [], skipped: [], streak: 0 })).not.toContain("বাং");
   });
 
   it("hides the course line when no lessons could be read", () => {

@@ -21,7 +21,7 @@ const registerBody = z.object({
   }, "Invalid timezone"),
 });
 const prefsBody = z
-  .object({ language: z.enum(["en", "bn"]), theme: z.enum(["system", "light", "dark"]) })
+  .object({ language: z.enum(["en"]), theme: z.enum(["system", "light", "dark"]) })
   .partial()
   .strict();
 const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(128) });

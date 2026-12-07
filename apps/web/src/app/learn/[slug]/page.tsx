@@ -10,7 +10,6 @@ import { getProgress, getSession } from "@/lib/session";
 import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
 import { t } from "@/lib/i18n";
 import { CompleteControl } from "@/components/CompleteControl";
-import { FallbackNotice } from "@/components/FallbackNotice";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { WakingUp } from "@/components/WakingUp";
 import { PAGE_NAV } from "@/components/ui/Button";
@@ -29,15 +28,15 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
   if (welcome) redirect(welcome);
 
   const { lang } = await getPrefs();
-  const [{ meta, source, usedFallback }, progress, lessons] = await Promise.all([
+  const [{ meta, source }, progress, lessons] = await Promise.all([
     loadLesson(slug, lang),
     getProgress(),
     listLessons(),
   ]);
-  const title = (lang === "bn" && meta.title.bn) || meta.title.en;
+  const title = meta.title.en;
   const position = [...lessons].sort((a, b) => a.order - b.order).findIndex((l) => l.slug === meta.slug) + 1;
   const next = nextInOrder(lessons, meta.slug);
-  const nextTitle = next ? ((lang === "bn" && next.title.bn) || next.title.en) : null;
+  const nextTitle = next ? next.title.en : null;
   return (
     <article className="mx-auto max-w-[68ch]">
       <Link href="/learn" transitionTypes={[PAGE_NAV]} className="ring-focus inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-fg">
@@ -52,7 +51,6 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
         ) : null}
         <h1 className="mt-1.5 text-3xl font-bold tracking-tight">{title}</h1>
       </header>
-      <FallbackNotice lang={lang} usedFallback={usedFallback} />
       <VideoPlayer lang={lang} title={title} videoId={meta.videoId} />
       <div className="lesson">
         <MDXRemote source={source} options={mdxOptions} />

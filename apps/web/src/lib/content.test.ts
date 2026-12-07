@@ -68,8 +68,8 @@ describe("listLessons", () => {
   });
 
   it("fails when a lesson has no en file", async () => {
-    await lesson("only-bn", meta("only-bn", 1), { bn: "শুধু বাংলা" });
-    await expect(listLessons(root)).rejects.toThrow(/only-bn/);
+    await lesson("no-en", meta("no-en", 1), { fr: "Bonjour" });
+    await expect(listLessons(root)).rejects.toThrow(/no-en/);
   });
 
   it("fails on duplicate order values", async () => {
@@ -80,24 +80,11 @@ describe("listLessons", () => {
 });
 
 describe("getLesson", () => {
-  it("returns the bn text when present", async () => {
-    await lesson("l1", meta("l1", 1), { en: "English body", bn: "বাংলা body" });
-    const r = await getLesson("l1", "bn", root);
-    expect(r?.source.trim()).toBe("বাংলা body");
-    expect(r?.usedFallback).toBe(false);
-  });
-
-  it("falls back to en with usedFallback when bn.mdx is absent", async () => {
+  it("returns the en text and meta", async () => {
     await lesson("l1", meta("l1", 1), { en: "English body" });
-    const r = await getLesson("l1", "bn", root);
+    const r = await getLesson("l1", "en", root);
     expect(r?.source.trim()).toBe("English body");
-    expect(r?.usedFallback).toBe(true);
     expect(r?.meta.slug).toBe("l1");
-  });
-
-  it("does not report a fallback for en", async () => {
-    await lesson("l1", meta("l1", 1));
-    expect((await getLesson("l1", "en", root))?.usedFallback).toBe(false);
   });
 
   it("returns null for an unknown slug", async () => {
@@ -127,7 +114,7 @@ describe("repository content: MDX", () => {
     const { mdxOptions } = await import("./mdx");
     const lessons = await listLessons();
     for (const l of lessons) {
-      for (const lang of ["en", "bn"] as const) {
+      for (const lang of ["en"] as const) {
         const r = await getLesson(l.slug, lang);
         if (!r) throw new Error(`missing lesson ${l.slug}`);
         await expect(serialize(r.source, mdxOptions), `${l.slug}/${lang}`).resolves.toBeTruthy();

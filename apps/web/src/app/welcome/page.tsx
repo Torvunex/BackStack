@@ -46,7 +46,7 @@ export default async function Welcome({
   // Arrived from a lesson: offer "Continue to <title>" instead of the first lesson.
   const slug = /^\/learn\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(next)?.[1];
   const lesson = slug ? lessons.find((l) => l.slug === slug) : undefined;
-  const nextLesson = lesson ? { slug: lesson.slug, title: (lang === "bn" && lesson.title.bn) || lesson.title.en } : undefined;
+  const nextLesson = lesson ? { slug: lesson.slug, title: lesson.title.en } : undefined;
 
   return (
     <Interview

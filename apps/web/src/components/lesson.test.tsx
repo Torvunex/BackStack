@@ -8,23 +8,11 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import { FallbackNotice } from "./FallbackNotice";
 import { CompleteControl } from "./CompleteControl";
 import { VideoPlayer } from "./VideoPlayer";
 import { loadLesson } from "@/lib/lessonPage";
 import { afterAuthPath } from "@/lib/access";
 import { submitReset } from "@/app/reset-password/ResetForm";
-
-describe("FallbackNotice", () => {
-  it("shows only when the lesson fell back to English", () => {
-    expect(renderToStaticMarkup(<FallbackNotice lang="bn" usedFallback />)).toContain('role="note"');
-    expect(renderToStaticMarkup(<FallbackNotice lang="bn" usedFallback={false} />)).toBe("");
-  });
-  it("is localised", () => {
-    const bn = renderToStaticMarkup(<FallbackNotice lang="bn" usedFallback />);
-    expect(bn).not.toContain("shown in English");
-  });
-});
 
 describe("CompleteControl", () => {
   it("invites signed-out users to sign up, returning to the lesson", () => {
@@ -72,7 +60,7 @@ describe("loadLesson", () => {
   it("calls notFound() for a malformed slug", async () => {
     await expect(loadLesson("../etc", "en")).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
   });
-  it("returns the lesson for a real slug, with fallback flagged for bn", async () => {
+  it("returns the lesson for a real slug", async () => {
     const r = await loadLesson("00-welcome", "en");
     expect(r.meta.slug).toBe("00-welcome");
   });

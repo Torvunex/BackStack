@@ -56,7 +56,7 @@ export function SkipMode({
         {lessons.map((l, i) => {
           const isDone = done.has(l.slug);
           const checked = isDone || ticked.has(l.slug);
-          const title = (lang === "bn" && l.title.bn) || l.title.en;
+          const title = l.title.en;
           return (
             <li key={l.slug} className="fade-up" style={{ "--i": i } as React.CSSProperties}>
               <label

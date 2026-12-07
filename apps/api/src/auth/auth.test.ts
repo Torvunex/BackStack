@@ -131,11 +131,11 @@ describe("auth", () => {
   it("saves language and theme preferences, and rejects unknown values", async () => {
     const reg = await request(app).post("/api/v1/auth/register").send(creds);
     const cookie = cookieOf(reg);
-    const ok = await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send({ language: "bn", theme: "dark" });
+    const ok = await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send({ language: "en", theme: "dark" });
     expect(ok.status).toBe(200);
     const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookie);
-    expect(me.body.user).toMatchObject({ language: "bn", theme: "dark" });
-    const bad = await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send({ language: "fr" });
+    expect(me.body.user).toMatchObject({ language: "en", theme: "dark" });
+    const bad = await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send({ language: "bn" });
     expect(bad.status).toBe(400);
     expect((await request(app).patch("/api/v1/auth/preferences").send({ theme: "dark" })).status).toBe(401);
   });

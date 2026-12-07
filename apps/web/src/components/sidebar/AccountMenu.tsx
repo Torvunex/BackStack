@@ -4,9 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { SignOutButton } from "@/components/SignOutButton";
 import { PAGE_NAV } from "@/components/ui/Button";
-import { LANGS, t, type Lang } from "@/lib/i18n";
+import { t, type Lang } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
-import { Icon, LANG_NAME, LANG_SHORT, segmentClass, segmentGroupClass } from "./parts";
+import { Icon } from "./parts";
 
 const menuItem =
   "ring-focus flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted " +
@@ -85,11 +85,6 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
     }
   };
 
-  const setLanguage = async (next: Lang) => {
-    if (next === lang) return;
-    await savePrefs({ language: next });
-    router.refresh();
-  };
 
   return (
     <div className="relative mt-1.5 border-t border-border pt-1.5">
@@ -133,27 +128,6 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
             <Icon name="redo" />
             {t(lang, "account.redo")}
           </Link>
-          <div role="group" aria-label={t(lang, "lang.label")} className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-muted">
-            <Icon name="language" />
-            <span aria-hidden="true">{t(lang, "lang.label")}</span>
-            <span className={segmentGroupClass}>
-              {LANGS.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={v === lang}
-                  aria-label={LANG_NAME[v]}
-                  lang={v}
-                  tabIndex={-1}
-                  onClick={() => setLanguage(v)}
-                  className={segmentClass(v === lang)}
-                >
-                  {LANG_SHORT[v]}
-                </button>
-              ))}
-            </span>
-          </div>
           <div className="mt-1 border-t border-border pt-1">
             <SignOutButton lang={lang} role="menuitem" tabIndex={-1} className={menuItem}>
               <Icon name="signOut" />

@@ -30,7 +30,7 @@ export default async function Profile() {
   const onboarding = saved.status === "ok" ? saved.onboarding : null;
 
   const skipped = onboarding?.skippedAt
-    ? t(lang, "profile.skippedOn", { date: new Date(onboarding.skippedAt).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { dateStyle: "medium", timeZone: "UTC" }) })
+    ? t(lang, "profile.skippedOn", { date: new Date(onboarding.skippedAt).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" }) })
     : null;
   const answer = (field: "goal" | "experience" | "weeklyTime") =>
     answerLabel(field, onboarding?.[field] ?? null, onboarding?.goalOther, lang as Lang);
