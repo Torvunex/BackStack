@@ -14,6 +14,8 @@ const schema = z.object({
   PROXY_SECRET: z.string().min(32).optional(),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   NODE_ENV: z.string().optional(),
+  // Render sets RENDER on its services; used to keep the console mailer off there.
+  RENDER: z.string().optional(),
   // Reserved for a real email provider; password reset is off in production until one is added.
   EMAIL_API_KEY: z.string().min(1).optional(),
   EMAIL_FROM: z.string().min(1).optional(),

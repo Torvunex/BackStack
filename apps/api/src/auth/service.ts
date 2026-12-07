@@ -106,11 +106,15 @@ export async function deleteExpiredSessions(db: Db, now = new Date()) {
   return deleted.length;
 }
 
-/** Deletes password reset links that have expired; they can never be used again. Returns how many. */
+/**
+ * Deletes password reset links that have expired and were created over an hour ago. Expired rows
+ * from the last hour are kept because they still count towards the hourly per-user cap. Returns how many.
+ */
 export async function deleteExpiredResets(db: Db, now = new Date()) {
+  const capWindowStart = new Date(now.getTime() - 60 * 60 * 1000);
   const deleted = await db
     .delete(passwordResets)
-    .where(lt(passwordResets.expiresAt, now))
+    .where(and(lt(passwordResets.expiresAt, now), lt(passwordResets.createdAt, capWindowStart)))
     .returning({ id: passwordResets.id });
   return deleted.length;
 }

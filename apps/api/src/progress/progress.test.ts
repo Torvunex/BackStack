@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
-import { dailyActivity } from "../db/schema.js";
+import { dailyActivity, lessonProgress, lessonSkips } from "../db/schema.js";
 import { computeStreak, localDay } from "./streak.js";
 import { completeLesson } from "./service.js";
 
@@ -148,6 +148,13 @@ describe("progress", () => {
       const second = await request(app).post("/api/v1/progress/lessons/a/complete").set("Cookie", cookie);
       expect(first.body).toMatchObject({ xpAwarded: 10, totalXp: 10 });
       expect(second.body).toMatchObject({ xpAwarded: 0, totalXp: 10 });
+      expect(await get(cookie)).toMatchObject({ completed: ["a"], skipped: ["b"] });
+    });
+
+    it("GET /progress never reports a completed lesson as skipped, even if a stale skip row exists", async () => {
+      const { cookie, id } = await signUp();
+      await db.insert(lessonProgress).values({ userId: id, lessonSlug: "a" });
+      await db.insert(lessonSkips).values([{ userId: id, lessonSlug: "a" }, { userId: id, lessonSlug: "b" }]);
       expect(await get(cookie)).toMatchObject({ completed: ["a"], skipped: ["b"] });
     });
   });

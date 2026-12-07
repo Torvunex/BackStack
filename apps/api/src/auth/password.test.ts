@@ -49,10 +49,17 @@ describe("password reset and change", () => {
     expect(mail.html).toContain("&amp;x=&lt;b&gt;");
   });
 
-  it("picks no mailer in production and the console mailer elsewhere", () => {
-    expect(pickMailer({ NODE_ENV: "production" })).toBeNull();
+  it("picks the console mailer only in development, test, or a plain local run", () => {
     expect(pickMailer({ NODE_ENV: "development" })).toBeInstanceOf(ConsoleMailer);
+    expect(pickMailer({ NODE_ENV: "test" })).toBeInstanceOf(ConsoleMailer);
     expect(pickMailer({})).toBeInstanceOf(ConsoleMailer);
+  });
+
+  it("fails safe to no mailer in production, on Render, or with an unknown NODE_ENV", () => {
+    expect(pickMailer({ NODE_ENV: "production" })).toBeNull();
+    expect(pickMailer({ RENDER: "true" })).toBeNull();
+    expect(pickMailer({ NODE_ENV: "development", RENDER: "true" })).toBeNull();
+    expect(pickMailer({ NODE_ENV: "staging" })).toBeNull();
   });
 
   it("answers 202 when sending fails, logging the failure without the token", async () => {
@@ -217,16 +224,19 @@ describe("password reset and change", () => {
     expect(res.body).toEqual({ error: "Password reset is temporarily unavailable" });
   });
 
-  it("cleanup removes expired reset rows and keeps live ones", async () => {
+  it("cleanup removes expired rows older than an hour and keeps live and recent ones", async () => {
     const reg = await register();
     const userId = reg.body.user.id as string;
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
     await db.insert(passwordResets).values([
-      { userId, tokenHash: hashToken("old"), expiresAt: new Date(Date.now() - 60_000) },
+      { userId, tokenHash: hashToken("old"), expiresAt: hoursAgo(1), createdAt: hoursAgo(2) },
+      // Expired but still inside the hourly cap window: it must keep counting towards the cap.
+      { userId, tokenHash: hashToken("recent"), expiresAt: new Date(Date.now() - 60_000), createdAt: hoursAgo(0.5) },
       { userId, tokenHash: hashToken("live"), expiresAt: new Date(Date.now() + 60_000) },
     ]);
     expect(await deleteExpiredResets(db)).toBe(1);
     const rows = await db.select().from(passwordResets);
-    expect(rows.map((r) => r.tokenHash)).toEqual([hashToken("live")]);
+    expect(rows.map((r) => r.tokenHash).sort()).toEqual([hashToken("live"), hashToken("recent")].sort());
     expect(await db.select().from(users).where(eq(users.id, userId))).toHaveLength(1);
   });
 });

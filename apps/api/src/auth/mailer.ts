@@ -45,8 +45,16 @@ export class ConsoleMailer implements Mailer {
  * The mailer for this environment, or null when password reset email is unavailable.
  * Production has no provider yet (EMAIL_API_KEY + EMAIL_FROM are reserved for it),
  * so it returns null there rather than print reset links to the logs.
+ * Fails safe: the console mailer is used only for NODE_ENV "development" or "test", or when
+ * NODE_ENV is unset on a local run. Anything on Render (RENDER is set) or any other NODE_ENV gets null.
  */
-export function pickMailer(env: { NODE_ENV?: string; EMAIL_API_KEY?: string; EMAIL_FROM?: string }): Mailer | null {
-  if (env.NODE_ENV === "production") return null;
-  return new ConsoleMailer();
+export function pickMailer(env: {
+  NODE_ENV?: string;
+  RENDER?: string;
+  EMAIL_API_KEY?: string;
+  EMAIL_FROM?: string;
+}): Mailer | null {
+  if (env.RENDER) return null;
+  const local = env.NODE_ENV === undefined || env.NODE_ENV === "development" || env.NODE_ENV === "test";
+  return local ? new ConsoleMailer() : null;
 }

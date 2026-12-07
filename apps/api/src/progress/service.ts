@@ -40,9 +40,11 @@ export async function completeLesson(db: Db, user: Learner, slug: string, now = 
 export async function getProgress(db: Db, user: Learner, now = new Date()) {
   const done = await db.select({ slug: lessonProgress.lessonSlug }).from(lessonProgress).where(eq(lessonProgress.userId, user.id));
   const skips = await db.select({ slug: lessonSkips.lessonSlug }).from(lessonSkips).where(eq(lessonSkips.userId, user.id));
+  const completed = done.map((r) => r.slug);
+  const completedSet = new Set(completed);
   return {
-    completed: done.map((r) => r.slug),
-    skipped: skips.map((r) => r.slug).sort(),
+    completed,
+    skipped: skips.map((r) => r.slug).filter((s) => !completedSet.has(s)).sort(),
     streak: await streakFor(db, user, now),
   };
 }
