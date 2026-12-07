@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mapNotices } from "./mapNotices";
 import type { Session } from "@/lib/access";
 
-const user = { id: "u", email: "e", displayName: "d", timezone: "UTC", xp: 0, language: "en", theme: "system", onboarded: true };
+const user = { id: "u", email: "e", displayName: "d", timezone: "UTC", language: "en", theme: "system", onboarded: true };
 const signedIn: Session = { status: "signedIn", user };
 const progress = { completed: [], skipped: [], streak: 0 };
 

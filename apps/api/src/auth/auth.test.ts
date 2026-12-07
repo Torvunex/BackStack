@@ -24,7 +24,8 @@ describe("auth", () => {
     expect(reg.headers["set-cookie"]![0]).toMatch(/bs_session=.*HttpOnly.*SameSite=Lax/i);
     const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookieOf(reg));
     expect(me.status).toBe(200);
-    expect(me.body.user).toMatchObject({ email: "a@x.com", displayName: "Ann", timezone: "Asia/Dhaka", xp: 0 });
+    expect(me.body.user).toMatchObject({ email: "a@x.com", displayName: "Ann", timezone: "Asia/Dhaka" });
+    expect(me.body.user.xp).toBeUndefined();
     expect(me.body.user.passwordHash).toBeUndefined();
   });
 

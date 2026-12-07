@@ -8,7 +8,7 @@ A full-stack monorepo for a backend engineering learning platform and interactiv
 - **Infrastructure (`docker-compose.yml`)** — Local PostgreSQL 17 and Redis 7 containers with healthchecks.
 
 ## Database schema (`apps/api/src/db/schema.ts`)
-- `users`: profiles, timezone, XP, language and theme preferences
+- `users`: profiles, timezone and theme preference
 - `sessions`: hashed server-side session tokens
 - `lesson_progress`: per-user track and lesson completion
 - `challenge_submissions`: backend challenge submission logs

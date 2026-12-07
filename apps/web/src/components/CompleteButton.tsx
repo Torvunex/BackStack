@@ -9,17 +9,15 @@ export function CompleteButton({ lang, slug }: { lang: Lang; slug: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const [awarded, setAwarded] = useState<number | null>(null);
 
   async function onClick() {
     setBusy(true);
     setError(false);
-    const res = await apiRequest<{ xpAwarded: number }>(`/api/v1/progress/lessons/${encodeURIComponent(slug)}/complete`, {
+    const res = await apiRequest<{ newlyCompleted: boolean; streak: number }>(`/api/v1/progress/lessons/${encodeURIComponent(slug)}/complete`, {
       method: "POST",
     }).catch(() => null);
     setBusy(false);
     if (!res?.ok || !res.data) return setError(true);
-    setAwarded(res.data.xpAwarded);
     router.refresh();
   }
 
@@ -28,7 +26,6 @@ export function CompleteButton({ lang, slug }: { lang: Lang; slug: string }) {
       <Button variant="primary" onClick={onClick} loading={busy}>
         {t(lang, "lesson.complete")}
       </Button>
-      {awarded ? <span role="status" className="text-sm text-accent-text">{t(lang, "lesson.xpAwarded", { n: awarded })}</span> : null}
       {error ? <span role="alert" className="text-sm text-red-600 dark:text-red-400">{t(lang, "auth.error.generic")}</span> : null}
     </div>
   );

@@ -63,7 +63,7 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 1. `GET https://back-stack.vercel.app/api/v1/health` returns `db: "connected"`.
 2. Open `https://back-stack.vercel.app/register` and create an account.
-3. Open a lesson, press Complete, and check that XP increases and a reload keeps it.
+3. Open a lesson, press Complete, and check that it shows as completed and a reload keeps it.
 4. In devtools, check that `bs_session` belongs to `back-stack.vercel.app` and has `HttpOnly`, `Secure` and `SameSite=Lax`.
 5. Sign out. `/learn` shows the signed-out state, and a reload does not restore the session.
 6. Try a wrong password 11 times from one browser. The 11th attempt gets 429, and a different network can still try.

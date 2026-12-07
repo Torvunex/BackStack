@@ -16,7 +16,6 @@ export interface PublicUser {
   email: string;
   displayName: string;
   timezone: string;
-  xp: number;
   language: string;
   theme: string;
   /** True once an onboarding row exists (offered, completed or skipped). */
@@ -28,7 +27,6 @@ const toPublic = (u: typeof users.$inferSelect, onboarded: boolean): PublicUser 
   email: u.email,
   displayName: u.displayName,
   timezone: u.timezone,
-  xp: u.xp,
   language: u.language,
   theme: u.theme,
   onboarded,

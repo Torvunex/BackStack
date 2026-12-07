@@ -20,7 +20,7 @@ const lessons: LessonMeta[] = Array.from({ length: 11 }, (_, i) => ({
 }));
 const slugs = lessons.map((l) => l.slug);
 
-const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", xp: 20, language: "en", theme: "dark", onboarded: true };
+const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", language: "en", theme: "dark", onboarded: true };
 const signedIn: Session = { status: "signedIn", user };
 
 function render(session: Session, progress: Progress | null, collapsed = false, list = lessons) {
@@ -39,10 +39,10 @@ describe("Sidebar", () => {
     expect(html).not.toContain("Foundations");
   });
 
-  it("signed in shows progress, XP, streak and the next lesson", () => {
+  it("signed in shows progress, streak and the next lesson", () => {
     const html = render(signedIn, { completed: slugs.slice(0, 3), skipped: [], streak: 4 });
     expect(html).toContain("Foundations · 3 of 11");
-    expect(html).toContain("20 XP");
+    expect(html).not.toContain("XP");
     expect(html).toContain("4-day streak");
     expect(html).toContain("Continue: Lesson 3");
     expect(html).toContain('href="/learn/l3"');
@@ -94,7 +94,7 @@ describe("Sidebar", () => {
     const html = render(signedIn, { completed: [], skipped: [], streak: 2 }, false, []);
     expect(html).not.toContain("Foundations");
     expect(html).not.toContain("Continue:");
-    expect(html).toContain("20 XP");
+    expect(html).toContain("2-day streak");
   });
 
   it("uses no emoji", () => {

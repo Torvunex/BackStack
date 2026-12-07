@@ -7,7 +7,7 @@ const paths = {
   learn: <path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM20 19v3H6" />,
   lab: <path d="M9 3h6M10 3v6L4 19a1 1 0 0 0 .9 1.5h14.2A1 1 0 0 0 20 19l-6-10V3" />,
   collapse: <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" />,
-  bolt: <path d="M13 2L4 14h7l-1 8 9-12h-7z" />,
+
   flame: <path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z" />,
   play: <path d="M5 3l14 9-14 9z" />,
   plus: <path d="M12 5v14M5 12h14" />,

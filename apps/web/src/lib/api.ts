@@ -8,7 +8,6 @@ export interface ApiUser {
   email: string;
   displayName: string;
   timezone: string;
-  xp: number;
   language: string;
   theme: string;
   onboarded: boolean;

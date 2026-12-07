@@ -9,6 +9,7 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   timezone: text("timezone").notNull(),
+  /** No longer used (XP was removed); kept so no migration is needed. */
   xp: integer("xp").notNull().default(0),
   language: text("language").notNull().default("en"),
   theme: text("theme").notNull().default("system"),

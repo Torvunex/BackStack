@@ -54,7 +54,7 @@ export function Sidebar({ lang, theme, session, progress, lessons, collapsed }: 
       </nav>
 
       {session.status === "signedIn" ? (
-        <ProgressBlock lang={lang} xp={session.user.xp} progress={progress} lessons={lessons} />
+        <ProgressBlock lang={lang} progress={progress} lessons={lessons} />
       ) : session.status === "signedOut" ? (
         <SignUpBlock lang={lang} />
       ) : null}
@@ -67,7 +67,7 @@ export function Sidebar({ lang, theme, session, progress, lessons, collapsed }: 
   );
 }
 
-function ProgressBlock({ lang, xp, progress, lessons }: { lang: Lang; xp: number; progress: Progress | null; lessons: LessonMeta[] }) {
+function ProgressBlock({ lang, progress, lessons }: { lang: Lang; progress: Progress | null; lessons: LessonMeta[] }) {
   const slugs = new Set(lessons.map((l) => l.slug));
   const done = progress ? progress.completed.filter((s) => slugs.has(s)).length : 0;
   const next = progress ? nextUp(lessons, progress.completed, progress.skipped) : null;
@@ -76,7 +76,7 @@ function ProgressBlock({ lang, xp, progress, lessons }: { lang: Lang; xp: number
     <div>
       <div className={groupLabel}>{t(lang, "sidebar.progress")}</div>
       <div className="px-2.5 pt-1 pb-2 text-xs text-muted rail:hidden">
-        {/* Without progress (API hiccup) or lessons (content error) only XP is certain. */}
+        {/* Without progress (API hiccup) or lessons (content error) there is nothing to count. */}
         {progress && lessons.length > 0 ? (
           <>
             {t(lang, "sidebar.course", { n: done, total: lessons.length })}
@@ -85,18 +85,14 @@ function ProgressBlock({ lang, xp, progress, lessons }: { lang: Lang; xp: number
             </div>
           </>
         ) : null}
-        <div className="mt-2 flex gap-3">
-          <span className="flex items-center gap-1">
-            <Icon name="bolt" className="size-[13px]" />
-            {t(lang, "sidebar.xp", { n: xp })}
-          </span>
-          {progress ? (
+        {progress ? (
+          <div className="mt-2 flex gap-3">
             <span className="flex items-center gap-1">
               <Icon name="flame" className="size-[13px]" />
               {t(lang, "sidebar.streak", { n: progress.streak })}
             </span>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
       {next ? (
         <Link href={`/learn/${next.slug}`} transitionTypes={[PAGE_NAV]} className={`${itemClass} mt-1`}>

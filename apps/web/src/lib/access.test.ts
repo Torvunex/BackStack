@@ -3,7 +3,7 @@ import { authLinks, isFree, loginHref, lessonGate, welcomeRedirect, type Session
 import { safeNext, type ApiUser } from "./api";
 
 const user = (onboarded: boolean): ApiUser => ({
-  id: "u1", email: "a@b.c", displayName: "A", timezone: "UTC", xp: 0, language: "en", theme: "light", onboarded,
+  id: "u1", email: "a@b.c", displayName: "A", timezone: "UTC", language: "en", theme: "light", onboarded,
 });
 const signedIn = (onboarded = true): Session => ({ status: "signedIn", user: user(onboarded) });
 const signedOut: Session = { status: "signedOut" };

@@ -42,7 +42,6 @@ export default async function Profile() {
         <dl className="divide-y divide-border">
           <Row label={t(lang, "profile.name")}>{user.displayName}</Row>
           <Row label={t(lang, "profile.email")}>{user.email}</Row>
-          <Row label={t(lang, "profile.xp")}>{user.xp}</Row>
         </dl>
       </section>
       <section className={card}>

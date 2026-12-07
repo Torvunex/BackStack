@@ -7,7 +7,7 @@ import { completeLesson, getProgress, setSkips } from "./service.js";
 
 const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100);
 
-/** `lessonSlugs`: the real lessons; anything else gets 404 so XP can only come from real lessons. */
+/** `lessonSlugs`: the real lessons; anything else gets 404 so progress only records real lessons. */
 export function progressRouter(db: Db, lessonSlugs?: ReadonlySet<string>) {
   const r = Router();
   r.use(requireUser(db));

@@ -10,7 +10,7 @@ vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), c
 
 import { getOnboarding, getProgress, getSession } from "./session";
 
-const user = { id: "u", email: "e", displayName: "d", timezone: "UTC", xp: 0, language: "en", theme: "light", onboarded: true };
+const user = { id: "u", email: "e", displayName: "d", timezone: "UTC", language: "en", theme: "light", onboarded: true };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
 beforeEach(() => { cookieValue = "tok"; });
