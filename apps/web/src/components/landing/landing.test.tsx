@@ -1,0 +1,116 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { LessonMeta } from "@backstack/shared";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+}));
+
+import { LandingView } from "./LandingView";
+import { TypingCode } from "./TypingCode";
+import { Reveal } from "./Reveal";
+import type { Session } from "@/lib/access";
+
+// The real slugs, titles and minutes (sum 79) of content/foundation.
+const REAL: [string, string, number][] = [
+  ["00-welcome", "Welcome to BackStack", 3],
+  ["01-how-the-internet-works", "How the internet works", 6],
+  ["02-client-and-server", "Clients and servers", 6],
+  ["03-http-requests-and-responses", "HTTP requests and responses", 8],
+  ["04-status-codes-and-headers", "Status codes and headers", 8],
+  ["05-rest-apis", "REST APIs", 8],
+  ["06-json", "JSON", 6],
+  ["07-databases-and-sql-basics", "Databases and SQL basics", 9],
+  ["08-authentication-and-sessions", "Authentication and sessions", 9],
+  ["09-caching-basics", "Caching basics", 7],
+  ["10-deploying-a-backend", "Deploying a backend", 9],
+];
+const realishLessons: LessonMeta[] = REAL.map(([slug, title, estimatedMinutes], order) => ({
+  slug,
+  order,
+  title: { en: title },
+  summary: `About ${title}`,
+  estimatedMinutes,
+}));
+
+const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", language: "en", theme: "dark", onboarded: true };
+const signedIn: Session = { status: "signedIn", user };
+
+describe("LandingView", () => {
+  it("signed out: trust line from content, sign-up button, Curious links via lessonLink, all lessons, no XP", () => {
+    const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} />);
+    expect(html).toContain("Free · 11 short lessons · about 80 minutes · Node.js or Python");
+    expect(html).toContain("Learn how the backend really works.");
+    expect(html).toContain("Get started, it&#x27;s free");
+    expect(html).toContain('href="/login?next=%2Flearn%2F06-json"'); // a locked Curious link
+    expect(html).toContain('id="intro"');
+    expect(html).toContain('id="lab"');
+    expect(html.match(/See more/g)?.length).toBe(11);
+    expect(html).not.toMatch(/\bXP\b/);
+  });
+  it("signed in: Continue button and welcome-back note", () => {
+    const html = renderToStaticMarkup(
+      <LandingView lang="en" session={signedIn} progress={{ completed: ["00-welcome"], skipped: [], streak: 1 }} lessons={realishLessons} />,
+    );
+    expect(html).toContain("Continue: How the internet works");
+    expect(html).toContain("Welcome back, Rafi. You&#x27;re 1 of 11 lessons in.");
+  });
+  it("signed out: the note under the buttons, the free first lesson and the Lab placeholder", () => {
+    const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} />);
+    expect(html).toContain("No card, no ads. Your progress is saved to your free account.");
+    expect(html).toContain('href="/learn/00-welcome"');
+    expect(html).toContain("Free preview");
+    expect(html).toContain("Lab walkthrough · coming soon");
+    expect(html).toContain('id="lessons"');
+    expect(html).toContain("11 short lessons. The first one is free to read without an account.");
+    expect(html).not.toContain("<iframe");
+  });
+  it("signed in without progress: the short welcome; unknown session: Start learning and no note", () => {
+    const short = renderToStaticMarkup(<LandingView lang="en" session={signedIn} progress={null} lessons={realishLessons} />);
+    expect(short).toContain("Welcome back, Rafi.");
+    expect(short).not.toContain("lessons in.");
+    const unknown = renderToStaticMarkup(<LandingView lang="en" session={{ status: "unknown" }} progress={null} lessons={realishLessons} />);
+    expect(unknown).toContain("Start learning");
+    expect(unknown).not.toContain("Welcome back");
+    expect(unknown).not.toContain("No card, no ads");
+  });
+  it("marks the next lesson from progress, as /learn does", () => {
+    const html = renderToStaticMarkup(
+      <LandingView lang="en" session={signedIn} progress={{ completed: ["00-welcome"], skipped: [], streak: 1 }} lessons={realishLessons} />,
+    );
+    expect(html).toContain("Next up");
+    expect(html).toContain("Done");
+    expect(html).toContain('href="/learn/06-json"'); // signed in: no sign-in detour
+  });
+  it("renders the film instead of the placeholder when a video id is given", () => {
+    const html = renderToStaticMarkup(
+      <LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} videoId="abc123" />,
+    );
+    expect(html).toContain("<iframe");
+    expect(html).not.toContain("Lab walkthrough · coming soon");
+  });
+});
+
+describe("TypingCode", () => {
+  it("is hidden from screen readers, with one sentence describing it, and shows the first snippet's tabs", () => {
+    const html = renderToStaticMarkup(<TypingCode lang="en" />);
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('class="sr-only"');
+    expect(html).toContain("A code window typing short examples");
+    expect(html).toContain("auth/login.ts");
+    for (const tab of ["Login", "Password", "Database", "Endpoint"]) expect(html).toContain(tab);
+  });
+});
+
+describe("Reveal", () => {
+  it("never hides content in the server HTML", () => {
+    const html = renderToStaticMarkup(
+      <Reveal>
+        <p>Hello</p>
+      </Reveal>,
+    );
+    expect(html).toContain("Hello");
+    expect(html).not.toContain('data-reveal="hidden"');
+  });
+});

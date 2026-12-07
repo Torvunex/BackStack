@@ -156,6 +156,40 @@ body {
   }
 }
 
+/* Landing page (components/landing). The typing window's caret blinks; a
+   <Reveal> block that starts below the viewport is set to "hidden" after
+   mount and fades up (0.4 s) once it scrolls into view. Server HTML has no
+   data-reveal, so nothing is hidden without JS. */
+.caret-blink {
+  animation: caret-blink 1s steps(1) infinite;
+}
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+[data-reveal] {
+  transition:
+    opacity 400ms var(--ease-out),
+    translate 400ms var(--ease-out);
+}
+[data-reveal="hidden"] {
+  opacity: 0;
+  translate: 0 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret-blink {
+    animation: none;
+  }
+  [data-reveal] {
+    transition: none;
+  }
+  [data-reveal="hidden"] {
+    opacity: 1;
+    translate: none;
+  }
+}
+
 /* Page crossfade: layout.tsx wraps <main> in a <ViewTransition> that uses the
    "page" class only for navigations tagged with the PAGE_NAV transition type. */
 ::view-transition {
