@@ -26,6 +26,7 @@
   "theme.system": "Auto",
   "theme.light": "Light",
   "theme.dark": "Dark",
+  "theme.toggle": "Switch between light and dark",
   "home.title": "Learn backend development, step by step",
   "home.subtitle": "Plain-language lessons, animated videos and hands-on practice for beginners of any age.",
   "home.cta": "Start learning",
