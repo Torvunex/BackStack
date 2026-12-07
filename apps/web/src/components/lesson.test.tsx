@@ -86,6 +86,9 @@ describe("afterAuthPath", () => {
     expect(afterAuthPath({ onboarded: true }, "//evil.com")).toBe("/learn");
     expect(afterAuthPath({ onboarded: true }, "/learn/01-x")).toBe("/learn/01-x");
   });
+  it("treats a missing onboarded field (older API) as onboarded", () => {
+    expect(afterAuthPath({}, "/learn/01-x")).toBe("/learn/01-x");
+  });
 });
 
 describe("submitReset", () => {

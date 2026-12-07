@@ -42,11 +42,21 @@ describe("welcomeRedirect", () => {
     expect(welcomeRedirect(signedIn(false), "/learn/01-x")).toBe("/welcome?next=%2Flearn%2F01-x");
     expect(welcomeRedirect(signedIn(false), "//evil.com")).toBe("/welcome?next=%2Flearn");
   });
+  it("does not redirect when an older API omits onboarded", () => {
+    const { onboarded: _omit, ...legacy } = user(true);
+    const session = { status: "signedIn", user: legacy } as unknown as Session;
+    expect(welcomeRedirect(session, "/learn/01-x")).toBeNull();
+  });
 });
 
 describe("safeNext", () => {
   it("rejects off-site and malformed targets", () => {
     for (const bad of ["https://evil.com", "//evil.com", "/\\evil.com", "learn", "", null, undefined]) {
+      expect(safeNext(bad)).toBe("/learn");
+    }
+  });
+  it("rejects control characters and backslashes that browsers strip or rewrite", () => {
+    for (const bad of ["/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "/x\\y", "/\u0000/evil.com", "/\u007F/evil.com"]) {
       expect(safeNext(bad)).toBe("/learn");
     }
   });

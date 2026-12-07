@@ -19,13 +19,16 @@ export function lessonGate(session: Session, slug: string): "allow" | "login" | 
 
 export const loginHref = (next: string) => `/login?next=${encodeURIComponent(next)}`;
 
+/** Only an explicit `onboarded: false` counts: an older API that omits the field must not loop users to /welcome. */
+const needsWelcome = (user: { onboarded?: boolean }) => user.onboarded === false;
+
 export function welcomeRedirect(session: Session, next: string): string | null {
-  if (session.status !== "signedIn" || session.user.onboarded) return null;
+  if (session.status !== "signedIn" || !needsWelcome(session.user)) return null;
   return `/welcome?next=${encodeURIComponent(safeNext(next))}`;
 }
 
 /** Where to send someone right after signing in or registering: new users go through /welcome first. */
-export function afterAuthPath(user: { onboarded: boolean }, next?: string): string {
+export function afterAuthPath(user: { onboarded?: boolean }, next?: string): string {
   const target = safeNext(next);
-  return user.onboarded ? target : `/welcome?next=${encodeURIComponent(target)}`;
+  return needsWelcome(user) ? `/welcome?next=${encodeURIComponent(target)}` : target;
 }
