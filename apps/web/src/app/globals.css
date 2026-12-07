@@ -13,18 +13,6 @@
   }
 }
 
-/* rail: the desktop sidebar collapsed to icons (data-collapsed="true" on the
-   sidebar, set by the server from the bs_sidebar cookie). Phones never use the
-   rail: there the sidebar is a full-width drawer. :is() keeps the specificity
-   above plain md: utilities so rail:w-[60px] beats md:w-60. */
-@custom-variant rail {
-  @media (width >= 48rem) {
-    &:is([data-collapsed="true"], [data-collapsed="true"] *) {
-      @slot;
-    }
-  }
-}
-
 /* ---------- Design tokens ----------
    Neutral greys plus one emerald accent. Light is the default; the dark set
    applies to [data-theme="dark"], and to "system" when the OS prefers dark.
@@ -51,6 +39,9 @@
   --dur: 200ms;
   --dur-slow: 360ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* The sidebar collapse and the phone drawer share one curve. */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-drawer: 400ms;
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -186,6 +177,93 @@ body {
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+  }
+}
+
+/* ---------- App shell (AppShell.tsx) ----------
+   The root carries data-collapsed (desktop sidebar) and data-drawer (phone).
+   Unlayered on purpose, so the transitions here beat the utilities on the
+   same elements (e.g. itemClass's transition-colors).
+   Visibility flips at once when showing, and only after the slide when
+   hiding, so focus can move in straight away and hidden links leave the
+   tab order. */
+@media (width >= 48rem) {
+  .shell-grid {
+    transition: grid-template-columns var(--dur-drawer) var(--ease-drawer);
+  }
+  .shell-side {
+    transition:
+      translate var(--dur-drawer) var(--ease-drawer),
+      opacity 250ms ease,
+      visibility 0s;
+  }
+  [data-collapsed="true"] .shell-side {
+    opacity: 0;
+    translate: -1.5rem 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      translate var(--dur-drawer) var(--ease-drawer),
+      opacity 200ms ease,
+      visibility 0s linear var(--dur-drawer);
+  }
+}
+@media (width < 48rem) {
+  .shell-side {
+    translate: -100% 0;
+    visibility: hidden;
+    transition:
+      translate var(--dur-drawer) var(--ease-drawer),
+      visibility 0s linear var(--dur-drawer);
+  }
+  [data-drawer="open"] .shell-side {
+    translate: 0 0;
+    visibility: visible;
+    transition:
+      translate var(--dur-drawer) var(--ease-drawer),
+      visibility 0s;
+  }
+  .shell-scrim {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 350ms ease,
+      visibility 0s linear 350ms;
+  }
+  [data-drawer="open"] .shell-scrim {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity 350ms ease,
+      visibility 0s;
+  }
+  /* Links fade and slide in 12 px, 30 ms apart (--i from stagger() in parts.tsx).
+     Open sets no opacity, so each row returns to its own (1, or 0.7 for Soon). */
+  .shell-link {
+    transition:
+      opacity 300ms ease,
+      translate var(--dur-drawer) var(--ease-drawer),
+      color var(--dur-fast),
+      background-color var(--dur-fast);
+  }
+  [data-drawer="closed"] .shell-link {
+    opacity: 0;
+    translate: -12px 0;
+  }
+  [data-drawer="open"] .shell-link {
+    transition-delay: calc(60ms + var(--i, 0) * 30ms), calc(60ms + var(--i, 0) * 30ms), 0s, 0s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell-grid,
+  .shell-side,
+  .shell-scrim,
+  .shell-link,
+  [data-collapsed] .shell-side,
+  [data-drawer] .shell-side,
+  [data-drawer] .shell-scrim,
+  [data-drawer] .shell-link {
+    transition: none;
   }
 }
 

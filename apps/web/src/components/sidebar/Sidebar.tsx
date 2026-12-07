@@ -1,117 +1,59 @@
-import Link from "next/link";
 import type { LessonMeta } from "@backstack/shared";
-import { PAGE_NAV } from "@/components/ui/Button";
 import { Tag } from "@/components/ui/Tag";
 import type { Session } from "@/lib/access";
-import { nextUp } from "@/lib/course";
-import { t, type Lang, type Theme } from "@/lib/i18n";
+import { t, type Lang } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
 import { AccountMenu } from "./AccountMenu";
-import { Icon, LogoMark, itemClass } from "./parts";
-import { AuthButtons, CollapseButton, NavLink } from "./SidebarControls";
-import { ThemeSwitch } from "./ThemeSwitch";
-
-export const SIDEBAR_ID = "sidebar";
+import { Icon, itemClass, stagger, type IconName } from "./parts";
+import { AuthButtons, NavLink } from "./SidebarControls";
 
 interface Props {
   lang: Lang;
-  theme: Theme;
   session: Session;
+  /** Not shown in the sidebar body; the account menu takes course progress next. */
   progress: Progress | null;
   lessons: LessonMeta[];
-  /** From the bs_sidebar cookie; desktop only (phones always get the full drawer). */
-  collapsed: boolean;
 }
 
-const groupLabel = "px-2.5 pt-3.5 pb-1.5 text-[10.5px] uppercase tracking-[0.07em] text-subtle rail:hidden";
-
-export function Sidebar({ lang, theme, session, progress, lessons, collapsed }: Props) {
+/** The headline links plus the account corner. The logo and the theme button live in the top bar (AppShell). */
+export function Sidebar({ lang, session }: Props) {
   return (
-    <aside
-      id={SIDEBAR_ID}
-      data-collapsed={collapsed ? "true" : "false"}
-      className="flex h-full w-64 flex-col gap-0.5 border-r border-border bg-surface px-2.5 py-3 md:w-60 rail:w-[60px] motion-safe:transition-[width] motion-safe:duration-(--dur) motion-safe:ease-(--ease-out)"
-    >
-      <div className="flex items-center justify-between px-1.5 pt-1 pb-3 rail:flex-col rail:gap-2 rail:px-0 rail:pb-2">
-        <Link href="/" transitionTypes={[PAGE_NAV]} className="ring-focus flex items-center gap-2 rounded-md text-[15px] font-bold">
-          <LogoMark />
-          <span className="rail:sr-only">{t(lang, "brand")}</span>
-        </Link>
-        <CollapseButton lang={lang} collapsed={collapsed} controls={SIDEBAR_ID} />
-      </div>
-
+    <aside className="flex h-full w-full flex-col gap-0.5 overflow-y-auto border-r border-border bg-surface px-2.5 py-3 md:w-60">
       <nav aria-label={t(lang, "nav.main")} className="flex flex-col gap-0.5">
-        <NavLink href="/" icon={<Icon name="home" />}>{t(lang, "nav.home")}</NavLink>
-        <NavLink href="/learn" icon={<Icon name="learn" />}>{t(lang, "nav.learn")}</NavLink>
-        {/* Not built yet: a placeholder link (no href) so it is announced but cannot be followed. */}
-        <a role="link" aria-disabled="true" className={`${itemClass} cursor-default opacity-70 hover:bg-transparent hover:text-muted`}>
-          <Icon name="lab" />
-          <span className="rail:sr-only">{t(lang, "nav.lab")}</span>
-          <span className="ml-auto rail:hidden">
-            <Tag tone="done">{t(lang, "nav.soon")}</Tag>
-          </span>
-        </a>
+        <NavLink href="/" index={0} icon={<Icon name="home" />}>{t(lang, "nav.home")}</NavLink>
+        <NavLink href="/learn" index={1} icon={<Icon name="learn" />}>{t(lang, "nav.basics")}</NavLink>
+        <NavLink href="/#intro" index={2} icon={<Icon name="intro" />}>{t(lang, "nav.intro")}</NavLink>
+        <SoonLink index={3} icon="guides" label={t(lang, "nav.guides")} soon={t(lang, "nav.soon")} />
+        <SoonLink index={4} icon="lab" label={t(lang, "nav.lab")} soon={t(lang, "nav.soon")} />
       </nav>
-
-      {session.status === "signedIn" ? (
-        <ProgressBlock lang={lang} progress={progress} lessons={lessons} />
-      ) : session.status === "signedOut" ? (
-        <SignUpBlock lang={lang} />
-      ) : null}
 
       <div className="flex-1" />
 
-      <ThemeSwitch lang={lang} theme={theme} />
-      {session.status === "signedIn" ? <AccountMenu lang={lang} user={session.user} /> : null}
+      {session.status === "signedIn" ? (
+        <AccountMenu lang={lang} user={session.user} />
+      ) : session.status === "signedOut" ? (
+        <div className="flex flex-col gap-0.5">
+          <AuthButtons lang={lang} />
+        </div>
+      ) : null}
     </aside>
   );
 }
 
-function ProgressBlock({ lang, progress, lessons }: { lang: Lang; progress: Progress | null; lessons: LessonMeta[] }) {
-  const slugs = new Set(lessons.map((l) => l.slug));
-  const done = progress ? progress.completed.filter((s) => slugs.has(s)).length : 0;
-  const next = progress ? nextUp(lessons, progress.completed, progress.skipped) : null;
-  const pct = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
+/** Not built yet: a placeholder link (no href) so it is announced but cannot be followed. */
+function SoonLink({ index, icon, label, soon }: { index: number; icon: IconName; label: string; soon: string }) {
   return (
-    <div>
-      <div className={groupLabel}>{t(lang, "sidebar.progress")}</div>
-      <div className="px-2.5 pt-1 pb-2 text-xs text-muted rail:hidden">
-        {/* Without progress (API hiccup) or lessons (content error) there is nothing to count. */}
-        {progress && lessons.length > 0 ? (
-          <>
-            {t(lang, "sidebar.course", { n: done, total: lessons.length })}
-            <div aria-hidden="true" className="mt-1.5 h-[3px] rounded-full bg-border">
-              <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-            </div>
-          </>
-        ) : null}
-        {progress ? (
-          <div className="mt-2 flex gap-3">
-            <span className="flex items-center gap-1">
-              <Icon name="flame" className="size-[13px]" />
-              {t(lang, "sidebar.streak", { n: progress.streak })}
-            </span>
-          </div>
-        ) : null}
-      </div>
-      {next ? (
-        <Link href={`/learn/${next.slug}`} transitionTypes={[PAGE_NAV]} className={`${itemClass} mt-1`}>
-          <Icon name="play" />
-          <span className="truncate rail:sr-only">
-            {t(lang, "sidebar.continue", { title: next.title.en })}
-          </span>
-        </Link>
-      ) : null}
-    </div>
-  );
-}
-
-function SignUpBlock({ lang }: { lang: Lang }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <div className={groupLabel}>{t(lang, "sidebar.freeAccount")}</div>
-      <p className="px-2.5 pt-1 pb-2 text-xs text-muted rail:hidden">{t(lang, "sidebar.freeAccountBody")}</p>
-      <AuthButtons lang={lang} />
-    </div>
+    <a
+      role="link"
+      aria-disabled="true"
+      style={stagger(index)}
+      className={`${itemClass} shell-link cursor-default opacity-70 hover:bg-transparent hover:text-muted`}
+    >
+      <Icon name={icon} />
+      <span>{label}</span>
+      <span className="ml-auto">
+        <Tag tone="done">{soon}</Tag>
+      </span>
+    </a>
   );
 }

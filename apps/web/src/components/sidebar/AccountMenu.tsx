@@ -97,7 +97,7 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
         aria-label={`${t(lang, "account.menu")}: ${user.displayName}`}
         onClick={() => (open ? close() : openWith("first"))}
         onKeyDown={onButtonKeyDown}
-        className="ring-focus flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left transition-colors duration-(--dur-fast) hover:bg-surface-2 rail:justify-center rail:px-0"
+        className="ring-focus flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left transition-colors duration-(--dur-fast) hover:bg-surface-2"
       >
         <span
           aria-hidden="true"
@@ -105,7 +105,7 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
         >
           {initial(user.displayName, user.email)}
         </span>
-        <span className="min-w-0 text-[13px] leading-[1.3] rail:sr-only" aria-hidden="true">
+        <span className="min-w-0 text-[13px] leading-[1.3]" aria-hidden="true">
           <span className="block truncate">{user.displayName}</span>
           <span className="block truncate text-[11.5px] text-subtle">{user.email}</span>
         </span>
@@ -118,7 +118,7 @@ export function AccountMenu({ lang, user }: { lang: Lang; user: { displayName: s
           role="menu"
           aria-label={t(lang, "account.menu")}
           onKeyDown={onMenuKeyDown}
-          className="fade-up absolute bottom-full left-0 z-50 mb-2 w-[216px] rounded-xl border border-border bg-bg p-1.5 shadow-md rail:bottom-0 rail:left-full rail:mb-0 rail:ml-3"
+          className="fade-up absolute bottom-full left-0 z-50 mb-2 w-[216px] rounded-xl border border-border bg-bg p-1.5 shadow-md"
         >
           <Link href="/profile" role="menuitem" tabIndex={-1} transitionTypes={[PAGE_NAV]} onClick={() => close(false)} className={menuItem}>
             <Icon name="profile" />

@@ -1,23 +1,23 @@
 // Pieces shared by the server sidebar and its client islands (no "use client": plain markup and strings).
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 // Thin single-colour line icons (24px grid, drawn with currentColor).
 const paths = {
   home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
   learn: <path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM20 19v3H6" />,
   lab: <path d="M9 3h6M10 3v6L4 19a1 1 0 0 0 .9 1.5h14.2A1 1 0 0 0 20 19l-6-10V3" />,
-  collapse: <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" />,
+  intro: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6M12 7.5v.5" />
+    </>
+  ),
+  guides: <path d="M5 4h11l3 3v13H5zM9 10h6M9 14h6" />,
 
   flame: <path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z" />,
   play: <path d="M5 3l14 9-14 9z" />,
   plus: <path d="M12 5v14M5 12h14" />,
   signIn: <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" />,
-  theme: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 3v18M12 7.5h4.5M12 12h6M12 16.5h4.5" />
-    </>
-  ),
   sun: (
     <>
       <circle cx="12" cy="12" r="4" />
@@ -40,6 +40,7 @@ const paths = {
     </>
   ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
 } satisfies Record<string, ReactNode>;
@@ -64,10 +65,13 @@ export function Icon({ name, className = "size-4" }: { name: IconName; className
   );
 }
 
-/** One sidebar row: icon + label. In the rail the label turns sr-only and the icon centres. */
+/** One sidebar row: icon + label. */
 export const itemClass =
   "ring-focus relative flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13.5px] text-muted " +
-  "transition-colors duration-(--dur-fast) hover:bg-surface-2 hover:text-fg rail:justify-center rail:px-0";
+  "transition-colors duration-(--dur-fast) hover:bg-surface-2 hover:text-fg";
+
+/** Slot `i` in the drawer's staggered link entrance (`.shell-link` in globals.css). */
+export const stagger = (i: number) => ({ "--i": i }) as CSSProperties;
 
 /** The "B" logo mark. */
 export function LogoMark() {
@@ -77,10 +81,3 @@ export function LogoMark() {
     </span>
   );
 }
-
-/** Segmented control (Light / Dark / Auto): the frame and one segment. */
-export const segmentGroupClass = "ml-auto flex rounded-[7px] border border-border text-[11px]";
-export const segmentClass = (on: boolean) =>
-  "ring-focus px-[7px] py-0.5 font-medium first:rounded-l-[6px] last:rounded-r-[6px] transition-colors duration-(--dur-fast) " +
-  (on ? "bg-surface-2 text-fg" : "text-subtle hover:text-fg focus-visible:text-fg");
-

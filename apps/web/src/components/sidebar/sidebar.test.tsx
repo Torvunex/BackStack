@@ -23,14 +23,12 @@ const slugs = lessons.map((l) => l.slug);
 const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", language: "en", theme: "dark", onboarded: true };
 const signedIn: Session = { status: "signedIn", user };
 
-function render(session: Session, progress: Progress | null, collapsed = false, list = lessons) {
-  return renderToStaticMarkup(
-    <Sidebar lang="en" theme="system" session={session} progress={progress} lessons={list} collapsed={collapsed} />,
-  );
+function render(session: Session, progress: Progress | null, list = lessons) {
+  return renderToStaticMarkup(<Sidebar lang="en" session={session} progress={progress} lessons={list} />);
 }
 
 describe("Sidebar", () => {
-  it("signed out offers a free account and shows no course progress", () => {
+  it("signed out offers sign-up and sign-in that come back to the current page", () => {
     const html = render({ status: "signedOut" }, null);
     expect(html).toContain("Sign up free");
     // Keeps the page the visitor is on (usePathname is mocked to /learn) as next.
@@ -39,47 +37,35 @@ describe("Sidebar", () => {
     expect(html).not.toContain("Foundations");
   });
 
-  it("signed in shows progress, streak and the next lesson", () => {
+  it("signed in shows the account menu but no course progress in the body", () => {
     const html = render(signedIn, { completed: slugs.slice(0, 3), skipped: [], streak: 4 });
-    expect(html).toContain("Foundations · 3 of 11");
+    expect(html).not.toContain("Foundations");
     expect(html).not.toContain("XP");
-    expect(html).toContain("4-day streak");
-    expect(html).toContain("Continue: Lesson 3");
-    expect(html).toContain('href="/learn/l3"');
     expect(html).not.toContain("Sign up free");
     expect(html).toContain("rafi@example.com");
   });
 
-  it("hides Continue once every lesson is done or skipped", () => {
-    const html = render(signedIn, { completed: slugs.slice(1), skipped: ["l0"], streak: 1 });
-    expect(html).toContain("Foundations · 10 of 11");
-    expect(html).not.toContain("Continue:");
-  });
-
-  it("shows neither block while the session is unknown", () => {
+  it("shows neither the account menu nor the auth buttons while the session is unknown", () => {
     const html = render({ status: "unknown" }, null);
     expect(html).not.toContain("Sign up free");
-    expect(html).not.toContain("Foundations");
-    expect(html).not.toContain("Continue:");
+    expect(html).not.toContain("Sign in");
+    expect(html).not.toContain("rafi@example.com");
   });
 
-  it("renders the collapsed state from the server", () => {
-    expect(render({ status: "signedOut" }, null, true)).toContain('data-collapsed="true"');
-    expect(render({ status: "signedOut" }, null, false)).toContain('data-collapsed="false"');
+  it("shows only the headline links, with Guides and Lab marked Soon and unlinked", () => {
+    const html = render({ status: "signedOut" }, null);
+    for (const label of [">Home<", ">Basic topics<", ">Introduction<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
+    expect(html).toContain('href="/learn"');
+    expect(html).toContain('href="/#intro"');
+    expect(html.match(/aria-disabled="true"/g)?.length).toBe(2);
+    expect(html.match(/>Soon</g)?.length).toBe(2);
+    expect(html).not.toContain("Lesson 3"); // no lesson list
   });
 
-  it("marks the current section and leaves Lab without a link", () => {
+  it("marks the current section and leaves the Soon placeholders without a link", () => {
     const html = render({ status: "signedOut" }, null);
     expect(html).toMatch(/<a[^>]*href="\/learn"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/learn"/);
-    const lab = html.match(/<a[^>]*aria-disabled="true"[^>]*>/)?.[0];
-    expect(lab).toBeDefined();
-    expect(lab).not.toContain("href=");
-    expect(html).toContain("Soon");
-  });
-
-  it("uses the theme labels Light / Dark / Auto", () => {
-    const html = render({ status: "signedOut" }, null);
-    for (const label of [">Light<", ">Dark<", ">Auto<"]) expect(html).toContain(label);
+    for (const soon of html.match(/<a[^>]*aria-disabled="true"[^>]*>/g) ?? []) expect(soon).not.toContain("href=");
   });
 
   it("has no language switch (the site is English only)", () => {
@@ -88,13 +74,6 @@ describe("Sidebar", () => {
       expect(html).not.toContain(">EN<");
       expect(html).not.toMatch(/[ঀ-৿]/);
     }
-  });
-
-  it("hides the course line when no lessons could be read", () => {
-    const html = render(signedIn, { completed: [], skipped: [], streak: 2 }, false, []);
-    expect(html).not.toContain("Foundations");
-    expect(html).not.toContain("Continue:");
-    expect(html).toContain("2-day streak");
   });
 
   it("uses no emoji", () => {
