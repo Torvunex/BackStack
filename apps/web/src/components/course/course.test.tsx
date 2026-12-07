@@ -49,4 +49,11 @@ describe("SkipMode", () => {
     expect(html).toContain("2 selected");
     expect(html.match(/checked/g)?.length).toBe(2);
   });
+  it("ignores stale skips for lessons that no longer exist or are completed", () => {
+    const html = renderToStaticMarkup(
+      <SkipMode lang="en" lessons={lessons} completed={["a"]} skipped={["a", "b", "gone"]} />,
+    );
+    // Only "b" counts; saving must not send the unknown "gone" slug back.
+    expect(html).toContain("1 selected");
+  });
 });

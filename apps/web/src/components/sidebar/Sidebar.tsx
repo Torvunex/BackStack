@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { LessonMeta } from "@backstack/shared";
-import { Button, PAGE_NAV } from "@/components/ui/Button";
+import { PAGE_NAV } from "@/components/ui/Button";
 import { Tag } from "@/components/ui/Tag";
 import type { Session } from "@/lib/access";
 import { nextUp } from "@/lib/course";
@@ -9,7 +9,7 @@ import type { Progress } from "@/lib/session";
 import { AccountMenu } from "./AccountMenu";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { Icon, LogoMark, itemClass } from "./parts";
-import { CollapseButton, NavLink } from "./SidebarControls";
+import { AuthButtons, CollapseButton, NavLink } from "./SidebarControls";
 import { ThemeSwitch } from "./ThemeSwitch";
 
 export const SIDEBAR_ID = "sidebar";
@@ -117,19 +117,7 @@ function SignUpBlock({ lang }: { lang: Lang }) {
     <div className="flex flex-col gap-0.5">
       <div className={groupLabel}>{t(lang, "sidebar.freeAccount")}</div>
       <p className="px-2.5 pt-1 pb-2 text-xs text-muted rail:hidden">{t(lang, "sidebar.freeAccountBody")}</p>
-      <Button
-        variant="primary"
-        size="sm"
-        href="/register"
-        className="my-1 h-9 rail:mx-auto rail:size-9 rail:px-0"
-      >
-        <Icon name="plus" />
-        <span className="rail:sr-only">{t(lang, "sidebar.signUp")}</span>
-      </Button>
-      <Button variant="quiet" size="sm" href="/login" className="h-9 rail:mx-auto rail:size-9 rail:px-0">
-        <Icon name="signIn" />
-        <span className="rail:sr-only">{t(lang, "nav.signIn")}</span>
-      </Button>
+      <AuthButtons lang={lang} />
     </div>
   );
 }

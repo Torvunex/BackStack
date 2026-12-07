@@ -8,7 +8,7 @@ vi.mock("next/headers", () => ({
 // cache() memoises per request; in tests we want a fresh call each time.
 vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), cache: <T,>(fn: T) => fn }));
 
-import { getProgress, getSession } from "./session";
+import { getOnboarding, getProgress, getSession } from "./session";
 
 const user = { id: "u", email: "e", displayName: "d", timezone: "UTC", xp: 0, language: "en", theme: "light", onboarded: true };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -49,5 +49,24 @@ describe("getProgress", () => {
     expect(await getProgress()).toEqual(p);
     vi.stubGlobal("fetch", vi.fn(async () => json(503, {})));
     expect(await getProgress()).toBeNull();
+  });
+});
+
+describe("getOnboarding", () => {
+  const row = {
+    goal: "career", goalOther: null, experience: "none", weeklyTime: "1h", startChoice: "beginning",
+    offeredAt: "2026-12-01T00:00:00Z", completedAt: "2026-12-01T00:01:00Z", skippedAt: null,
+  };
+  it("returns the saved row, or null when there is none", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(200, { onboarding: row })));
+    expect(await getOnboarding()).toEqual({ status: "ok", onboarding: row });
+    vi.stubGlobal("fetch", vi.fn(async () => json(200, { onboarding: null })));
+    expect(await getOnboarding()).toEqual({ status: "ok", onboarding: null });
+  });
+  it("reports unavailable when the API fails, so pages don't show 'Not answered'", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(500, {})));
+    expect(await getOnboarding()).toEqual({ status: "unavailable" });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
+    expect(await getOnboarding()).toEqual({ status: "unavailable" });
   });
 });

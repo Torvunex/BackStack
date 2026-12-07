@@ -1,45 +1,12 @@
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
-import type { Experience, Goal, StartChoice, WeeklyTime } from "@backstack/shared";
 import { getPrefs } from "@/lib/prefsServer";
-import { getSession } from "@/lib/session";
+import { getOnboarding, getSession } from "@/lib/session";
 import { loginHref } from "@/lib/access";
-import { SERVER_API_URL } from "@/lib/api";
 import { answerLabel } from "@/lib/interview";
 import { t, type Lang } from "@/lib/i18n";
 import { WakingUp } from "@/components/WakingUp";
 import { Button } from "@/components/ui/Button";
 import { ChangePasswordForm } from "./ChangePasswordForm";
-
-const ONBOARDING_TIMEOUT_MS = 5_000;
-
-interface SavedOnboarding {
-  goal: Goal | null;
-  goalOther: string | null;
-  experience: Experience | null;
-  weeklyTime: WeeklyTime | null;
-  startChoice: StartChoice | null;
-  offeredAt: string | null;
-  completedAt: string | null;
-  skippedAt: string | null;
-}
-
-/** The saved interview answers, or null when there are none (or the API cannot say). */
-async function getOnboarding(): Promise<SavedOnboarding | null> {
-  const token = (await cookies()).get("bs_session")?.value;
-  if (!token) return null;
-  try {
-    const res = await fetch(`${SERVER_API_URL}/api/v1/onboarding`, {
-      headers: { cookie: `bs_session=${token}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(ONBOARDING_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    return ((await res.json()) as { onboarding: SavedOnboarding | null }).onboarding;
-  } catch {
-    return null;
-  }
-}
 
 const heading = "text-sm font-semibold uppercase tracking-wide text-subtle";
 const card = "rounded-[var(--radius-lg)] border border-border bg-surface p-6 shadow-sm";
@@ -56,9 +23,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export default async function Profile() {
   const [session, { lang }] = await Promise.all([getSession(), getPrefs()]);
   if (session.status === "signedOut") redirect(loginHref("/profile"));
-  if (session.status === "unknown") return <WakingUp />;
+  if (session.status === "unknown") return <WakingUp lang={lang} />;
   const { user } = session;
-  const onboarding = await getOnboarding();
+  const saved = await getOnboarding();
+  // A failed fetch must not read as "Not answered": say we couldn't load them instead.
+  const onboarding = saved.status === "ok" ? saved.onboarding : null;
 
   const skipped = onboarding?.skippedAt
     ? t(lang, "profile.skippedOn", { date: new Date(onboarding.skippedAt).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { dateStyle: "medium", timeZone: "UTC" }) })
@@ -78,12 +47,18 @@ export default async function Profile() {
       </section>
       <section className={card}>
         <h2 className={heading}>{t(lang, "profile.answers")}</h2>
-        {skipped ? <p className="mt-2 text-sm text-subtle">{skipped}</p> : null}
-        <dl className="mt-2 divide-y divide-border">
-          <Row label={t(lang, "profile.goal")}>{answer("goal")}</Row>
-          <Row label={t(lang, "profile.experience")}>{answer("experience")}</Row>
-          <Row label={t(lang, "profile.weeklyTime")}>{answer("weeklyTime")}</Row>
-        </dl>
+        {saved.status === "unavailable" ? (
+          <p className="mt-2 text-sm text-muted">{t(lang, "profile.answersUnavailable")}</p>
+        ) : (
+          <>
+            {skipped ? <p className="mt-2 text-sm text-subtle">{skipped}</p> : null}
+            <dl className="mt-2 divide-y divide-border">
+              <Row label={t(lang, "profile.goal")}>{answer("goal")}</Row>
+              <Row label={t(lang, "profile.experience")}>{answer("experience")}</Row>
+              <Row label={t(lang, "profile.weeklyTime")}>{answer("weeklyTime")}</Row>
+            </dl>
+          </>
+        )}
         <div className="mt-4">
           <Button variant="secondary" href="/welcome?redo=1">{t(lang, "profile.redo")}</Button>
         </div>

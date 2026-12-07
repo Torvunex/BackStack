@@ -20,7 +20,11 @@ export function SkipMode({
 }) {
   const router = useRouter();
   const done = new Set(completed);
-  const [ticked, setTicked] = useState(() => new Set(skipped.filter((s) => !done.has(s))));
+  // Drop stale skips (lessons removed since, or completed): saving them back would be rejected.
+  const [ticked, setTicked] = useState(() => {
+    const known = new Set(lessons.map((l) => l.slug));
+    return new Set(skipped.filter((s) => known.has(s) && !done.has(s)));
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 

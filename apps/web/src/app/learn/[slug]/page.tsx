@@ -24,7 +24,7 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
   // Gate before touching lesson content so locked text never reaches a signed-out response.
   const gate = lessonGate(session, slug);
   if (gate === "login") redirect(loginHref(here));
-  if (gate === "waking") return <WakingUp />;
+  if (gate === "waking") return <WakingUp lang={(await getPrefs()).lang} />;
   const welcome = welcomeRedirect(session, here);
   if (welcome) redirect(welcome);
 

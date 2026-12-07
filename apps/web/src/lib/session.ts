@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
+import type { Experience, Goal, StartChoice, WeeklyTime } from "@backstack/shared";
 import { SERVER_API_URL, type ApiUser } from "./api";
 import type { Session } from "./access";
 
@@ -42,4 +43,23 @@ export interface Progress {
 export const getProgress = cache(async (): Promise<Progress | null> => {
   const r = await serverGet<Progress>("/api/v1/progress");
   return r.kind === "ok" ? { ...r.data, skipped: r.data.skipped ?? [] } : null;
+});
+
+export interface SavedOnboarding {
+  goal: Goal | null;
+  goalOther: string | null;
+  experience: Experience | null;
+  weeklyTime: WeeklyTime | null;
+  startChoice: StartChoice | null;
+  offeredAt: string | null;
+  completedAt: string | null;
+  skippedAt: string | null;
+}
+
+/** The saved interview answers (null = no row), or unavailable when the API could not say. */
+export type OnboardingResult = { status: "ok"; onboarding: SavedOnboarding | null } | { status: "unavailable" };
+
+export const getOnboarding = cache(async (): Promise<OnboardingResult> => {
+  const r = await serverGet<{ onboarding: SavedOnboarding | null }>("/api/v1/onboarding");
+  return r.kind === "ok" ? { status: "ok", onboarding: r.data.onboarding ?? null } : { status: "unavailable" };
 });

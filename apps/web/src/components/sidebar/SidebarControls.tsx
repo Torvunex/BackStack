@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
-import { PAGE_NAV } from "@/components/ui/Button";
+import { Button, PAGE_NAV } from "@/components/ui/Button";
+import { authLinks } from "@/lib/access";
 import { t, type Lang } from "@/lib/i18n";
 import { saveSidebarCollapsed } from "@/lib/prefs";
 import { Icon, itemClass } from "./parts";
@@ -58,5 +59,22 @@ export function NavLink({ href, icon, children }: { href: string; icon: ReactNod
       {icon}
       <span className="rail:sr-only">{children}</span>
     </Link>
+  );
+}
+
+/** Signed-out sign-up and sign-in buttons; both bring the visitor back to the page they are on. */
+export function AuthButtons({ lang }: { lang: Lang }) {
+  const { register, login } = authLinks(usePathname());
+  return (
+    <>
+      <Button variant="primary" size="sm" href={register} className="my-1 h-9 rail:mx-auto rail:size-9 rail:px-0">
+        <Icon name="plus" />
+        <span className="rail:sr-only">{t(lang, "sidebar.signUp")}</span>
+      </Button>
+      <Button variant="quiet" size="sm" href={login} className="h-9 rail:mx-auto rail:size-9 rail:px-0">
+        <Icon name="signIn" />
+        <span className="rail:sr-only">{t(lang, "nav.signIn")}</span>
+      </Button>
+    </>
   );
 }

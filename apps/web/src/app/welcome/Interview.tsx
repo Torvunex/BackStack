@@ -11,15 +11,17 @@ import {
   destination,
   GOAL_OTHER_MAX,
   putBody,
+  savesOnSkip,
   startOptions,
   stepOf,
   suggestedStart,
   weeksText,
   type Answers,
-  type Step,
 } from "@/lib/interview";
 
 const TYPING_MS = 600;
+/** Don't hold the learner on a slow or sleeping API: give up on the save and move on. */
+const SAVE_TIMEOUT_MS = 8_000;
 const QUESTION_KEY = { 1: "goal", 2: "experience", 3: "weeklyTime" } as const;
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -47,11 +49,13 @@ export interface InterviewProps {
   displayName: string;
   next: string;
   redo: boolean;
+  /** The interview was completed before (reached /welcome by hand): Skip keeps those answers. */
+  alreadyCompleted?: boolean;
   totalMinutes: number;
   nextLesson?: { slug: string; title: string };
 }
 
-export function Interview({ lang, displayName, next, redo, totalMinutes, nextLesson }: InterviewProps) {
+export function Interview({ lang, displayName, next, redo, alreadyCompleted = false, totalMinutes, nextLesson }: InterviewProps) {
   const router = useRouter();
   const [answers, setAnswers] = useState<Answers>({});
   const [typing, setTyping] = useState(false);
@@ -74,7 +78,8 @@ export function Interview({ lang, displayName, next, redo, totalMinutes, nextLes
     const el = activeRef.current;
     if (!el) return;
     el.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
-    if (!typing) el.focus({ preventScroll: true });
+    // Don't take focus from something inside the step that already has it (the reopened "Something else" field).
+    if (!typing && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
   }, [step, typing]);
 
   function answer(patch: Answers) {
@@ -121,8 +126,12 @@ export function Interview({ lang, displayName, next, redo, totalMinutes, nextLes
   async function finish(choice: StartChoice) {
     if (busy) return;
     setLeaving(choice);
-    // A failed save still moves on: the row already has offered_at, so the learner is not sent back here.
-    await apiRequest("/api/v1/onboarding", { method: "PUT", body: putBody(answers, "completed", choice) }).catch(() => null);
+    // A failed or timed-out save still moves on: the row already has offered_at, so the learner is not sent back here.
+    await apiRequest("/api/v1/onboarding", {
+      method: "PUT",
+      body: putBody(answers, "completed", choice),
+      signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+    }).catch(() => null);
     router.push(destination(choice, next), { transitionTypes: [PAGE_NAV] });
   }
 
@@ -130,8 +139,13 @@ export function Interview({ lang, displayName, next, redo, totalMinutes, nextLes
     if (busy) return;
     clearTimeout(timer.current ?? undefined);
     setLeaving("skip");
-    // On a redo, skipping keeps the answers saved last time instead of overwriting them with fewer.
-    if (!redo) await apiRequest("/api/v1/onboarding", { method: "PUT", body: putBody(answers, "skipped") }).catch(() => null);
+    if (savesOnSkip({ redo, alreadyCompleted })) {
+      await apiRequest("/api/v1/onboarding", {
+        method: "PUT",
+        body: putBody(answers, "skipped"),
+        signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+      }).catch(() => null);
+    }
     router.push(safeNext(next), { transitionTypes: [PAGE_NAV] });
   }
 

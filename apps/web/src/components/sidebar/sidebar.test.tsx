@@ -33,8 +33,9 @@ describe("Sidebar", () => {
   it("signed out offers a free account and shows no course progress", () => {
     const html = render({ status: "signedOut" }, null);
     expect(html).toContain("Sign up free");
-    expect(html).toContain('href="/register"');
-    expect(html).toContain('href="/login"');
+    // Keeps the page the visitor is on (usePathname is mocked to /learn) as next.
+    expect(html).toContain('href="/register?next=%2Flearn"');
+    expect(html).toContain('href="/login?next=%2Flearn"');
     expect(html).not.toContain("Foundations");
   });
 

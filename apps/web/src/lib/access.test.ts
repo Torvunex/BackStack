@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFree, loginHref, lessonGate, welcomeRedirect, type Session } from "./access";
+import { authLinks, isFree, loginHref, lessonGate, welcomeRedirect, type Session } from "./access";
 import { safeNext, type ApiUser } from "./api";
 
 const user = (onboarded: boolean): ApiUser => ({
@@ -29,6 +29,20 @@ describe("lessonGate", () => {
 describe("loginHref", () => {
   it("encodes next", () => {
     expect(loginHref("/learn/01-x?y=1")).toBe("/login?next=%2Flearn%2F01-x%3Fy%3D1");
+  });
+});
+
+describe("authLinks", () => {
+  it("carries the current page as next", () => {
+    expect(authLinks("/learn/01-x")).toEqual({
+      register: "/register?next=%2Flearn%2F01-x",
+      login: "/login?next=%2Flearn%2F01-x",
+    });
+  });
+  it("adds no next on home or the auth pages themselves", () => {
+    for (const path of ["/", "/login", "/register", "/forgot-password", "/reset-password", null]) {
+      expect(authLinks(path)).toEqual({ register: "/register", login: "/login" });
+    }
   });
 });
 

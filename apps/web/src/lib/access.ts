@@ -19,6 +19,15 @@ export function lessonGate(session: Session, slug: string): "allow" | "login" | 
 
 export const loginHref = (next: string) => `/login?next=${encodeURIComponent(next)}`;
 
+/** Pages where coming back after signing in makes no sense, so the links carry no `next`. */
+const NO_NEXT_PATHS = ["/", "/login", "/register", "/forgot-password", "/reset-password"];
+
+/** Sign-up and sign-in links that bring the visitor back to `pathname` afterwards. */
+export function authLinks(pathname: string | null): { register: string; login: string } {
+  if (!pathname || NO_NEXT_PATHS.includes(pathname)) return { register: "/register", login: "/login" };
+  return { register: `/register?next=${encodeURIComponent(pathname)}`, login: loginHref(pathname) };
+}
+
 /** Only an explicit `onboarded: false` counts: an older API that omits the field must not loop users to /welcome. */
 const needsWelcome = (user: { onboarded?: boolean }) => user.onboarded === false;
 

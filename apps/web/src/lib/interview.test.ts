@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { onboardingPutSchema } from "@backstack/shared";
-import { answerLabel, destination, putBody, startOptions, stepOf, suggestedStart, weeksText } from "./interview";
+import { answerLabel, destination, putBody, savesOnSkip, startOptions, stepOf, suggestedStart, weeksText } from "./interview";
 
 describe("stepOf", () => {
   it("is the first unanswered question, then the start choice", () => {
@@ -100,5 +100,15 @@ describe("answerLabel", () => {
   it("shows the free text for goal other, when there is some", () => {
     expect(answerLabel("goal", "other", "ship a game")).toBe("ship a game");
     expect(answerLabel("goal", "other")).toBe("Something else");
+  });
+});
+
+describe("savesOnSkip", () => {
+  it("records a skip only for a first-time interview", () => {
+    expect(savesOnSkip({ redo: false, alreadyCompleted: false })).toBe(true);
+  });
+  it("keeps earlier answers on a redo or after the interview was completed", () => {
+    expect(savesOnSkip({ redo: true, alreadyCompleted: false })).toBe(false);
+    expect(savesOnSkip({ redo: false, alreadyCompleted: true })).toBe(false);
   });
 });

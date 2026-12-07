@@ -122,7 +122,6 @@
   "welcome.weeklyTime.2-4h": "2–4 hours",
   "welcome.weeklyTime.5h+": "5+ hours",
   "welcome.change": "Change answer",
-  "welcome.typing": "Typing…",
   "welcome.thanks": "Thanks, {name}. Here's what I've got:",
   "welcome.recap.goal": "Goal",
   "welcome.recap.experience": "Experience",
@@ -151,11 +150,15 @@
   "profile.experience": "Experience",
   "profile.weeklyTime": "Time each week",
   "profile.notAnswered": "Not answered",
+  "profile.answersUnavailable": "Couldn't load your answers.",
   "profile.skippedOn": "Skipped on {date}",
   "profile.redo": "Redo the interview",
   "profile.passwordTitle": "Change password",
   "profile.currentPassword": "Current password",
   "profile.wrongCurrent": "That's not your current password",
   "profile.changed": "Password changed. Other devices have been signed out.",
-  "profile.changeSubmit": "Change password"
+  "profile.changeSubmit": "Change password",
+  "waking.title": "Waking up the server…",
+  "waking.retry": "Retry",
+  "waking.stillTrying": "Still trying. Press Retry."
 }

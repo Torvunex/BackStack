@@ -65,6 +65,13 @@ export function weeksText(minutes: number, weeklyTime: WeeklyTime, lang: Lang = 
 }
 
 /** Body for PUT /api/v1/onboarding: only answered fields; the free text only with goal "other". */
+/**
+ * Whether Skip should save a "skipped" row. On a redo, or after the interview was already
+ * completed, skipping keeps the answers saved last time instead of overwriting them with fewer.
+ */
+export const savesOnSkip = ({ redo, alreadyCompleted }: { redo: boolean; alreadyCompleted: boolean }) =>
+  !redo && !alreadyCompleted;
+
 export function putBody(answers: Answers, status: OnboardingPut["status"], startChoice?: StartChoice): OnboardingPut {
   const goalOther = answers.goal === "other" ? answers.goalOther?.trim().slice(0, GOAL_OTHER_MAX) : undefined;
   return {
