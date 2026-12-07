@@ -94,6 +94,8 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
         type="button"
         onClick={() => setOpen(true)}
         aria-label={label}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K Meta+K"
         className="ring-focus flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-muted hover:border-border-strong hover:text-fg max-md:size-8 max-md:justify-center max-md:p-0"
       >
         <Icon name="search" className="size-4" />
@@ -147,7 +149,9 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
                 </li>
               ))}
             </ul>
-            {results.length === 0 ? <p className="px-4 pb-4 text-sm text-muted">{t(lang, "search.empty")}</p> : null}
+            <div role="status">
+              {results.length === 0 ? <p className="px-4 pb-4 text-sm text-muted">{t(lang, "search.empty")}</p> : null}
+            </div>
           </div>
         </div>
       ) : null}
