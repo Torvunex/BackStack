@@ -15,6 +15,24 @@ describe("toWords", () => {
   it("keeps the text between tags with attributes, and drops code-fence backticks", () => {
     expect(toWords('<Code node lang="js">\n```js\nconst x = 1;\n```\n</Code>')).toEqual(["const", "js"]);
   });
+  it("keeps words inside fenced code that look like tags", () => {
+    const body = [
+      "<RealCode>",
+      "```ts",
+      "function load(): Promise<User> {",
+      "  for (let i = 0; i < n; i++) {",
+      "    items.map((x) => x);",
+      "```",
+      "</RealCode>",
+    ].join("\n");
+    const words = toWords(body);
+    for (const w of ["promise", "user", "load", "items", "map"]) expect(words).toContain(w);
+    expect(words).not.toContain("realcode");
+    const doc = buildSearchIndex([
+      { meta: { slug: "x", order: 1, title: { en: "X" }, summary: "s", estimatedMinutes: 1 }, source: `## Code\n${body}` },
+    ])[0];
+    for (const w of ["promise", "user", "load"]) expect(doc.sections[0].words).toContain(w);
+  });
   it("gives nothing for punctuation-only input", () => {
     expect(toWords("(.*?!   ")).toEqual([]);
   });

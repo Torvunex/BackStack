@@ -56,6 +56,9 @@ describe("searchLessons", () => {
     const { items: real } = await repo();
     expect(() => searchLessons(real, "cookie", null)).not.toThrow();
     expect(searchLessons(real, "cookie", null).every((h) => h.section === undefined)).toBe(true);
+    const http = searchLessons(real, "http", null);
+    expect(http.length).toBeGreaterThan(0);
+    expect(http.every((h) => h.section === undefined)).toBe(true);
   });
   it("lists title and summary matches before section-only matches", async () => {
     const { items: real, docs } = await repo();
