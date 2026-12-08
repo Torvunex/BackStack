@@ -46,7 +46,8 @@ describe("LandingView", () => {
     expect(html).toContain('href="/login?next=%2Flearn%2F06-json"'); // a locked Curious link
     expect(html).toContain('id="intro"');
     expect(html).toContain('id="lab"');
-    expect(html.match(/See more/g)?.length).toBe(11);
+    expect(html.match(/Start<svg/g)?.length).toBe(11);
+    expect(html).not.toContain("See more");
     expect(html).not.toMatch(/\bXP\b/);
   });
   it("signed in: Continue button and welcome-back note", () => {
@@ -99,6 +100,13 @@ describe("TypingCode", () => {
     expect(html).toContain("A code window typing short examples");
     expect(html).toContain("auth/login.ts");
     for (const tab of ["Login", "Password", "Database", "Endpoint"]) expect(html).toContain(`>${tab}</b>`);
+  });
+  it("wraps long lines instead of scrolling sideways", () => {
+    const html = renderToStaticMarkup(<TypingCode lang="en" />);
+    const pre = html.slice(html.indexOf("<pre"), html.indexOf(">", html.indexOf("<pre")));
+    expect(pre).toContain("whitespace-pre-wrap");
+    expect(pre).not.toContain("overflow-x-auto");
+    expect(pre).not.toContain("whitespace-pre ");
   });
 });
 

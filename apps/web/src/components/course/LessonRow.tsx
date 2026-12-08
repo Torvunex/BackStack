@@ -47,7 +47,7 @@ export function LessonRow({
       <Link
         href={href}
         transitionTypes={[PAGE_NAV]}
-        className="group ring-focus grid grid-cols-[2rem_1fr_auto] items-start gap-x-4 border-b border-border py-5"
+        className="group ring-focus grid grid-cols-[2rem_1fr_auto] items-start gap-x-4 rounded-lg border-b border-border px-3 py-5 transition-colors hover:bg-surface-2"
       >
         <span aria-hidden="true" className="pt-0.5 text-sm text-subtle tabular-nums">
           {state === "done" ? <Icon name="check" className="size-4 text-fg" /> : String(index).padStart(2, "0")}
@@ -62,7 +62,7 @@ export function LessonRow({
             {t(lang, "learn.minutes", { n: lesson.estimatedMinutes })}
           </span>
           <span aria-hidden="true" className="inline-flex items-center gap-1 text-[13px] font-medium text-fg">
-            {t(lang, "learn.seeMore")}
+            {t(lang, state === "done" ? "learn.review" : "learn.start")}
             <Icon name="arrow" className="size-3.5 transition-transform group-hover:translate-x-0.5" />
           </span>
         </span>
