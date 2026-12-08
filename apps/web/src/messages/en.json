@@ -25,6 +25,7 @@
   "search.open": "Search lessons…",
   "search.label": "Search lessons",
   "search.empty": "No lessons match",
+  "search.in": "in: {section}",
   "home.trust": "Free · {n} short lessons · about {min} minutes",
   "home.title": "Learn how the backend really works.",
   "home.subtitle": "Plain-language lessons on servers, APIs, databases and logins. No experience needed.",

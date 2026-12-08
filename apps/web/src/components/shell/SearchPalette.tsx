@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, 
 import { lessonLink } from "@/lib/access";
 import { t, type Lang } from "@/lib/i18n";
 import { searchLessons, type SearchItem } from "@/lib/search";
+import type { SearchDoc } from "@/lib/searchIndex";
 import { Icon } from "../sidebar/parts";
 
 const noopSubscribe = () => () => {};
@@ -24,6 +25,9 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const shortcutKey = useShortcutKey();
+  // The lesson-text word lists, fetched on the first open. Until then (or if the fetch fails) only titles and summaries are searched.
+  const [docs, setDocs] = useState<SearchDoc[] | null>(null);
+  const fetchedRef = useRef(false);
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -36,7 +40,18 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const results = searchLessons(items, query);
+  useEffect(() => {
+    if (!open || fetchedRef.current) return;
+    fetchedRef.current = true;
+    fetch("/search-index.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: unknown) => {
+        if (Array.isArray(data)) setDocs(data as SearchDoc[]);
+      })
+      .catch(() => {});
+  }, [open]);
+
+  const results = searchLessons(items, query, docs);
 
   // Keep the highlighted row visible when the list scrolls.
   useEffect(() => {
@@ -143,7 +158,9 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
                   className={`cursor-pointer rounded-lg px-3 py-2 ${i === selected ? "bg-surface-2" : ""}`}
                 >
                   <div className="text-sm font-medium text-fg">{item.title}</div>
-                  <div className="truncate text-xs text-muted">{item.summary}</div>
+                  <div className="truncate text-xs text-muted">
+                    {item.section ? t(lang, "search.in", { section: item.section }) : item.summary}
+                  </div>
                 </li>
               ))}
             </ul>
