@@ -1,0 +1,111 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { LessonMeta } from "@backstack/shared";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/learn",
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+}));
+
+import { Sidebar } from "./Sidebar";
+import { MenuProgress, menuLinks } from "./AccountMenu";
+import type { Session } from "@/lib/access";
+import type { Progress } from "@/lib/session";
+
+const lessons: LessonMeta[] = Array.from({ length: 11 }, (_, i) => ({
+  slug: `l${i}`,
+  order: i,
+  title: { en: `Lesson ${i}` },
+  summary: "",
+  estimatedMinutes: 5,
+}));
+const slugs = lessons.map((l) => l.slug);
+
+const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", language: "en", theme: "dark", onboarded: true };
+const signedIn: Session = { status: "signedIn", user };
+
+function render(session: Session, progress: Progress | null, list = lessons) {
+  return renderToStaticMarkup(<Sidebar lang="en" session={session} progress={progress} lessons={list} />);
+}
+
+describe("Sidebar", () => {
+  it("signed out offers sign-up and sign-in that come back to the current page", () => {
+    const html = render({ status: "signedOut" }, null);
+    expect(html).toContain("Sign up free");
+    // Keeps the page the visitor is on (usePathname is mocked to /learn) as next.
+    expect(html).toContain('href="/register?next=%2Flearn"');
+    expect(html).toContain('href="/login?next=%2Flearn"');
+    expect(html).not.toContain("Foundations");
+  });
+
+  it("signed in shows the account menu but no course progress in the body", () => {
+    const html = render(signedIn, { completed: slugs.slice(0, 3), skipped: [], streak: 4 });
+    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("XP");
+    expect(html).not.toContain("Sign up free");
+    expect(html).toContain("rafi@example.com");
+  });
+
+  it("shows neither the account menu nor the auth buttons while the session is unknown", () => {
+    const html = render({ status: "unknown" }, null);
+    expect(html).not.toContain("Sign up free");
+    expect(html).not.toContain("Sign in");
+    expect(html).not.toContain("rafi@example.com");
+  });
+
+  it("shows only the headline links, with Guides and Lab marked Soon and unlinked", () => {
+    const html = render({ status: "signedOut" }, null);
+    for (const label of [">Home<", ">Basic topics<", ">Introduction<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
+    expect(html).toContain('href="/learn"');
+    expect(html).toContain('href="/#intro"');
+    expect(html.match(/aria-disabled="true"/g)?.length).toBe(2);
+    expect(html.match(/>Soon</g)?.length).toBe(2);
+    expect(html).not.toContain("Lesson 3"); // no lesson list
+  });
+
+  it("marks the current section and leaves the Soon placeholders without a link", () => {
+    const html = render({ status: "signedOut" }, null);
+    expect(html).toMatch(/<a[^>]*href="\/learn"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/learn"/);
+    for (const soon of html.match(/<a[^>]*aria-disabled="true"[^>]*>/g) ?? []) expect(soon).not.toContain("href=");
+  });
+
+  it("has no language switch (the site is English only)", () => {
+    for (const session of [{ status: "signedOut" }, { status: "unknown" }, signedIn] as Session[]) {
+      const html = render(session, { completed: [], skipped: [], streak: 0 });
+      expect(html).not.toContain(">EN<");
+      expect(html).not.toMatch(/[ঀ-৿]/);
+    }
+  });
+
+  it("uses no emoji", () => {
+    const html = render(signedIn, { completed: [], skipped: [], streak: 0 });
+    expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+});
+
+describe("AccountMenu progress", () => {
+  it("MenuProgress shows the course line, bar and streak", () => {
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: slugs.slice(0, 3), skipped: [], streak: 4 }} lessons={lessons} />);
+    expect(html).toContain("Foundations · 3 of 11");
+    expect(html).toContain("4-day streak");
+    expect(html).not.toContain("XP");
+  });
+
+  it("MenuProgress renders nothing without progress", () => {
+    expect(renderToStaticMarkup(<MenuProgress lang="en" progress={null} lessons={lessons} />)).toBe("");
+  });
+
+  it("MenuProgress shows only the streak when there are no lessons", () => {
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} />);
+    expect(html).toContain("2-day streak");
+    expect(html).not.toContain("Foundations");
+  });
+
+  it("menuLinks lists Continue first, then Profile, Change password, Redo the interview", () => {
+    expect(menuLinks(lessons[3]).map((l) => l.href)).toEqual(["/learn/l3", "/profile", "/profile#password", "/welcome?redo=1"]);
+  });
+
+  it("menuLinks drops Continue when there is no next lesson", () => {
+    expect(menuLinks(null).map((l) => l.href)).toEqual(["/profile", "/profile#password", "/welcome?redo=1"]);
+  });
+});

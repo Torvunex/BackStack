@@ -1,0 +1,363 @@
+---
+slug: "02-language-essentials"
+order: 2
+section: 1
+title:
+  en: "Language essentials"
+summary: "The small set of programming ideas a backend needs, and how to read an error."
+estimatedMinutes: 15
+quiz:
+  - q: "What does this line do? score = score + 5"
+    options: ["Checks whether score equals score plus 5","Prints score plus 5","Works out score + 5 and stores it back in score"]
+    answer: 2
+    why: "A single = stores a value. The right side is worked out first, then saved into the variable."
+  - q: "A list has three items. Which index gives the first item?"
+    options: ["1","0","3"]
+    answer: 1
+    why: "Counting starts at 0, so the first item is at index 0 and the last is at index 2."
+  - q: "You get an error with a long message. Where should you look first?"
+    options: ["At the error name and message, then the file name and line number","At the longest line of the output","Nowhere: just run the script again"]
+    answer: 0
+    why: "The error name and message say what went wrong, and the file and line number say where."
+  - q: "What is the difference between an object (or dict) and a list?"
+    options: ["A list stores items by position, an object or dict stores values under names","They are the same thing, only written differently","A list can only hold numbers, an object only text"]
+    answer: 0
+    why: "Use a list for an ordered group of items. Use an object or dict when each value has a name, like name and age."
+---
+
+**Goal:** use variables, functions, `if`, loops, lists and objects (dicts), and read an error message without panic.
+
+You do not need to know any programming for this lesson. It teaches only what a backend needs. Every idea has one short example, shown for Node and for Python. Run each one in your `hello` folder if you like (the Node examples all work in the same folder), with `npx tsx file.ts` or `python file.py`.
+
+## Variables
+
+A **variable** is a name for a value you want to keep.
+
+<Code node>
+
+```ts
+// variables.ts
+const city = "Dhaka";
+let score = 10;
+score = score + 5;
+console.log(city, score);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# variables.py
+city = "Dhaka"
+score = 10
+score = score + 5
+print(city, score)
+```
+
+</Code>
+
+This prints `Dhaka 15`. The `=` sign means "store this value", not "is equal to". The right side is worked out first.
+
+<Only node>
+
+Use `const` for a value that never changes and `let` for one that will. Prefer `const`. Text goes in quotes. Backticks let you put a variable inside text, like `` `Hello ${city}` ``.
+
+</Only>
+
+<Only python>
+
+Python has no `const` or `let`: just write the name. Text goes in quotes. An `f` before the quotes lets you put a variable inside text, like `f"Hello {city}"`.
+
+</Only>
+
+## Functions
+
+A **function** is a named recipe. You give it inputs, it gives back a result.
+
+<Code node>
+
+```ts
+// functions.ts
+function greet(name: string): string {
+  return `Hello, ${name}!`;
+}
+
+console.log(greet("Ayesha"));
+```
+
+</Code>
+
+<Code python>
+
+```python
+# functions.py
+def greet(name: str) -> str:
+    return f"Hello, {name}!"
+
+
+print(greet("Ayesha"))
+```
+
+</Code>
+
+This prints `Hello, Ayesha!`. `name` is the input (a **parameter**). `return` sends the result back to whoever called the function. The `: string` and `: str` parts are **type hints**: they tell you and your editor what kind of value goes in and out. They do not change what the code does.
+
+<Only node>
+
+The code of a function sits inside curly braces `{ }`.
+
+</Only>
+
+<Only python>
+
+The code of a function sits under the line that ends with `:`. It must be **indented** (moved right by four spaces). In Python, the indentation is the structure.
+
+</Only>
+
+## Decisions with if
+
+An `if` runs some code only when a condition is true.
+
+<Code node>
+
+```ts
+// decide.ts
+const age = 17;
+
+if (age >= 18) {
+  console.log("Adult");
+} else {
+  console.log("Not yet 18");
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# decide.py
+age = 17
+
+if age >= 18:
+    print("Adult")
+else:
+    print("Not yet 18")
+```
+
+</Code>
+
+This prints `Not yet 18`. The signs `>`, `<`, `>=` and `<=` work the same in both languages. To test whether two values are equal, the sign differs:
+
+<Only node>
+
+Use three equals signs: `age === 18`.
+
+</Only>
+
+<Only python>
+
+Use two equals signs: `age == 18`.
+
+</Only>
+
+## Loops
+
+A **loop** repeats code once for each item in a group.
+
+<Code node>
+
+```ts
+// loops.ts
+const fruits = ["mango", "banana", "lychee"];
+
+for (const fruit of fruits) {
+  console.log(fruit);
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# loops.py
+fruits = ["mango", "banana", "lychee"]
+
+for fruit in fruits:
+    print(fruit)
+```
+
+</Code>
+
+This prints the three fruits, one per line. Each time around, `fruit` holds the next item.
+
+## Lists
+
+You just met one. A **list** (Node calls it an **array**) holds items in order. Positions start at 0.
+
+<Code node>
+
+```ts
+// lists.ts
+const fruits = ["mango", "banana"];
+fruits.push("lychee");
+
+console.log(fruits[0]);
+console.log(fruits.length);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# lists.py
+fruits = ["mango", "banana"]
+fruits.append("lychee")
+
+print(fruits[0])
+print(len(fruits))
+```
+
+</Code>
+
+This prints `mango` and then `3`. Adding to the end is `push` in Node and `append` in Python.
+
+## Objects and dicts
+
+An **object** (Node) or **dict** (Python, short for dictionary) holds values under names, called **keys**. It is how you describe one thing, such as a user.
+
+<Code node>
+
+```ts
+// objects.ts
+const user = { name: "Ayesha", age: 19 };
+user.age = 20;
+
+console.log(user.name, user.age);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# objects.py
+user = {"name": "Ayesha", "age": 19}
+user["age"] = 20
+
+print(user["name"], user["age"])
+```
+
+</Code>
+
+This prints `Ayesha 20`. If this looks like the JSON you met in Foundation, that is no accident. JSON is this same shape written as text. Lists and objects can sit inside each other: a list of users is a list of objects.
+
+## Putting it together
+
+A function that adds up a list of prices:
+
+<Code node>
+
+```ts
+// total.ts
+function total(prices: number[]): number {
+  let sum = 0;
+  for (const price of prices) {
+    sum = sum + price;
+  }
+  return sum;
+}
+
+console.log(total([100, 250]));
+```
+
+</Code>
+
+<Code python>
+
+```python
+# total.py
+def total(prices: list[int]) -> int:
+    sum_so_far = 0
+    for price in prices:
+        sum_so_far = sum_so_far + price
+    return sum_so_far
+
+
+print(total([100, 250]))
+```
+
+</Code>
+
+This prints `350`. Read it slowly, one line at a time. Reading code in small steps is most of the skill.
+
+## Reading an error message
+
+Code fails. That is normal, and the error message is your friend: it tells you what and where. Here is a script with a typo, `totl` instead of `total`:
+
+<Code node>
+
+```ts
+// broken.ts
+const total = 50;
+console.log(totl);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# broken.py
+total = 50
+print(totl)
+```
+
+</Code>
+
+<Only node>
+
+Running `npx tsx broken.ts` prints something like this (shortened):
+
+```text
+broken.ts:3
+console.log(totl);
+            ^
+
+ReferenceError: totl is not defined
+    at broken.ts:3:13
+```
+
+</Only>
+
+<Only python>
+
+Running `python broken.py` prints something like this:
+
+```text
+Traceback (most recent call last):
+  File "broken.py", line 3, in <module>
+    print(totl)
+NameError: name 'totl' is not defined. Did you mean: 'total'?
+```
+
+</Only>
+
+Read it in three steps:
+
+1. **The kind and message:** the line that ends in an error name and a message, such as `...Error: totl is not defined`. It says the name `totl` does not exist.
+2. **The place:** the file name and **line 3**. Go there.
+3. **The cause:** you misspelled `total`. Fix the spelling and run again.
+
+Long lists of lines below the message are the **stack**: the chain of calls that led to the error. Start with the message and the first line that mentions your own file. You can ignore the rest at first.
+
+## Try it
+
+1. In `variables`, change `city` to your city and `score` to 100, then run it.
+2. Write a function `double` that takes a number and returns it times 2. Print `double(21)`. It should print `42`.
+3. Make a list of three of your favourite foods and loop over it to print each one.
+4. Make an object or dict for yourself with a name and an age, then print both.
+5. Add a typo to one of your scripts on purpose. Find the file, the line and the error name in the message, then fix it.

@@ -1,18 +1,47 @@
 import type { Metadata } from "next";
+import { Geist } from "next/font/google";
+import { ViewTransition } from "react";
+import { listLessonsOrEmpty } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
-import { getUser } from "@/lib/session";
-import { Navbar } from "@/components/Navbar";
+import { toSearchItems } from "@/lib/search";
+import { getProgress, getSession } from "@/lib/session";
+import { AppShell } from "@/components/shell/AppShell";
+import { Sidebar } from "@/components/sidebar/Sidebar";
+import { PAGE_NAV } from "@/components/ui/Button";
 import "./globals.css";
+
+// Self-hosted by next/font; exposed as --font-geist and used by --font-sans in globals.css.
+const geist = Geist({ subsets: ["latin"], display: "swap", variable: "--font-geist" });
 
 export const metadata: Metadata = { title: "BackStack", description: "Learn backend development step by step." };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const [{ lang, theme }, user] = await Promise.all([getPrefs(), getUser()]);
+  // The lessons feed the search palette for everyone.
+  const [{ lang, theme, sidebarCollapsed }, session, lessons] = await Promise.all([
+    getPrefs(),
+    getSession(),
+    listLessonsOrEmpty(),
+  ]);
+  // Course progress only shows when signed in; skip the extra work otherwise.
+  const progress = session.status === "signedIn" ? await getProgress() : null;
   return (
-    <html lang={lang} data-theme={theme}>
+    <html lang={lang} data-theme={theme} className={geist.variable}>
       <body>
-        <Navbar lang={lang} theme={theme} user={user} />
-        <main className="mx-auto max-w-5xl px-4 py-10">{children}</main>
+        <AppShell
+          lang={lang}
+          theme={theme}
+          collapsed={sidebarCollapsed}
+          searchItems={toSearchItems(lessons)}
+          signedOut={session.status === "signedOut"}
+          sidebar={<Sidebar lang={lang} session={session} progress={progress} lessons={lessons} />}
+        >
+          {/* Crossfade (the "page" class in globals.css) only for navigations tagged
+              PAGE_NAV via <Link transitionTypes>; untyped transitions such as
+              router.refresh() do not animate. */}
+          <ViewTransition default={{ [PAGE_NAV]: "page", default: "none" }}>
+            <main className="mx-auto max-w-5xl px-4 py-10 md:px-8">{children}</main>
+          </ViewTransition>
+        </AppShell>
       </body>
     </html>
   );

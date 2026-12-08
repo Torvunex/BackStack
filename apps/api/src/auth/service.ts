@@ -1,12 +1,12 @@
 import argon2 from "argon2";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, gt, lt, lte } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { sessions, users } from "../db/schema.js";
+import { passwordResets, sessions, userOnboarding, users } from "../db/schema.js";
 
 export const SESSION_TTL_DAYS = 30;
-const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
-const hashPassword = (p: string) => argon2.hash(p, { type: argon2.argon2id });
+export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+export const hashPassword = (p: string) => argon2.hash(p, { type: argon2.argon2id });
 
 // Verified against when the email is unknown, so timing doesn't reveal which emails exist.
 const dummyHash = hashPassword("dummy-password-for-timing");
@@ -16,19 +16,20 @@ export interface PublicUser {
   email: string;
   displayName: string;
   timezone: string;
-  xp: number;
   language: string;
   theme: string;
+  /** True once an onboarding row exists (offered, completed or skipped). */
+  onboarded: boolean;
 }
 
-const toPublic = (u: typeof users.$inferSelect): PublicUser => ({
+const toPublic = (u: typeof users.$inferSelect, onboarded: boolean): PublicUser => ({
   id: u.id,
   email: u.email,
   displayName: u.displayName,
   timezone: u.timezone,
-  xp: u.xp,
   language: u.language,
   theme: u.theme,
+  onboarded,
 });
 
 export class DuplicateEmailError extends Error {}
@@ -50,7 +51,7 @@ export async function register(
       .insert(users)
       .values({ email: input.email, passwordHash, displayName: input.displayName, timezone: input.timezone })
       .returning();
-    return toPublic(user!);
+    return toPublic(user!, false);
   } catch (e) {
     const err = e as { code?: string; cause?: { code?: string } };
     if (err.code === "23505" || err.cause?.code === "23505") throw new DuplicateEmailError();
@@ -59,22 +60,28 @@ export async function register(
 }
 
 export async function verifyLogin(db: Db, email: string, password: string) {
-  const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-  if (!user) {
+  const [row] = await db
+    .select({ user: users, onboardingUserId: userOnboarding.userId })
+    .from(users)
+    .leftJoin(userOnboarding, eq(userOnboarding.userId, users.id))
+    .where(eq(users.email, email))
+    .limit(1);
+  if (!row) {
     await argon2.verify(await dummyHash, password).catch(() => false);
     return null;
   }
-  return (await argon2.verify(user.passwordHash, password)) ? toPublic(user) : null;
+  return (await argon2.verify(row.user.passwordHash, password)) ? toPublic(row.user, row.onboardingUserId !== null) : null;
 }
 
 export async function userForToken(db: Db, token: string) {
   const [row] = await db
-    .select({ user: users })
+    .select({ user: users, onboardingUserId: userOnboarding.userId })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
+    .leftJoin(userOnboarding, eq(userOnboarding.userId, users.id))
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
-  return row ? toPublic(row.user) : null;
+  return row ? toPublic(row.user, row.onboardingUserId !== null) : null;
 }
 
 export async function destroySession(db: Db, token: string) {
@@ -82,16 +89,30 @@ export async function destroySession(db: Db, token: string) {
 }
 
 export async function updatePreferences(db: Db, userId: string, prefs: { language?: string; theme?: string }) {
-  if (Object.keys(prefs).length === 0) {
-    const [u] = await db.select().from(users).where(eq(users.id, userId));
-    return toPublic(u!);
-  }
-  const [u] = await db.update(users).set(prefs).where(eq(users.id, userId)).returning();
-  return toPublic(u!);
+  if (Object.keys(prefs).length > 0) await db.update(users).set(prefs).where(eq(users.id, userId));
+  const [row] = await db
+    .select({ user: users, onboardingUserId: userOnboarding.userId })
+    .from(users)
+    .leftJoin(userOnboarding, eq(userOnboarding.userId, users.id))
+    .where(eq(users.id, userId));
+  return toPublic(row!.user, row!.onboardingUserId !== null);
 }
 
 /** Deletes sessions that have expired; they can never be used again. Returns how many. */
 export async function deleteExpiredSessions(db: Db, now = new Date()) {
   const deleted = await db.delete(sessions).where(lte(sessions.expiresAt, now)).returning({ id: sessions.id });
+  return deleted.length;
+}
+
+/**
+ * Deletes password reset links that have expired and were created over an hour ago. Expired rows
+ * from the last hour are kept because they still count towards the hourly per-user cap. Returns how many.
+ */
+export async function deleteExpiredResets(db: Db, now = new Date()) {
+  const capWindowStart = new Date(now.getTime() - 60 * 60 * 1000);
+  const deleted = await db
+    .delete(passwordResets)
+    .where(and(lt(passwordResets.expiresAt, now), lt(passwordResets.createdAt, capWindowStart)))
+    .returning({ id: passwordResets.id });
   return deleted.length;
 }

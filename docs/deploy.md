@@ -63,7 +63,7 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 1. `GET https://back-stack.vercel.app/api/v1/health` returns `db: "connected"`.
 2. Open `https://back-stack.vercel.app/register` and create an account.
-3. Open a lesson, press Complete, and check that XP increases and a reload keeps it.
+3. Open a lesson, press Complete, and check that it shows as completed and a reload keeps it.
 4. In devtools, check that `bs_session` belongs to `back-stack.vercel.app` and has `HttpOnly`, `Secure` and `SameSite=Lax`.
 5. Sign out. `/learn` shows the signed-out state, and a reload does not restore the session.
 6. Try a wrong password 11 times from one browser. The 11th attempt gets 429, and a different network can still try.
@@ -73,3 +73,20 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 - **2026-12-05:** steps 1–5 passed on the live site with a throwaway account, which was deleted afterwards. A second throwaway-account run confirmed that made-up lesson slugs get 404 and award no XP.
 - **2026-12-05, step 6:** passed on the live site. Ten wrong passwords got 401 and the eleventh got 429, with `x-ratelimit-source: visitor` on every response. The "different network" half was covered by unit tests and a local run, because the test machine has no second address.
 - **Known limitation:** rate-limit counters live in the API's memory, so they reset whenever Render restarts or redeploys the API, including after it sleeps. One reset happened mid-test, during a deploy.
+
+## Deploying the web redesign (onboarding, skip mode, password reset)
+
+Do these in order. Merging to `main` triggers both deploys (Render and Vercel), so step 1 must happen before the merge. Nothing here is done by the build; the owner runs the migration.
+
+1. **Run migration `0001` on Neon before merging to `main`.** The file is `apps/api/drizzle/0001_onboarding_skips_resets.sql`. Run it with the Neon **direct** (unpooled) URL, as in step 3 above (`npm run db:migrate --workspace=@backstack/api`). The new API reads the tables and columns it adds, so deploying it first would make `/learn`, `/welcome` and sign-in fail.
+2. **Let the Render API go live first, then check it.** After the merge, wait for the Render deploy to finish and check that `GET https://backstack.onrender.com/api/v1/auth/password/status` returns JSON (`{"resetAvailable":false}`), not a 404 page. This proves the new API is serving.
+3. **Only then let Vercel deploy the web app** (or redeploy it if it built first). The new web app expects the new API; with an old API it cannot show reset, skip or onboarding correctly.
+
+Settings to check on Render before the merge:
+
+- **`NODE_ENV=production`.** Confirm `NODE_ENV=production` is set in the Render dashboard. The API also refuses the console mailer whenever Render's own `RENDER` variable is set, so live password-reset links are never printed to the logs; with no email provider, the reset page shows "temporarily unavailable" and no link is written anywhere.
+- **Node 22.18 or newer.** The API imports the shared TypeScript package (`packages/shared`) directly and relies on Node's built-in type stripping, which is on by default from 22.18. The repo pins Node 24 in `engines`, which satisfies this. Keep `packages/shared` as a real workspace directory: do not copy it into `node_modules` or publish it, because type stripping does not run on files under `node_modules`.
+- **Leave `EMAIL_API_KEY` and `EMAIL_FROM` unset** until the domain and an email provider exist. They are reserved: `pickMailer` returns no mailer in production whatever their value, so reset stays "temporarily unavailable" until a real provider mailer is added.
+- **Nothing new on Vercel.** No new env vars, no new build settings.
+
+Before the first release after this change, check on a local API that `npm run build -w @backstack/api` and then `node -e 'import("./dist/app.js").then(() => console.log("ok"))'` from `apps/api` prints `ok`.

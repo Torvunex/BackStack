@@ -1,0 +1,554 @@
+---
+slug: "11-sign-in-and-protecting-routes"
+order: 11
+section: 4
+title:
+  en: "Sign-in and protecting routes"
+summary: "Build POST /login that issues a random token, store only its hash, protect /notes with a Bearer token, and show each user only their own notes."
+estimatedMinutes: 15
+challenges: ["06-protected-notes"]
+quiz:
+  - q: "Why does the sessions table store the SHA-256 hash of the token and not the token?"
+    options: ["So the token is shorter and easier to store","Because Postgres cannot store random text in a column","So a copy of the database holds no working tokens"]
+    answer: 2
+    why: "The server only needs to recognise a token when it comes back. It hashes the incoming token and compares hashes, so the real token exists only in the client's hands."
+  - q: "Why can the token use a fast hash (SHA-256) when passwords need a slow one (argon2)?"
+    options: ["A token is 32 random bytes nobody can guess, but passwords are guessable","Tokens are not important, so weak protection is fine","SHA-256 is slower than argon2, so it is safer for tokens"]
+    answer: 0
+    why: "Slow hashing protects weak, guessable secrets. A random 32-byte token has far too many possibilities to guess, so a fast hash is enough and keeps every request quick."
+  - q: "A user signs in with an unknown email, and another with a known email but a wrong password. What should the server answer?"
+    options: ["401 with 'No such email' for the first and 401 with 'Wrong password' for the second","401 with the same message, 'Wrong email or password', for both","404 for the first and 401 for the second"]
+    answer: 1
+    why: "Different messages let anyone test which emails have an account. One message gives an attacker nothing."
+  - q: "User B asks for GET /notes/5, and note 5 belongs to user A. Why answer 404 and not 403?"
+    options: ["403 is only used by servers that have no database","404 is faster for the server to send than 403","404 does not reveal that note 5 exists, so B learns nothing"]
+    answer: 2
+    why: "403 says 'it exists, but not for you'. 404 gives the same answer as for a note that never existed. Note ids are public guesses, so the less they confirm, the better."
+---
+
+**Goal:** build `POST /login` that issues a random token, store only the hash of the token, protect `/notes` so that it needs `Authorization: Bearer <token>`, and show each user only their own notes.
+
+In T10 people can create an account. Now they must prove who they are, and your server must remember it, because HTTP forgets everything between requests.
+
+## The plan
+
+1. The user sends their email and password to `POST /login`.
+2. The server finds the user, checks the password against the stored argon2 hash, and creates a **session**: a random **token**, saved in the `sessions` table with an expiry.
+3. The server sends the token back once. The client keeps it.
+4. On every later request the client sends the header `Authorization: Bearer <token>`.
+5. A **guard** on the server looks the token up. No valid token: `401`. A valid one: the server knows the user, and the route can use `user_id`.
+
+Foundation lesson 8 used a cookie to carry the token. APIs used by apps and scripts usually send it in the `Authorization` header instead, which is what you build here. The server side is the same idea.
+
+## Making the token
+
+A token must be impossible to guess. Do not build one from the time or the user id. Ask the operating system for random bytes:
+
+<Code node>
+
+```ts
+import { randomBytes } from "node:crypto";
+
+const token = randomBytes(32).toString("hex");
+```
+
+</Code>
+
+<Code python>
+
+```python
+import secrets
+
+token = secrets.token_hex(32)
+```
+
+</Code>
+
+That is 32 random bytes written as 64 hex characters, for example `9f2c...e41a`. There are more possibilities than any computer could ever try. Do not use `Math.random()` or Python's `random` module for this: they are not made for secrets.
+
+## Storing only a hash of the token
+
+If the `sessions` table held the real tokens, then a leaked copy of your database would hand an attacker working sign-ins for everyone. So the table holds only the **SHA-256 hash** of each token (T9 named the column `token_hash`). SHA-256 is a fast one-way hash, built into both languages.
+
+<Code node>
+
+```ts
+import { createHash } from "node:crypto";
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+import hashlib
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+```
+
+</Code>
+
+When a request brings a token, the server hashes it and looks for that hash. The real token is never saved anywhere on the server.
+
+Why is a fast hash fine here when passwords needed slow argon2? A password is chosen by a person, so it can be guessed, and slowness makes each guess costly. A token is 32 random bytes. Nobody can guess it, so there is nothing for slowness to protect, and the guard runs on every request, so it should be quick.
+
+## The new server
+
+Take the T10 server and replace it with this one. It keeps `/health` and `/signup`, and adds `/login`, the guard, and the notes routes.
+
+<Code node>
+
+```ts
+// server.ts
+import { createHash, randomBytes } from "node:crypto";
+import argon2 from "argon2";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { DatabaseError, Pool } from "pg";
+import { z } from "zod";
+
+type User = { id: number; email: string; name: string };
+type Note = { id: number; text: string };
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is not set. Put it in your .env file.");
+}
+
+const pool = new Pool({ connectionString: databaseUrl });
+
+class HttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, "must be an email address");
+
+const signupSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(8).max(200),
+  name: z.string().trim().min(1).max(100),
+});
+
+const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(200),
+});
+
+const createNoteSchema = z.object({
+  text: z.string().trim().min(1).max(500),
+});
+
+function describeProblem(error: z.ZodError): string {
+  const issue = error.issues[0];
+  const where = issue.path.join(".");
+  return where ? `${where}: ${issue.message}` : issue.message;
+}
+
+function parseId(idText: string): number {
+  const id = Number(idText);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) {
+    throw new HttpError(400, "id must be a whole number from 1 to 2147483647");
+  }
+  return id;
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+async function requireLogin(req: Request, res: Response, next: NextFunction) {
+  const header = req.get("Authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+  const result = await pool.query<{ user_id: number }>(
+    "select user_id from sessions where token_hash = $1 and expires_at > now()",
+    [hashToken(token)],
+  );
+  if (token === "" || result.rows.length === 0) {
+    throw new HttpError(401, "Missing or invalid token");
+  }
+  res.locals.userId = result.rows[0].user_id;
+  next();
+}
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.use(express.json());
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.post("/signup", async (req, res) => {
+  const { email, password, name } = signupSchema.parse(req.body);
+  const passwordHash = await argon2.hash(password);
+  try {
+    const result = await pool.query<User>(
+      "insert into users (email, password_hash, name) values ($1, $2, $3) returning id, email, name",
+      [email, passwordHash, name],
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (error instanceof DatabaseError && error.code === "23505") {
+      throw new HttpError(409, "An account with this email already exists");
+    }
+    throw error;
+  }
+});
+
+app.post("/login", async (req, res) => {
+  const { email, password } = loginSchema.parse(req.body);
+  const found = await pool.query<{ id: number; password_hash: string }>(
+    "select id, password_hash from users where email = $1",
+    [email],
+  );
+  const user = found.rows[0];
+  if (!user || !(await argon2.verify(user.password_hash, password))) {
+    throw new HttpError(401, "Wrong email or password");
+  }
+  const token = randomBytes(32).toString("hex");
+  await pool.query(
+    "insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '30 days')",
+    [hashToken(token), user.id],
+  );
+  res.json({ token });
+});
+
+app.use("/notes", requireLogin);
+
+app.get("/notes", async (_req, res) => {
+  const userId: number = res.locals.userId;
+  const result = await pool.query<Note>(
+    "select id, text from notes where user_id = $1 order by id",
+    [userId],
+  );
+  res.json(result.rows);
+});
+
+app.post("/notes", async (req, res) => {
+  const userId: number = res.locals.userId;
+  const { text } = createNoteSchema.parse(req.body);
+  const result = await pool.query<Note>(
+    "insert into notes (user_id, text) values ($1, $2) returning id, text",
+    [userId, text],
+  );
+  res.status(201).json(result.rows[0]);
+});
+
+app.get("/notes/:id", async (req, res) => {
+  const userId: number = res.locals.userId;
+  const id = parseId(req.params.id);
+  const result = await pool.query<Note>(
+    "select id, text from notes where id = $1 and user_id = $2",
+    [id, userId],
+  );
+  if (result.rows.length === 0) {
+    throw new HttpError(404, "Note not found");
+  }
+  res.json(result.rows[0]);
+});
+
+app.use((_req, res) => {
+  res.status(404).json({ error: "Not Found" });
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+  if (error instanceof z.ZodError) {
+    res.status(400).json({ error: describeProblem(error) });
+    return;
+  }
+  if (error instanceof SyntaxError) {
+    res.status(400).json({ error: "Request body is not valid JSON" });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import hashlib
+import os
+import secrets
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+from pydantic import BaseModel, StringConstraints
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+load_dotenv()
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise SystemExit("DATABASE_URL is not set. Put it in your .env file.")
+
+app = FastAPI()
+hasher = PasswordHasher()
+
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    ),
+]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class SignupBody(BaseModel):
+    email: Email
+    password: Annotated[str, StringConstraints(min_length=8, max_length=200)]
+    name: Name
+
+
+class LoginBody(BaseModel):
+    email: Email
+    password: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class NoteCreate(BaseModel):
+    text: NoteText
+
+
+def connect():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def current_user_id(authorization: Annotated[str | None, Header()] = None) -> int:
+    token = ""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[len("Bearer "):].strip()
+    with connect() as conn:
+        session = conn.execute(
+            "select user_id from sessions where token_hash = %s and expires_at > now()",
+            (hash_token(token),),
+        ).fetchone()
+    if token == "" or session is None:
+        raise HTTPException(status_code=401, detail="Missing or invalid token")
+    return session["user_id"]
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(_request: Request, error: StarletteHTTPException):
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(_request: Request, error: RequestValidationError):
+    problem = error.errors()[0]
+    where = ".".join(str(part) for part in problem["loc"][1:])
+    message = f"{where}: {problem['msg']}" if where else problem["msg"]
+    return JSONResponse(status_code=400, content={"error": message})
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/signup", status_code=201)
+def signup(body: SignupBody):
+    password_hash = hasher.hash(body.password)
+    try:
+        with connect() as conn:
+            return conn.execute(
+                "insert into users (email, password_hash, name) values (%s, %s, %s) returning id, email, name",
+                (body.email, password_hash, body.name),
+            ).fetchone()
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+
+
+@app.post("/login")
+def login(body: LoginBody):
+    with connect() as conn:
+        user = conn.execute(
+            "select id, password_hash from users where email = %s",
+            (body.email,),
+        ).fetchone()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Wrong email or password")
+    try:
+        hasher.verify(user["password_hash"], body.password)
+    except VerifyMismatchError:
+        raise HTTPException(status_code=401, detail="Wrong email or password")
+    token = secrets.token_hex(32)
+    with connect() as conn:
+        conn.execute(
+            "insert into sessions (token_hash, user_id, expires_at) values (%s, %s, now() + interval '30 days')",
+            (hash_token(token), user["id"]),
+        )
+    return {"token": token}
+
+
+@app.get("/notes")
+def list_notes(user_id: Annotated[int, Depends(current_user_id)]):
+    with connect() as conn:
+        return conn.execute(
+            "select id, text from notes where user_id = %s order by id",
+            (user_id,),
+        ).fetchall()
+
+
+@app.post("/notes", status_code=201)
+def create_note(body: NoteCreate, user_id: Annotated[int, Depends(current_user_id)]):
+    with connect() as conn:
+        return conn.execute(
+            "insert into notes (user_id, text) values (%s, %s) returning id, text",
+            (user_id, body.text),
+        ).fetchone()
+
+
+@app.get("/notes/{note_id}")
+def read_note(note_id: int, user_id: Annotated[int, Depends(current_user_id)]):
+    if note_id < 1 or note_id > 2147483647:
+        raise HTTPException(status_code=400, detail="id must be a whole number from 1 to 2147483647")
+    with connect() as conn:
+        note = conn.execute(
+            "select id, text from notes where id = %s and user_id = %s",
+            (note_id, user_id),
+        ).fetchone()
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return note
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+Run it as in T10.
+
+## What the code does
+
+<Only node>
+
+1. **`/login` loads the user by email**, with a placeholder. If there is no such user, or `argon2.verify(hash, password)` says the password does not match, the route throws the same `HttpError(401, "Wrong email or password")`. `verify` takes the stored hash first and the typed password second. It reads the settings and the salt out of the hash text, so you do not have to.
+2. **The token** is made with `randomBytes(32)`, written as hex, and sent in the response. The row saved in `sessions` holds only `hashToken(token)`, the user's id, and `expires_at`, which the database computes as `now() + interval '30 days'`. The real token is sent once and is not saved anywhere on the server.
+3. **`requireLogin` is a middleware**: a function with three parameters, `(req, res, next)`, that runs before the route. It reads the `Authorization` header. If it starts with `Bearer `, the rest is the token. It hashes the token and looks for a session with that hash and `expires_at > now()`, so an expired session counts as no session. When nothing is found it throws a `401`, and the route never runs. When a session is found it stores the user id in `res.locals.userId`, the place Express gives you for values that belong to this one request, and calls `next()` to continue to the route.
+4. **`app.use("/notes", requireLogin)`** puts the guard in front of every route whose path starts with `/notes`. It sits above the notes routes, because Express runs things in the order you write them. A notes route you add later is protected automatically. `/health`, `/signup` and `/login` are not under `/notes`, so anyone can call them.
+5. **Every notes query uses `userId`.** The list has `where user_id = $1`. The insert saves `user_id` with the note. The id the client sends is never trusted as an owner: the owner always comes from the session.
+6. **`GET /notes/:id`** has `where id = $1 and user_id = $2`. For someone else's note, no row matches, so it answers the same `404` as for a note that does not exist. Because Express 5 forwards errors from `async` functions, the throws in a middleware reach the handler.
+
+</Only>
+
+<Only python>
+
+1. **`/login` loads the user by email**, with a placeholder. If there is no such user, or `hasher.verify(hash, password)` says the password does not match, the route raises the same `HTTPException(401, "Wrong email or password")`. `verify` takes the stored hash first and the typed password second. It raises `VerifyMismatchError` for a wrong password, which is why the code catches that one error. It reads the settings and the salt out of the hash text, so you do not have to.
+2. **The token** is made with `secrets.token_hex(32)` and sent in the response. The row saved in `sessions` holds only `hash_token(token)`, the user's id, and `expires_at`, which the database computes as `now() + interval '30 days'`. The real token is sent once and is not saved anywhere on the server.
+3. **`current_user_id` is a dependency.** FastAPI calls a function you list in `Depends(...)` before the route and gives the route its result. This one reads the `Authorization` header (`Header()` tells FastAPI to take the parameter from a header). If it starts with `Bearer `, the rest is the token. It hashes the token and looks for a session with that hash and `expires_at > now()`, so an expired session counts as no session. When nothing is found it raises a `401`, and the route never runs. Otherwise it returns the user's id.
+4. **`user_id: Annotated[int, Depends(current_user_id)]`** in a route's parameters is what protects it. `/health`, `/signup` and `/login` have none, so anyone can call them. Every notes route you add must list `Depends(current_user_id)`; a route without it is open to anyone.
+5. **Every notes query uses `user_id`.** The list has `where user_id = %s`. The insert saves `user_id` with the note. The id the client sends is never trusted as an owner: the owner always comes from the session.
+6. **`GET /notes/{note_id}`** has `where id = %s and user_id = %s`. For someone else's note, no row matches, so it answers the same `404` as for a note that does not exist. A `401` is raised by the dependency before the route body runs, so an unsigned request never reaches the query.
+
+</Only>
+
+## Why one message for both login failures
+
+An unknown email and a wrong password give the same status and the same text, "Wrong email or password". If they differed, anyone could type an email into your login form and learn whether that person has an account. Both failures look identical from outside, so the form tells an attacker nothing.
+
+A small leak remains: a known email takes longer to answer, because the server runs argon2, while an unknown email answers fast. Fixing that needs extra work that is beyond this lesson. It is worth knowing that even careful code leaves small clues like this.
+
+## Why 404 and not 403
+
+Foundation lesson 4 gave `403` the meaning "I know who you are, and you may not do this". It would be correct to say that to user B about user A's note. It would also tell B that note 5 exists and belongs to someone else. Ids are easy to count through, so B could map out how many notes the whole system has and which ids are taken.
+
+With `404` the server answers exactly as for a note that never existed. B learns nothing. So the rule of thumb: when the existence of the thing is itself private, answer `404`. Use `403` when the thing is not secret but an action on it is forbidden, for example a normal user opening an admin page that everyone knows exists. T15 does that.
+
+And `401` is for the missing or bad token, before any of this: "I do not know who you are".
+
+## Call it
+
+Use the curl form for your system from T6. Start the server, then:
+
+```bash
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" -d '{"email":"asha@example.com","password":"correct horse battery","name":"Asha"}'
+curl -i -X POST http://localhost:3000/login -H "Content-Type: application/json" -d '{"email":"asha@example.com","password":"correct horse battery"}'
+curl -i -X POST http://localhost:3000/login -H "Content-Type: application/json" -d '{"email":"asha@example.com","password":"wrong password"}'
+curl -i http://localhost:3000/notes
+```
+
+You should see `201`, then `200` with `{"token":"..."}` (64 hex characters), then `401` with `{"error":"Wrong email or password"}`, then `401` with `{"error":"Missing or invalid token"}`.
+
+Copy the token from the login answer and send it in the header (replace `PASTE_TOKEN_HERE`):
+
+```bash
+curl -i -X POST http://localhost:3000/notes -H "Content-Type: application/json" -H "Authorization: Bearer PASTE_TOKEN_HERE" -d '{"text":"buy rice"}'
+curl -i http://localhost:3000/notes -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -i http://localhost:3000/notes/1 -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+You should see `201` with `{"id":1,"text":"buy rice"}`, then `200` with a list holding that note, then `200` with the note.
+
+Now sign up a second user (`ben@example.com`), log in as Ben and read note 1 with Ben's token. It answers `404` with `{"error":"Note not found"}`. Ben's `GET /notes` is an empty list. Asha's note is invisible to him.
+
+Finally look at the database in the Neon SQL Editor:
+
+```sql
+select token_hash, user_id, expires_at from sessions;
+```
+
+The `token_hash` is not the token you copied, and cannot be turned back into it. The `expires_at` is 30 days away.
+
+## Your challenge
+
+Open `06-protected-notes` in the Lab and read its statement. It asks for the routes from this lesson: sign up, log in, create and list notes with the token, `401` without a token, and `404` for another user's note. It tells you what the judge sends and which statuses and keys it checks. Keep your port from `PORT` and your database from `DATABASE_URL`, as before.
+
+## Try it
+
+1. Make a request to `/notes` with the header `Authorization: Bearer abc`. What do you get? Then send the right token without the word `Bearer`. Why does that fail too?
+2. In the SQL Editor run `update sessions set expires_at = now() - interval '1 minute';`, then call `GET /notes` with your token. What happens, and which part of the guard did that?
+3. Look at every query that touches `notes`. Find the part of each one that keeps users apart. What would happen if you left `and user_id = $2` (`and user_id = %s`) out of `GET /notes/:id`?
+4. Every login adds a row to `sessions`, and old rows are never removed. Write a SQL statement that deletes the sessions that have expired. Run it in the SQL Editor. In a real project you would run it on a schedule.
+5. Log in twice and look at the `sessions` table. How many rows do you have for the user? What does that tell you about signing in on a phone and a laptop?

@@ -1,21 +1,25 @@
 "use client";
 import { useRouter } from "next/navigation";
+import type { ComponentProps } from "react";
 import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 
-export function SignOutButton({ lang }: { lang: Lang }) {
+type Props = { lang: Lang } & Omit<ComponentProps<"button">, "type" | "onClick">;
+
+export function SignOutButton({ lang, className = "text-sm hover:underline", children, ...rest }: Props) {
   const router = useRouter();
   return (
     <button
+      {...rest}
       type="button"
-      className="text-sm hover:underline"
+      className={className}
       onClick={async () => {
         await apiRequest("/api/v1/auth/logout", { method: "POST" }).catch(() => null);
         router.push("/");
         router.refresh();
       }}
     >
-      {t(lang, "nav.signOut")}
+      {children ?? t(lang, "nav.signOut")}
     </button>
   );
 }

@@ -1,0 +1,406 @@
+---
+slug: "07-status-codes-and-errors"
+order: 7
+section: 2
+title:
+  en: "Status codes and errors done right"
+summary: "Answer with 201, 204, 404 and 409 on purpose, and send every error through one handler with one JSON shape."
+estimatedMinutes: 15
+challenges: ["02-echo-json", "03-validate-input", "04-todo-crud"]
+quiz:
+  - q: "A client creates a todo successfully. Which status should the server answer?"
+    options: ["201 Created","200 OK","204 No Content"]
+    answer: 0
+    why: "201 means a new thing was created. 200 also says success, but 201 tells the client more, and clients and tests expect it for creation."
+  - q: "A DELETE worked. What should the server send back?"
+    options: ["404 Not Found","201 Created with the deleted todo","204 No Content, with an empty body"]
+    answer: 2
+    why: "204 means it worked and there is nothing to send. The client does not need the body of something that no longer exists."
+  - q: "A client creates a todo whose title is already used, and your rules say titles must be unique. Which status fits?"
+    options: ["400 Bad Request","404 Not Found","409 Conflict"]
+    answer: 2
+    why: "The request is well formed, but it clashes with what already exists. That is what 409 Conflict means."
+  - q: "Why send every error through one handler?"
+    options: ["It makes the server run a little faster","Every error answers in the same shape, and the code lives in one place","Express and FastAPI will not start without one"]
+    answer: 1
+    why: "With one handler, clients can rely on {\"error\": ...} everywhere, and changing the shape means changing one place instead of every route."
+---
+
+**Goal:** answer with `201`, `204`, `404` and `409` on purpose, send every error through one handler with the shape `{"error": "..."}`, and finish the in-memory todo API.
+
+Your API from T6 works. Two things are still sloppy. Every success answers `200`, even when something was created or deleted. And every route repeats its own error code. In this lesson you fix both.
+
+## Pick the status on purpose
+
+The status code is the first thing a client reads. Use the one that says exactly what happened:
+
+| Status | Name | Use it when |
+|---|---|---|
+| `200` | OK | a read or a change worked and you send data back |
+| `201` | Created | a new thing was created |
+| `204` | No Content | it worked and there is nothing to send back |
+| `400` | Bad Request | the request is wrong: bad body, bad id, bad query |
+| `404` | Not Found | the thing does not exist (or the path does not) |
+| `409` | Conflict | the request is fine, but it clashes with what exists |
+| `500` | Internal Server Error | your server has a bug |
+
+For the todo API that means:
+
+- `POST /todos` answers `201` with the new todo.
+- `DELETE /todos/<id>` answers `204` with an empty body.
+- A todo that does not exist answers `404`.
+- Creating or renaming a todo to a title that another todo already has answers `409`. Titles are compared ignoring upper and lower case: `Buy milk` and `buy MILK` clash.
+- Everything else keeps its status from T6.
+
+Bad input is the client's mistake (`4xx`). `500` means the mistake is yours. Never answer `500` for something the client did.
+
+## One place for errors
+
+Look at T6. Almost every route has a copy of the same few lines: check the id, answer `400`; find the todo, answer `404`. Add a `409` and the copies multiply.
+
+The fix has two parts:
+
+1. When something is wrong, the route **stops** by raising an error that carries a status and a message. It does not build the answer itself.
+2. One **error handler** catches those errors and builds the answer, always as `{"error": "<message>"}`.
+
+Routes become short, and every error looks the same. The handler also catches validation errors and unexpected crashes, so even a bug answers in JSON, not as an HTML page.
+
+## The whole API
+
+Replace your file with this. It is the final version of the todo API.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { z } from "zod";
+
+type Todo = { id: number; title: string; done: boolean };
+
+const todos: Todo[] = [];
+let nextId = 1;
+
+class HttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const titleSchema = z.string().trim().min(1).max(200);
+
+const createTodoSchema = z.object({
+  title: titleSchema,
+});
+
+const updateTodoSchema = z.object({
+  title: titleSchema.optional(),
+  done: z.boolean().optional(),
+});
+
+function describeProblem(error: z.ZodError): string {
+  const issue = error.issues[0];
+  const where = issue.path.join(".");
+  return where ? `${where}: ${issue.message}` : issue.message;
+}
+
+function parseId(idText: string): number {
+  const id = Number(idText);
+  if (!Number.isInteger(id)) {
+    throw new HttpError(400, "id must be a whole number");
+  }
+  return id;
+}
+
+function getTodo(id: number): Todo {
+  const todo = todos.find((item) => item.id === id);
+  if (!todo) {
+    throw new HttpError(404, "Todo not found");
+  }
+  return todo;
+}
+
+function ensureTitleFree(title: string, ignoreId: number | null = null): void {
+  const taken = todos.some(
+    (todo) => todo.id !== ignoreId && todo.title.toLowerCase() === title.toLowerCase(),
+  );
+  if (taken) {
+    throw new HttpError(409, "A todo with this title already exists");
+  }
+}
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.use(express.json());
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.get("/todos", (req, res) => {
+  const done = req.query.done;
+  if (done === undefined) {
+    res.json(todos);
+    return;
+  }
+  if (done !== "true" && done !== "false") {
+    throw new HttpError(400, "done must be true or false");
+  }
+  res.json(todos.filter((todo) => todo.done === (done === "true")));
+});
+
+app.get("/todos/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  res.json(getTodo(id));
+});
+
+app.post("/todos", (req, res) => {
+  const { title } = createTodoSchema.parse(req.body);
+  ensureTitleFree(title);
+  const todo: Todo = { id: nextId, title, done: false };
+  nextId += 1;
+  todos.push(todo);
+  res.status(201).json(todo);
+});
+
+app.patch("/todos/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  const changes = updateTodoSchema.parse(req.body);
+  const todo = getTodo(id);
+  if (changes.title !== undefined) {
+    ensureTitleFree(changes.title, todo.id);
+    todo.title = changes.title;
+  }
+  if (changes.done !== undefined) {
+    todo.done = changes.done;
+  }
+  res.json(todo);
+});
+
+app.delete("/todos/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  const todo = getTodo(id);
+  todos.splice(todos.indexOf(todo), 1);
+  res.status(204).end();
+});
+
+app.use(() => {
+  throw new HttpError(404, "Not Found");
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+  if (error instanceof z.ZodError) {
+    res.status(400).json({ error: describeProblem(error) });
+    return;
+  }
+  if (error instanceof SyntaxError) {
+    res.status(400).json({ error: "Request body is not valid JSON" });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StrictBool, StringConstraints
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+app = FastAPI()
+
+todos: list[dict] = []
+next_id = 1
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class TodoCreate(BaseModel):
+    title: Title
+
+
+class TodoUpdate(BaseModel):
+    title: Title | None = None
+    done: StrictBool | None = None
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(_request: Request, error: StarletteHTTPException):
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(_request: Request, error: RequestValidationError):
+    problem = error.errors()[0]
+    where = ".".join(str(part) for part in problem["loc"][1:])
+    message = f"{where}: {problem['msg']}" if where else problem["msg"]
+    return JSONResponse(status_code=400, content={"error": message})
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+def get_todo(todo_id: int) -> dict:
+    for todo in todos:
+        if todo["id"] == todo_id:
+            return todo
+    raise HTTPException(status_code=404, detail="Todo not found")
+
+
+def ensure_title_free(title: str, ignore_id: int | None = None) -> None:
+    for todo in todos:
+        if todo["id"] != ignore_id and todo["title"].lower() == title.lower():
+            raise HTTPException(status_code=409, detail="A todo with this title already exists")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/todos")
+def list_todos(done: bool | None = None):
+    if done is None:
+        return todos
+    return [todo for todo in todos if todo["done"] == done]
+
+
+@app.get("/todos/{todo_id}")
+def read_todo(todo_id: int):
+    return get_todo(todo_id)
+
+
+@app.post("/todos", status_code=201)
+def create_todo(body: TodoCreate):
+    global next_id
+    ensure_title_free(body.title)
+    todo = {"id": next_id, "title": body.title, "done": False}
+    next_id += 1
+    todos.append(todo)
+    return todo
+
+
+@app.patch("/todos/{todo_id}")
+def update_todo(todo_id: int, body: TodoUpdate):
+    todo = get_todo(todo_id)
+    if body.title is not None:
+        ensure_title_free(body.title, todo["id"])
+        todo["title"] = body.title
+    if body.done is not None:
+        todo["done"] = body.done
+    return todo
+
+
+@app.delete("/todos/{todo_id}", status_code=204)
+def delete_todo(todo_id: int):
+    todo = get_todo(todo_id)
+    todos.remove(todo)
+    return Response(status_code=204)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+## What changed
+
+<Only node>
+
+1. **`HttpError`** is a small `class`, a template for making objects. It is an `Error` that also carries a `status`. `throw new HttpError(404, "Todo not found")` stops the function right there, like a `return` that says "this went wrong". A route that throws sends nothing itself.
+2. **Helpers that throw.** `parseId`, `getTodo` and `ensureTitleFree` check something and throw if it is wrong. That is why the routes are shorter than in T6: `res.json(getTodo(id))` either finds the todo or stops with a `404`.
+3. **`parse` instead of `safeParse`.** `createTodoSchema.parse(req.body)` returns the clean data or throws a `ZodError`. The handler turns that into a `400`.
+4. **`201` and `204`.** `res.status(201).json(todo)` for creation. `res.status(204).end()` sends no body at all.
+5. **The `409` check.** `todos.some(...)` is true if any todo has the same title in lowercase, other than the todo being renamed. Without the `ignoreId` part, saving a todo with its own title would clash with itself.
+6. **The 404 for unknown paths.** `app.use(...)` with no path runs for any request that no route answered. It must come after all routes. It throws a `404`, so an unknown path answers `{"error": "Not Found"}` instead of an HTML page.
+7. **The error handler.** A function with **four** parameters, `(error, req, res, next)`, is how Express recognises an error handler. It must come last. It answers in one shape for each kind of error: your `HttpError`s, a `ZodError`, a broken JSON body (which is a `SyntaxError`), and anything else as `500`. For a surprise, it logs the error for you and does not show the details to the client.
+
+Express 5 sends an error to the error handler when a route throws, and also when an `async` route (one that waits for something, as database routes will in Section 3) throws or fails. You do not need `try`/`catch` in each route.
+
+</Only>
+
+<Only python>
+
+1. **`HTTPException`** is FastAPI's way to stop with a status. `raise HTTPException(status_code=404, detail="Todo not found")` stops the function right there, like a `return` that says "this went wrong". `raise` is how Python signals an error: it is what the `except` part in T3 catches. A route that raises sends nothing itself.
+2. **Helpers that raise.** `get_todo` and `ensure_title_free` check something and raise if it is wrong. That is why the routes are shorter than in T6: `return get_todo(todo_id)` either finds the todo or stops with a `404`.
+3. **One handler per kind of error.** FastAPI's default error bodies look like `{"detail": ...}`. The file adds three handlers so that every error answers `{"error": ...}`:
+   - for `HTTPException`: it uses the exception's status and puts its `detail` in `error`. It is registered for Starlette's `HTTPException` (Starlette is the toolkit under FastAPI) because that also catches the `404` FastAPI gives an unknown path. An unknown path answers `{"error": "Not Found"}`.
+   - for `RequestValidationError`: the `400` handler from T6.
+   - for `Exception`: any bug nobody expected answers `500` and does not show details to the client. The server still prints the error in the terminal.
+4. **`201` and `204`.** `status_code=201` in the decorator sets the status for creation. A route that deletes returns `Response(status_code=204)`, which has no body.
+5. **The `409` check.** `ensure_title_free` loops over the todos and raises if any other todo has the same title in lowercase. Without the `ignore_id` part, saving a todo with its own title would clash with itself.
+
+</Only>
+
+Now the whole API answers in one shape. A client can handle any failure with the same code: read the status, then read `error`.
+
+## Call it
+
+Start the server and try each case. Use the curl form for your system from T6 (on PowerShell: `curl.exe`, and `\"` inside the JSON).
+
+```bash
+curl -i -X POST http://localhost:3000/todos -H "Content-Type: application/json" -d '{"title":"Buy milk"}'
+curl -i -X POST http://localhost:3000/todos -H "Content-Type: application/json" -d '{"title":"buy MILK"}'
+curl -i http://localhost:3000/todos
+curl -i -X PATCH http://localhost:3000/todos/1 -H "Content-Type: application/json" -d '{"done":true}'
+curl -i http://localhost:3000/todos/99
+curl -i -X DELETE http://localhost:3000/todos/1
+curl -i http://localhost:3000/nope
+```
+
+You should see, in order:
+
+- `201` with the new todo.
+- `409` with `{"error":"A todo with this title already exists"}`.
+- `200` with a list that has one todo.
+- `200` with the todo, now `done` true.
+- `404` with `{"error":"Todo not found"}`.
+- `204` with no body.
+- `404` with `{"error":"Not Found"}`.
+
+Also send a bad body, like `{"title":""}`, to see `400`, and `GET /todos?done=true`.
+
+## Your challenges
+
+You now know everything the three Lab challenges of this section ask for:
+
+- **02-echo-json**: read a JSON body and send it back.
+- **03-validate-input**: accept good input and answer bad input with `400` and `{"error": "..."}`.
+- **04-todo-crud**: the todo API from this lesson.
+
+Open each in the Lab and read its statement. It says exactly which routes, statuses and bodies are checked, and your port must still come from `PORT`. The todo API above is the model for the last one.
+
+## Try it
+
+1. Run every call from the list above and check each status against the table at the top.
+2. Create two todos with different titles, then `PATCH` the second one to the title of the first. What do you get? Then `PATCH` it to its own title. Why is that fine?
+3. Send `PATCH /todos/99` with a bad body, then with a good body. Which error comes first, and why does the order matter?
+4. Add a new route `DELETE /todos` that removes every todo and answers `204`. (Hint: `todos.length = 0` in Node, `todos.clear()` in Python.) Does it need any error handling? Why or why not?

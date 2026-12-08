@@ -2,15 +2,33 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiRequest, safeNext, type ApiUser } from "@/lib/api";
+import { apiRequest, type ApiUser } from "@/lib/api";
+import { afterAuthPath } from "@/lib/access";
 import { applyPrefCookies } from "@/lib/prefs";
-import { parseLang, parseTheme, t, type Lang } from "@/lib/i18n";
+import { parseTheme, t, type Lang } from "@/lib/i18n";
+import { Button, PAGE_NAV } from "./ui/Button";
 
-export function AuthForm({ lang, mode, next }: { lang: Lang; mode: "login" | "register"; next?: string }) {
+/** Shared look for the auth pages' inputs. */
+export const fieldClass =
+  "ring-focus mt-1.5 w-full rounded-lg border border-border-strong bg-transparent px-3 py-2 text-sm text-fg transition-colors placeholder:text-subtle hover:border-subtle";
+
+export function AuthForm({
+  lang,
+  mode,
+  next,
+  resetDone = false,
+}: {
+  lang: Lang;
+  mode: "login" | "register";
+  next?: string;
+  resetDone?: boolean;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const register = mode === "register";
+  // The other form keeps the destination, so a visitor who switches still lands where they were going.
+  const otherHref = `${register ? "/login" : "/register"}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -33,27 +51,31 @@ export function AuthForm({ lang, mode, next }: { lang: Lang; mode: "login" | "re
     if (res.status === 400) return setError(t(lang, "auth.error.input"));
     if (res.status === 429) return setError(t(lang, "auth.error.rate"));
     if (!res.ok || !res.data) return setError(t(lang, "auth.error.generic"));
-    // A returning user's saved language and theme win over this browser's defaults.
-    if (!register) applyPrefCookies({ language: parseLang(res.data.user.language), theme: parseTheme(res.data.user.theme) });
-    router.push(safeNext(next));
+    // A returning user's saved theme wins over this browser's default.
+    if (!register) applyPrefCookies({ theme: parseTheme(res.data.user.theme) });
+    router.push(afterAuthPath(res.data.user, next));
     router.refresh();
   }
 
-  const field = "mt-1 w-full rounded border border-neutral-300 bg-transparent px-3 py-2 dark:border-neutral-700";
   return (
-    <form onSubmit={onSubmit} className="mx-auto max-w-sm space-y-4">
-      <h1 className="text-2xl font-bold">{t(lang, register ? "auth.registerTitle" : "auth.signInTitle")}</h1>
+    <form onSubmit={onSubmit} className="mx-auto mt-6 max-w-sm space-y-4 rounded-[var(--radius-lg)] border border-border bg-surface p-6 shadow-sm">
+      <h1 className="text-2xl font-bold tracking-tight">{t(lang, register ? "auth.registerTitle" : "auth.signInTitle")}</h1>
+      {resetDone && !register ? (
+        <p role="status" className="rounded-lg border border-accent px-3 py-2 text-sm text-accent-text">
+          {t(lang, "auth.resetDone")}
+        </p>
+      ) : null}
       {register ? (
-        <label className="block text-sm">
+        <label className="block text-sm font-medium">
           {t(lang, "auth.displayName")}
-          <input name="displayName" required maxLength={60} autoComplete="name" className={field} />
+          <input name="displayName" required maxLength={60} autoComplete="name" className={fieldClass} />
         </label>
       ) : null}
-      <label className="block text-sm">
+      <label className="block text-sm font-medium">
         {t(lang, "auth.email")}
-        <input name="email" type="email" required maxLength={254} autoComplete="email" className={field} />
+        <input name="email" type="email" required maxLength={254} autoComplete="email" className={fieldClass} />
       </label>
-      <label className="block text-sm">
+      <label className="block text-sm font-medium">
         {t(lang, "auth.password")}
         <input
           name="password"
@@ -62,19 +84,34 @@ export function AuthForm({ lang, mode, next }: { lang: Lang; mode: "login" | "re
           minLength={register ? 10 : undefined}
           maxLength={128}
           autoComplete={register ? "new-password" : "current-password"}
-          className={field}
+          className={fieldClass}
         />
-        {register ? <span className="text-xs text-neutral-500">{t(lang, "auth.passwordHint")}</span> : null}
+        {register ? <span className="mt-1 block text-xs font-normal text-subtle">{t(lang, "auth.passwordHint")}</span> : null}
       </label>
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
-      <button type="submit" disabled={busy} className="w-full rounded bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700 disabled:opacity-60">
+      {!register ? (
+        <p className="text-sm">
+          <Link href="/forgot-password" transitionTypes={[PAGE_NAV]} className="ring-focus text-muted underline underline-offset-4 hover:text-fg">
+            {t(lang, "auth.forgotLink")}
+          </Link>
+        </p>
+      ) : null}
+      {error ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+      <Button type="submit" variant="primary" loading={busy} className="w-full">
         {t(lang, register ? "auth.submitRegister" : "auth.submitSignIn")}
-      </button>
-      <p className="text-sm">
-        {t(lang, register ? "auth.haveAccount" : "auth.noAccount")}{" "}
-        <Link className="underline" href={register ? "/login" : "/register"}>
-          {t(lang, register ? "nav.signIn" : "nav.register")}
-        </Link>
+      </Button>
+      <p className="text-sm text-muted">
+        {register ? (
+          <>
+            {t(lang, "auth.haveAccount")}{" "}
+            <Link className="ring-focus text-fg underline underline-offset-4" transitionTypes={[PAGE_NAV]} href={otherHref}>
+              {t(lang, "nav.signIn")}
+            </Link>
+          </>
+        ) : (
+          <Link className="ring-focus text-fg underline underline-offset-4" transitionTypes={[PAGE_NAV]} href={otherHref}>
+            {t(lang, "auth.newHere")}
+          </Link>
+        )}
       </p>
     </form>
   );

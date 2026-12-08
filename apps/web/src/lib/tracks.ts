@@ -1,0 +1,88 @@
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+import { trackLessonMetaSchema, type TrackLessonMeta } from "@backstack/shared";
+import { SLUG_RE, assertUniqueOrder, defaultContentRoot, parseFrontmatter, readIfExists } from "./content";
+
+const tracksDir = (root: string) => path.join(root, "tracks");
+const fileFor = (root: string, slug: string) => path.join(tracksDir(root), slug, "en.mdx");
+const parseMeta = (file: string, raw: string, dirSlug: string) =>
+  parseFrontmatter(trackLessonMetaSchema, file, raw, dirSlug);
+
+export async function listTrackLessons(root = defaultContentRoot()): Promise<TrackLessonMeta[]> {
+  const entries = await readdir(tracksDir(root), { withFileTypes: true });
+  const lessons: TrackLessonMeta[] = [];
+  for (const entry of entries.filter((e) => e.isDirectory())) {
+    const file = fileFor(root, entry.name);
+    const raw = await readIfExists(file);
+    if (raw === null) throw new Error(`Lesson "${entry.name}" is missing its required file ${file}`);
+    lessons.push(parseMeta(file, raw, entry.name).meta);
+  }
+  assertUniqueOrder(lessons);
+  return lessons.sort((a, b) => a.order - b.order);
+}
+
+export async function getTrackLesson(
+  slug: string,
+  root = defaultContentRoot(),
+): Promise<{ meta: TrackLessonMeta; source: string } | null> {
+  if (!SLUG_RE.test(slug)) return null; // also blocks path traversal
+  const file = fileFor(root, slug);
+  const raw = await readIfExists(file);
+  if (raw === null) return null;
+  const { meta, body } = parseMeta(file, raw, slug);
+  return { meta, source: body };
+}
+
+/**
+ * Check that every `<Code node>` block is followed (blank lines only) by a `<Code python>` block,
+ * that no `<Code python>` block stands alone, and that `<Only x>` uses node or python.
+ * Returns one message per problem, each naming the 1-based line; empty when fine.
+ */
+export function findCodePairProblems(source: string): string[] {
+  const lines = source.split(/\r?\n/);
+  const problems: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    const only = /^<Only (\w+)>$/.exec(line);
+    if (only) {
+      if (only[1] !== "node" && only[1] !== "python") {
+        problems.push(`line ${i + 1}: <Only ${only[1]}> must be <Only node> or <Only python>`);
+      }
+      i++;
+      continue;
+    }
+    const code = /^<Code (node|python)>$/.exec(line);
+    if (!code) {
+      i++;
+      continue;
+    }
+    const start = i;
+    let end = i + 1;
+    while (end < lines.length && lines[end].trim() !== "</Code>") end++;
+    if (end >= lines.length) {
+      problems.push(`line ${start + 1}: <Code ${code[1]}> is never closed`);
+      break;
+    }
+    if (code[1] === "python") {
+      problems.push(`line ${start + 1}: <Code python> must directly follow a <Code node> block`);
+      i = end + 1;
+      continue;
+    }
+    let next = end + 1;
+    while (next < lines.length && lines[next].trim() === "") next++;
+    if (next >= lines.length || lines[next].trim() !== "<Code python>") {
+      problems.push(`line ${start + 1}: <Code node> block must be followed by a <Code python> block`);
+      i = end + 1;
+      continue;
+    }
+    let pyEnd = next + 1;
+    while (pyEnd < lines.length && lines[pyEnd].trim() !== "</Code>") pyEnd++;
+    if (pyEnd >= lines.length) {
+      problems.push(`line ${next + 1}: <Code python> is never closed`);
+      break;
+    }
+    i = pyEnd + 1;
+  }
+  return problems;
+}

@@ -1,40 +1,77 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
 import { listLessons } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
-import { getProgress } from "@/lib/session";
+import { getProgress, getSession } from "@/lib/session";
+import { isFree, lessonLink, welcomeRedirect } from "@/lib/access";
+import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
 import { t } from "@/lib/i18n";
+import { Button } from "@/components/ui/Button";
+import { LessonRow } from "@/components/course/LessonRow";
+import { SkipMode } from "@/components/course/SkipMode";
+import { mapNotices } from "@/components/course/mapNotices";
 
-export default async function Learn() {
+export default async function Learn({ searchParams }: { searchParams: Promise<{ mode?: string | string[] }> }) {
+  const [{ mode }, session] = await Promise.all([searchParams, getSession()]);
+  const welcome = welcomeRedirect(session, "/learn");
+  if (welcome) redirect(welcome);
+
   const [{ lang }, lessons, progress] = await Promise.all([getPrefs(), listLessons(), getProgress()]);
+  const signedOut = session.status === "signedOut";
   const done = new Set(progress?.completed ?? []);
+  const { banner, progressNote, signedInBar, skipping } = mapNotices(session, progress, mode);
+  const stateOf = rowStates(lessons, progress);
+
   return (
-    <section>
-      <h1 className="text-3xl font-bold">{t(lang, "learn.title")}</h1>
-      <p className="mt-2 text-neutral-600 dark:text-neutral-400">{t(lang, "learn.subtitle")}</p>
-      {progress ? (
-        <p className="mt-4 text-sm">
-          🔥 {t(lang, "learn.streak")}: <strong>{progress.streak}</strong> · {done.size}/{lessons.length} {t(lang, "learn.done").toLowerCase()}
-        </p>
-      ) : null}
-      <ol className="mt-6 space-y-3">
-        {lessons.map((l) => (
-          <li key={l.slug}>
-            <Link
-              href={`/learn/${l.slug}`}
-              className="block rounded border border-neutral-200 p-4 hover:border-emerald-500 dark:border-neutral-800"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-medium">{(lang === "bn" && l.title.bn) || l.title.en}</span>
-                <span className="shrink-0 text-xs text-neutral-500">
-                  {done.has(l.slug) ? `✓ ${t(lang, "learn.done")} · ` : ""}
-                  {t(lang, "learn.minutes", { n: l.estimatedMinutes })}
-                </span>
-              </div>
-              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{l.summary}</p>
-            </Link>
-          </li>
-        ))}
-      </ol>
+    <section className="mx-auto max-w-3xl">
+      <h1 className="text-[26px] font-bold text-fg">{t(lang, skipping ? "skip.title" : "learn.title")}</h1>
+      <p className="mt-1.5 text-sm text-muted">
+        {skipping
+          ? t(lang, "learn.title")
+          : `${t(lang, "learn.subtitle")} · ${t(lang, "learn.minutes", { n: roundedMinutes(courseMinutes(lessons)) })}`}
+      </p>
+
+      {skipping && progress ? (
+        <div className="mt-5">
+          <SkipMode lang={lang} lessons={lessons} completed={progress.completed} skipped={progress.skipped} />
+        </div>
+      ) : (
+        <>
+          {banner ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-[13px] text-fg">
+              <span>{t(lang, "learn.banner")}</span>
+              <Button variant="primary" size="sm" href="/register?next=/learn">
+                {t(lang, "learn.signUp")}
+              </Button>
+            </div>
+          ) : null}
+          {signedInBar && progress ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+              <span>{t(lang, "learn.progress", { done: done.size, total: lessons.length })}</span>
+              <Button variant="quiet" size="sm" href="/learn?mode=skip">
+                {t(lang, "learn.skipLink")}
+              </Button>
+            </div>
+          ) : null}
+          {progressNote ? (
+            <p role="note" className="mt-5 text-sm text-muted">{t(lang, "learn.progressUnavailable")}</p>
+          ) : null}
+          <ol className="mt-5 border-t border-border">
+            {lessons.map((l, i) => {
+              return (
+                <LessonRow
+                  key={l.slug}
+                  lang={lang}
+                  lesson={l}
+                  index={i}
+                  state={stateOf(l.slug)}
+                  href={lessonLink(l.slug, signedOut)}
+                  free={signedOut && isFree(l.slug)}
+                />
+              );
+            })}
+          </ol>
+        </>
+      )}
     </section>
   );
 }

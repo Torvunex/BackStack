@@ -1,0 +1,332 @@
+---
+slug: "05-routes-and-methods"
+order: 5
+section: 2
+title:
+  en: "Routes and methods"
+summary: "Map GET, POST, PATCH and DELETE to a todo list, and use path and query parameters."
+estimatedMinutes: 14
+quiz:
+  - q: "Which method and path should delete the todo with id 3?"
+    options: ["GET /todos/3","POST /todos/3","DELETE /todos/3"]
+    answer: 2
+    why: "DELETE means remove. The id 3 goes in the path, because it names one specific todo."
+  - q: "In the URL /todos?done=true, what is done=true?"
+    options: ["A query parameter that filters the list","A path parameter that picks one todo","A request body"]
+    answer: 0
+    why: "Everything after the ? is the query string. It is used for optional extras like filters. A path parameter is part of the path itself, like the 3 in /todos/3."
+  - q: "You stop your server and start it again. What happened to the todos you added?"
+    options: ["They are still there, because the server saved them when it stopped","They were saved in a file called todos.json next to the server","They are gone, because they lived only in the memory of the running program"]
+    answer: 2
+    why: "An in-memory list disappears when the program stops. Section 3 stores data in a database so it survives restarts."
+  - q: "Which method changes only some fields of an existing todo?"
+    options: ["GET","PATCH","DELETE"]
+    answer: 1
+    why: "PATCH sends only the fields that change. POST creates a new item."
+---
+
+**Goal:** build the routes of a todo list API: list, read, create, change and delete, using path parameters (`/todos/1`) and a query parameter (`?done=true`).
+
+In T4 you wrote one route. A real API has many. Over the next three lessons you will build one API and finish it: a todo list that lives in the memory of your program. In this lesson you build the routes. T6 teaches the server to read what the client sends, and T7 makes its answers precise.
+
+## Methods say what you want to do
+
+Every request has a **method** and a **path**. The path says which thing. The method says what to do with it. For a todo list:
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/todos` | list all todos |
+| `GET` | `/todos/<id>` | read one todo |
+| `POST` | `/todos` | create a todo |
+| `PATCH` | `/todos/<id>` | change some fields of a todo |
+| `DELETE` | `/todos/<id>` | delete a todo |
+
+The same path can do different things with different methods. `GET /todos/1` reads todo 1, and `DELETE /todos/1` deletes it.
+
+There is also `PUT`, which replaces a whole item. This course uses `PATCH`, which changes only the fields you send.
+
+## What a todo looks like
+
+Each todo is a JSON object with three keys:
+
+```json
+{ "id": 1, "title": "Learn routes", "done": false }
+```
+
+`id` is a number the server picks. `title` is text. `done` is `true` or `false`. A list of todos is a JSON list of these objects.
+
+## Set up the project
+
+Make a new folder called `todo-api` and open it in VS Code with a terminal, as in T4. Set it up the same way as `health-server`:
+
+<Code node>
+
+```bash
+npm init -y
+npm install express
+npm install -D tsx @types/node @types/express
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+```
+
+</Code>
+
+<Only node>
+
+Copy `tsconfig.json` from your `hello` folder into this folder too.
+
+</Only>
+
+<Only python>
+
+Activate the environment as in T1, then run `pip install fastapi uvicorn`.
+
+</Only>
+
+## Write the routes
+
+This is the whole file for this lesson. It keeps the todos in a list. The `POST` and `PATCH` routes are there, but they only answer "not implemented yet" (status `501`), because they need the request body, which comes in T6.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+
+type Todo = { id: number; title: string; done: boolean };
+
+const todos: Todo[] = [
+  { id: 1, title: "Learn routes", done: true },
+  { id: 2, title: "Build a todo API", done: false },
+];
+
+function findTodo(idText: string): Todo | undefined {
+  const id = Number(idText);
+  return todos.find((todo) => todo.id === id);
+}
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.get("/todos", (req, res) => {
+  const done = req.query.done;
+  if (done === "true") {
+    res.json(todos.filter((todo) => todo.done));
+    return;
+  }
+  if (done === "false") {
+    res.json(todos.filter((todo) => !todo.done));
+    return;
+  }
+  res.json(todos);
+});
+
+app.get("/todos/:id", (req, res) => {
+  const todo = findTodo(req.params.id);
+  if (!todo) {
+    res.status(404).json({ error: "Todo not found" });
+    return;
+  }
+  res.json(todo);
+});
+
+app.post("/todos", (_req, res) => {
+  res.status(501).json({ error: "Not implemented yet" });
+});
+
+app.patch("/todos/:id", (_req, res) => {
+  res.status(501).json({ error: "Not implemented yet" });
+});
+
+app.delete("/todos/:id", (req, res) => {
+  const todo = findTodo(req.params.id);
+  if (!todo) {
+    res.status(404).json({ error: "Todo not found" });
+    return;
+  }
+  todos.splice(todos.indexOf(todo), 1);
+  res.json(todo);
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+
+app = FastAPI()
+
+todos: list[dict] = [
+    {"id": 1, "title": "Learn routes", "done": True},
+    {"id": 2, "title": "Build a todo API", "done": False},
+]
+
+
+def find_todo(todo_id: int):
+    for todo in todos:
+        if todo["id"] == todo_id:
+            return todo
+    return None
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/todos")
+def list_todos(done: bool | None = None):
+    if done is None:
+        return todos
+    return [todo for todo in todos if todo["done"] == done]
+
+
+@app.get("/todos/{todo_id}")
+def get_todo(todo_id: int):
+    todo = find_todo(todo_id)
+    if todo is None:
+        return JSONResponse(status_code=404, content={"error": "Todo not found"})
+    return todo
+
+
+@app.post("/todos")
+def create_todo():
+    return JSONResponse(status_code=501, content={"error": "Not implemented yet"})
+
+
+@app.patch("/todos/{todo_id}")
+def update_todo(todo_id: int):
+    return JSONResponse(status_code=501, content={"error": "Not implemented yet"})
+
+
+@app.delete("/todos/{todo_id}")
+def delete_todo(todo_id: int):
+    todo = find_todo(todo_id)
+    if todo is None:
+        return JSONResponse(status_code=404, content={"error": "Todo not found"})
+    todos.remove(todo)
+    return todo
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+The `/health` route is still there from T4. Now read the new parts.
+
+## Path parameters
+
+A **path parameter** is a part of the path that changes, like the `1` in `/todos/1`. You mark it in the route and the framework hands you its value.
+
+<Only node>
+
+1. `"/todos/:id"` has a colon. `:id` means "any value goes here, call it `id`". For `/todos/2`, `req.params.id` is the text `"2"`.
+2. Parts of a URL always arrive as text. `Number(idText)` turns `"2"` into the number `2`, so it can be compared with a todo's `id`.
+3. `todos.find(...)` looks through the list and returns the first todo for which the little function says `true`, or `undefined` if there is none. `(todo) => todo.id === id` is a small function with no name: it gets one todo and answers true or false.
+4. `type Todo = { ... }` gives a name to the shape of a todo, so your editor can check it. It does not exist when the program runs.
+5. To delete, `todos.indexOf(todo)` gives the position of the todo in the list, and `todos.splice(position, 1)` cuts out one item at that position.
+
+</Only>
+
+<Only python>
+
+1. `"/todos/{todo_id}"` has curly braces. `{todo_id}` means "any value goes here, call it `todo_id`".
+2. The function takes a parameter with the same name: `def get_todo(todo_id: int)`. FastAPI passes the value in, and the `: int` type hint makes it turn the text `"2"` into the number `2`. Here the type hint does real work.
+3. `find_todo` loops over the list and returns the first todo with a matching id, or `None` (Python's "nothing") if there is none.
+4. `todos: list[dict]` is a type hint saying "a list of dicts". It documents the code and does not change what it does.
+5. To delete, `todos.remove(todo)` takes that item out of the list.
+
+</Only>
+
+<Only python>
+
+If you ask for `/todos/abc`, FastAPI cannot turn `abc` into a number and answers `422`. That is not what we want. T6 fixes it.
+
+</Only>
+
+## A query parameter
+
+A **query parameter** comes after a `?` at the end of the URL, as `name=value`. It is for optional extras, such as a filter. `GET /todos` lists everything. `GET /todos?done=true` lists only the finished todos.
+
+<Only node>
+
+`req.query.done` holds the text after `done=`, or `undefined` if the URL has no `done`. The route checks for `"true"` and `"false"` and uses `todos.filter(...)`, which keeps only the todos for which the little function says `true`. Anything else lists everything. (T6 rejects bad values.)
+
+</Only>
+
+<Only python>
+
+`done: bool | None = None` is a parameter that is not part of the path, so FastAPI reads it from the query string. The type means "a true or false value, or nothing". `= None` makes it optional. FastAPI turns `true` and `false` into real booleans (it also accepts `1`, `0`, `yes` and `no`). The line `[todo for todo in todos if todo["done"] == done]` builds a new list that keeps only the todos where `done` matches.
+
+</Only>
+
+Path or query? Use the path for "which thing" (`/todos/2`). Use the query for "how to list them" (`?done=true`).
+
+## Status codes you used
+
+You already know `200` (success) and `404` (not found) from T4. Two more appeared:
+
+- A missing todo answers `404` with a JSON message: `{"error": "Todo not found"}`.
+- The two unfinished routes answer `501 Not Implemented`: the route exists, but the server cannot do it yet.
+
+<Only node>
+
+`res.status(404).json(...)` sets the status first, then sends the body. The `return;` after it stops the function, so the route never sends two answers.
+
+</Only>
+
+<Only python>
+
+`JSONResponse(status_code=404, content=...)` is a response with a status you choose. When a function just returns a dict, FastAPI uses `200`.
+
+</Only>
+
+T7 covers status codes properly.
+
+## Run it and call it
+
+Start the server (`npx tsx server.ts` or `python main.py`) and use a second terminal. On Windows PowerShell, type `curl.exe` instead of `curl`.
+
+```bash
+curl http://localhost:3000/todos
+curl "http://localhost:3000/todos?done=true"
+curl -i http://localhost:3000/todos/2
+curl -i http://localhost:3000/todos/99
+curl -i -X DELETE http://localhost:3000/todos/1
+curl http://localhost:3000/todos
+```
+
+The quotes around the second URL matter: the `?` has a special meaning in some terminals.
+
+`-X DELETE` tells curl which method to use. Without `-X`, curl sends `GET`. Todo 99 does not exist, so you should get `404`. The `DELETE` answers with the todo it removed, and then todo 1 is gone from the list. (T7 changes what `DELETE` answers with.)
+
+## Try it
+
+1. Call `GET /todos` and `GET /todos?done=false`. Which todos come back for each?
+2. Delete todo 1, list the todos, then stop the server with Ctrl+C and start it again. List again. What happened, and why?
+3. Call `POST /todos` and `PATCH /todos/2` with `curl -i -X POST ...` and `curl -i -X PATCH ...`. What status do you get?
+4. Add a third todo to the starting list in the code, restart, and read it with `GET /todos/3`.

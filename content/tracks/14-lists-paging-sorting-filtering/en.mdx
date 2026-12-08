@@ -1,0 +1,441 @@
+---
+slug: "14-lists-paging-sorting-filtering"
+order: 14
+section: 6
+title:
+  en: "Lists: paging, sorting, filtering"
+summary: "Return a long list of notes in pages with a cursor, sort it by an allowed column only, filter it with ?q=, and keep every query parameterised."
+estimatedMinutes: 15
+quiz:
+  - q: "A client asks for GET /notes?sort=password. What should your API do?"
+    options: ["Sort by the password column, because the client asked for it","Ignore the parameter and return the list in any order","Answer 400, because only the sorts you listed are allowed"]
+    answer: 2
+    why: "The client may only choose from a short list you wrote down. The sort name is never pasted into the SQL, so an unknown name is simply a bad request."
+  - q: "Why does the server ask the database for limit + 1 rows when the client asked for limit rows?"
+    options: ["The extra row shows whether a next page exists, and is not sent to the client","Because the first row is always skipped","To make the query slower on purpose"]
+    answer: 0
+    why: "If the database returns more rows than the page size, there is more data after this page, so a cursor for the next page is needed. If not, next is null."
+  - q: "What is the main problem with paging by skipping rows (offset), compared with a cursor?"
+    options: ["Offset cannot be used with a limit","When rows change while someone is paging, pages shift and items repeat or vanish","Offset only works with numbers"]
+    answer: 1
+    why: "A cursor says 'continue after this exact row', so changes before that row do not move the page. 'Skip 20 rows' means something different every time the table changes."
+  - q: "The user types q=50% into the search box. Why does the code put backslashes in front of % and _ before using ilike?"
+    options: ["So that the search runs faster on big tables","Because % and _ are wildcards in ilike, and the user wants those characters themselves","To protect against SQL injection, which the placeholder does not stop"]
+    answer: 1
+    why: "The placeholder already stops SQL injection. But inside a pattern, % means 'anything' and _ means 'any one character', so they must be escaped to be searched for literally."
+---
+
+**Goal:** return the notes in pages with `?limit=` and `?cursor=`, sort with `?sort=` (only the sorts you allow), filter with `?q=`, and say how to get the next page.
+
+This is the first lesson of Section 6, "Going further". These are things almost every real API needs. They all build on the notes API you finished in T13.
+
+**Do this section on its own Git branch.** The track exam judges the notes API as it was at the end of T13, where `GET /notes` returns a plain list. This lesson changes that answer. In your project folder, run `git switch -c going-further` (and commit your T13 work first if you did not). To go back to the exam version later, run `git switch main`. If you did not use Git, copy your whole project folder and work in the copy.
+
+## Why not return everything
+
+So far `GET /notes` returns every note the user has. With ten notes that is fine. With ten thousand it is a huge answer: slow to build, slow to send, and the phone that receives it has to hold all of it in memory. Nobody reads ten thousand notes at once anyway.
+
+So a list route should return **one page** at a time, and tell the client how to ask for the next one. It should also let the client choose the order, and search.
+
+## The new request and answer
+
+`GET /notes` accepts four optional query parameters:
+
+| Parameter | Meaning | Allowed | Default |
+|---|---|---|---|
+| `limit` | notes per page | a whole number from 1 to 50 | `20` |
+| `cursor` | where the next page starts | a value you got from a previous answer | the first page |
+| `sort` | the order | `created_at` (oldest first) or `-created_at` (newest first) | `created_at` |
+| `q` | only notes whose text contains this | 1 to 100 characters | no filter |
+
+Anything else (`limit=0`, `limit=51`, `limit=abc`, `sort=password`, a broken `cursor`) is a `400` with `{"error": "..."}`, as in T6.
+
+The answer changes shape. Instead of a bare list, it is an object:
+
+```json
+{
+  "items": [
+    { "id": 1, "text": "buy rice" },
+    { "id": 2, "text": "call Rina" }
+  ],
+  "next": "eyJ0IjoxNzY0OTI4ODAwMTIzNDU2LCJpIjoyfQ"
+}
+```
+
+`items` is this page. `next` is the **cursor** for the following page, or `null` when there is no following page. The client keeps calling `GET /notes?cursor=<next>` until `next` is `null`. Putting the list inside an object also gives you room to add more keys later without breaking anyone (T16 explains why that matters).
+
+## Pages: skip or continue?
+
+The first idea most people have is `limit 20 offset 40`: "skip 40 rows, return 20". It works, with two problems. The database still has to walk past the 40 skipped rows, so deep pages get slower. And while someone is paging, other changes shift everything: if a note before their position is deleted, every later note moves one place up, and the reader never sees one of them. If one is added, the reader sees a note twice.
+
+A better way is **keyset paging**: the cursor says "continue after this exact note". The query is `where` the note comes after the last one the client saw, in the sort order. The database jumps straight there, and changes before that point move nothing.
+
+"After" needs a precise meaning. Notes are sorted by `created_at`, but two notes can have exactly the same `created_at`. So the order is `created_at`, and for equal times `id`. In SQL you compare both at once:
+
+```sql
+(created_at, id) > (last_created_at, last_id)
+```
+
+That reads: "created later than the last note, or at the same time with a bigger id". For `-created_at` (newest first) you reverse the sort and use `<`.
+
+## The cursor
+
+The cursor must carry two things from the last note of the page: its time and its id. The server turns them into one short text, and reads them back from the next request:
+
+1. Write them as a small JSON object, for example `{"t":1764928800123456,"i":2}`. Here `t` is the time as a whole number of **microseconds** since 1970 (microseconds, because that is how precisely Postgres stores `timestamptz`; a rounded time could land on the wrong side of a note and repeat or skip it).
+2. Encode it as **base64url**: text made of letters, digits, `-` and `_`, safe to put in a URL.
+
+The client treats the cursor as an **opaque** string: it does not look inside, it only sends it back. That leaves you free to change what is inside later. It is not a secret, though. Anyone can decode it, so it must never contain anything private, and **you must never trust it**. A client can send any text as a cursor, so the server decodes it, checks the numbers are in range, and answers `400` when anything is wrong. And because the query is always `where user_id = $1 and ...`, even a forged cursor can only point somewhere inside the user's own notes.
+
+## Sort and filter safely
+
+You cannot use a placeholder for a column name or for `asc`/`desc`. So how do you let a client choose the order? **You never use the client's text in the SQL at all.** The code checks `sort` against the two allowed values. Then it picks one of two fixed pieces of SQL that you wrote yourself. A client that sends `sort=password` never gets past the check.
+
+The same rule covers the whole query. The code builds the `where` part from fixed pieces that you wrote, plus numbered placeholders (`$2`, `$3`, ...). Every value from the client (`q`, the cursor numbers, `limit`) goes into the list of parameters, never into the SQL text.
+
+For `?q=` the condition is:
+
+```sql
+text ilike '%' || $2 || '%'
+```
+
+`ilike` is `like` that ignores upper and lower case. The `%` signs mean "anything", so this finds notes that contain the search text anywhere. The `||` joins text together. The search text is a parameter, so a quote in it cannot break out of the query. One more detail: inside an `ilike` pattern, `%` and `_` are wildcards, and `\` is the escape character. If someone searches for `50%`, they want the characters `50%`. So the code puts a backslash in front of each `\`, `%` and `_` in the search text first.
+
+## The code
+
+Work in your T13 project. You change only how `GET /notes` works. Everything else stays.
+
+<Code node>
+
+```ts
+// app.ts: add these near your other schemas and helper functions
+
+type NoteRow = { id: number; text: string; created_at: Date };
+type ListedRow = NoteRow & { created_us: string };
+
+const MAX_CURSOR_TIME = 4102444800000000; // the year 2100, in microseconds
+
+const listQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z.string().max(300).optional(),
+  q: z.string().min(1).max(100).optional(),
+  sort: z.enum(["created_at", "-created_at"]).default("created_at"),
+});
+
+const cursorSchema = z.object({
+  t: z.number().int().min(0).max(MAX_CURSOR_TIME),
+  i: z.number().int().min(1).max(2147483647),
+});
+
+function encodeCursor(row: ListedRow): string {
+  const data = { t: Number(row.created_us), i: row.id };
+  return Buffer.from(JSON.stringify(data)).toString("base64url");
+}
+
+function decodeCursor(cursor: string): { t: number; i: number } {
+  try {
+    return cursorSchema.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")));
+  } catch {
+    throw new HttpError(400, "cursor is not valid");
+  }
+}
+
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, "\\$&");
+}
+
+function toNote(row: NoteRow): Note {
+  return { id: row.id, text: row.text };
+}
+
+async function listNotes(userId: number, rawQuery: unknown) {
+  const { limit, cursor, q, sort } = listQuerySchema.parse(rawQuery);
+  const descending = sort === "-created_at";
+
+  const params: unknown[] = [userId];
+  let where = "user_id = $1";
+  if (q !== undefined) {
+    params.push(escapeLike(q));
+    where += ` and text ilike '%' || $${params.length} || '%'`;
+  }
+  if (cursor !== undefined) {
+    const after = decodeCursor(cursor);
+    params.push(after.t, after.i);
+    const compare = descending ? "<" : ">";
+    where +=
+      ` and (created_at, id) ${compare}` +
+      ` (timestamptz 'epoch' + $${params.length - 1}::bigint * interval '1 microsecond', $${params.length})`;
+  }
+  params.push(limit + 1);
+
+  const order = descending ? "created_at desc, id desc" : "created_at, id";
+  const result = await pool.query<ListedRow>(
+    `select id, text, created_at, (extract(epoch from created_at) * 1000000)::bigint as created_us
+     from notes where ${where} order by ${order} limit $${params.length}`,
+    params,
+  );
+
+  const hasMore = result.rows.length > limit;
+  const rows = result.rows.slice(0, limit);
+  const next = hasMore ? encodeCursor(rows[rows.length - 1]) : null;
+  return { rows, next };
+}
+```
+
+Now replace the old `app.get("/notes", ...)` route (the one that ran `select id, text from notes where user_id = $1 order by id`) with:
+
+```ts
+app.get("/notes", async (req, res) => {
+  const page = await listNotes(res.locals.userId, req.query);
+  res.json({ items: page.rows.map(toNote), next: page.next });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: add these imports at the top, with the others
+import base64
+import json
+from typing import Literal
+
+# change this existing import to include Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+```
+
+```python
+# main.py: add these near your other helper functions
+
+MAX_CURSOR_TIME = 4102444800000000  # the year 2100, in microseconds
+
+
+def list_params(
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    cursor: Annotated[str | None, Query(max_length=300)] = None,
+    q: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    sort: Literal["created_at", "-created_at"] = "created_at",
+) -> dict:
+    return {"limit": limit, "cursor": cursor, "q": q, "sort": sort}
+
+
+def encode_cursor(row: dict) -> str:
+    data = {"t": row["created_us"], "i": row["id"]}
+    text = json.dumps(data, separators=(",", ":"))
+    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[int, int]:
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        t, i = data["t"], data["i"]
+        valid = type(t) is int and type(i) is int and 0 <= t <= MAX_CURSOR_TIME and 1 <= i <= 2147483647
+    except (ValueError, KeyError, TypeError):
+        valid = False
+    if not valid:
+        raise HTTPException(status_code=400, detail="cursor is not valid")
+    return t, i
+
+
+def escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def to_note(row: dict) -> dict:
+    return {"id": row["id"], "text": row["text"]}
+
+
+def find_notes_page(user_id: int, params: dict) -> tuple[list[dict], str | None]:
+    limit = params["limit"]
+    descending = params["sort"] == "-created_at"
+
+    args: list = [user_id]
+    where = "user_id = %s"
+    if params["q"] is not None:
+        args.append(escape_like(params["q"]))
+        where += " and text ilike '%%' || %s || '%%'"
+    if params["cursor"] is not None:
+        t, i = decode_cursor(params["cursor"])
+        args.extend([t, i])
+        compare = "<" if descending else ">"
+        where += (
+            f" and (created_at, id) {compare}"
+            " (timestamptz 'epoch' + %s::bigint * interval '1 microsecond', %s)"
+        )
+    args.append(limit + 1)
+
+    order = "created_at desc, id desc" if descending else "created_at, id"
+    with connect() as conn:
+        rows = conn.execute(
+            "select id, text, created_at, (extract(epoch from created_at) * 1000000)::bigint as created_us "
+            f"from notes where {where} order by {order} limit %s",
+            args,
+        ).fetchall()
+
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1]) if has_more else None
+    return rows, next_cursor
+```
+
+Now replace the old `@app.get("/notes")` route (the one that ran `select id, text from notes where user_id = %s order by id`) with:
+
+```python
+@app.get("/notes")
+def list_notes(
+    user_id: Annotated[int, Depends(current_user_id)],
+    params: Annotated[dict, Depends(list_params)],
+):
+    rows, next_cursor = find_notes_page(user_id, params)
+    return {"items": [to_note(row) for row in rows], "next": next_cursor}
+```
+
+</Code>
+
+## What the code does
+
+<Only node>
+
+1. **`listQuerySchema`** checks the query string like the body schemas of T6. `z.coerce.number()` turns the text `"20"` into the number `20` (everything in a URL is text), `.int().min(1).max(50)` enforces the range, and `.default(20)` fills in a missing `limit`. `z.enum([...])` accepts only the two sorts. A failed check is a `ZodError`, which your error handler already turns into a `400`.
+2. **`encodeCursor` and `decodeCursor`.** `Buffer.from(...).toString("base64url")` turns text into base64url, and the other direction turns it back. Decoding can fail in two ways: the text is not JSON, or the JSON has the wrong shape or numbers out of range. Both land in the `catch`, and both give `400 cursor is not valid`.
+3. **`listNotes` builds the query step by step.** `params` starts with the user id, which is `$1`. Each condition adds its values to `params` and uses the number of the new placeholder, `$${params.length}`. (Inside a template string, the first `$` is plain text and `${...}` inserts the number.) The only things glued into the SQL text are the fixed pieces you wrote: `and text ilike ...`, the `<` or `>` chosen from `descending`, and the `order by` chosen from `descending`. No text from the client is ever in the SQL.
+4. **`timestamptz 'epoch' + $2::bigint * interval '1 microsecond'`** turns the cursor's whole number back into an exact time: the start of 1970 plus that many microseconds. The select does the opposite with `extract(epoch from created_at) * 1000000`. The database does both conversions, so no precision is lost on the way through JavaScript. The `pg` library returns a `bigint` as text, so `created_us` is a string, and `Number(...)` turns it into a number for the cursor.
+5. **`limit + 1`.** The query asks for one row more than the page size. If that extra row arrives, there is a next page: `hasMore` is true, the extra row is cut off with `slice(0, limit)`, and the cursor is made from the **last row that is kept**. If it does not arrive, `next` is `null`.
+6. **The route** passes `req.query` to `listNotes` with the user id from the session, and sends `{ items, next }`. The `where user_id = $1` is still the first condition of every query, so each user pages only through their own notes.
+
+</Only>
+
+<Only python>
+
+1. **`list_params` is a dependency** that declares the four query parameters. `Query(ge=1, le=50)` means "greater than or equal to 1 and less than or equal to 50". FastAPI turns the text `"20"` into the number `20` because of the `int` type, and uses the default when the parameter is missing. `Literal["created_at", "-created_at"]` accepts only those two sorts. A failed check goes to your `RequestValidationError` handler, which answers `400`.
+2. **`encode_cursor` and `decode_cursor`.** `base64.urlsafe_b64encode` makes base64url text. It adds `=` signs at the end that URLs do not need, so the code removes them with `rstrip("=")` and puts the right number back before decoding. Decoding can fail in several ways: the text is not valid, it is not JSON, a key is missing, or a number is out of range. All of them end in `400 cursor is not valid`.
+3. **`find_notes_page` builds the query step by step.** `args` starts with the user id. Each condition adds its values to `args` and its own `%s` placeholders to the SQL. The only things glued into the SQL text are the fixed pieces you wrote: the `ilike` condition, the `<` or `>` chosen from `descending`, and the `order by` chosen from `descending`. No text from the client is ever in the SQL. The `%%` inside the SQL means a literal `%`, because psycopg uses a single `%` for placeholders.
+4. **`timestamptz 'epoch' + %s::bigint * interval '1 microsecond'`** turns the cursor's whole number back into an exact time: the start of 1970 plus that many microseconds. The select does the opposite with `extract(epoch from created_at) * 1000000`. The database does both conversions, so no precision is lost on the way through Python.
+5. **`limit + 1`.** The query asks for one row more than the page size. If that extra row arrives, there is a next page: `has_more` is true, the extra row is cut off with `rows[:limit]`, and the cursor is made from the **last row that is kept**. If it does not arrive, `next` is `None`, which becomes JSON `null`.
+6. **The route** takes the user id from `current_user_id` and the checked parameters from `list_params`, and answers `{"items": ..., "next": ...}`. The `where user_id = %s` is still the first condition of every query, so each user pages only through their own notes. The `401` from `current_user_id` still comes first.
+
+</Only>
+
+## Call it
+
+Start the server and sign in as in T11 (replace `PASTE_TOKEN_HERE`). Make five notes:
+
+```bash
+curl -i -X POST http://localhost:3000/notes -H "Content-Type: application/json" -H "Authorization: Bearer PASTE_TOKEN_HERE" -d '{"text":"buy rice"}'
+```
+
+Repeat it with other texts (`call Rina`, `pay rent`, `Rice recipe`, `50% sale`). Then:
+
+```bash
+curl -i "http://localhost:3000/notes?limit=2" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+You get `200` with two items and a `next` value. Copy it and ask for the next page (replace `PASTE_NEXT_HERE`):
+
+```bash
+curl -i "http://localhost:3000/notes?limit=2&cursor=PASTE_NEXT_HERE" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+Two more notes, and another `next`. One more request with that cursor returns the last note and `"next":null`. Now try the other options:
+
+```bash
+curl -i "http://localhost:3000/notes?sort=-created_at&limit=2" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -i "http://localhost:3000/notes?q=rice" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -i "http://localhost:3000/notes?sort=password" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -i "http://localhost:3000/notes?limit=100" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -i "http://localhost:3000/notes?cursor=hello" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+The first one lists the newest notes first. The second finds `buy rice` and `Rice recipe` (upper and lower case do not matter). The last three each answer `400` with an `{"error": "..."}` body. If a URL with `?` and `&` does not work in your terminal, keep the quotes around it.
+
+## Update your tests
+
+The shape of `GET /notes` changed, so your T12 tests must change with it. That is what tests are for: they tell you exactly what you changed. In the test "saves and lists a note for the signed-in user", the list check becomes:
+
+<Code node>
+
+```ts
+// app.test.ts
+expect(list.body).toEqual({ items: [{ id: 1, text: "buy rice" }], next: null });
+```
+
+</Code>
+
+<Code python>
+
+```python
+# test_api.py
+assert listed.json() == {"items": [{"id": 1, "text": "buy rice"}], "next": None}
+```
+
+</Code>
+
+And a new test that walks through all the pages:
+
+<Code node>
+
+```ts
+// app.test.ts
+describe("GET /notes paging", () => {
+  it("returns every note once, in pages, and rejects a bad sort", async () => {
+    const token = await signUpAndLogIn("asha@example.com");
+    for (const text of ["one", "two", "three", "four", "five"]) {
+      await request(app).post("/notes").set("Authorization", `Bearer ${token}`).send({ text });
+    }
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const url: string = cursor ? `/notes?limit=2&cursor=${cursor}` : "/notes?limit=2";
+      const res = await request(app).get(url).set("Authorization", `Bearer ${token}`);
+      expect(res.status).toBe(200);
+      seen.push(...res.body.items.map((note: { text: string }) => note.text));
+      cursor = res.body.next;
+    } while (cursor);
+    expect(seen).toEqual(["one", "two", "three", "four", "five"]);
+
+    const bad = await request(app).get("/notes?sort=password").set("Authorization", `Bearer ${token}`);
+    expect(bad.status).toBe(400);
+  });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# test_api.py
+def test_paging_returns_every_note_once_and_rejects_a_bad_sort(client):
+    token = sign_up_and_log_in(client, "asha@example.com")
+    for text in ["one", "two", "three", "four", "five"]:
+        client.post("/notes", json={"text": text}, headers=auth(token))
+
+    seen = []
+    cursor = None
+    while True:
+        url = f"/notes?limit=2&cursor={cursor}" if cursor else "/notes?limit=2"
+        response = client.get(url, headers=auth(token))
+        assert response.status_code == 200
+        seen.extend(note["text"] for note in response.json()["items"])
+        cursor = response.json()["next"]
+        if cursor is None:
+            break
+    assert seen == ["one", "two", "three", "four", "five"]
+
+    bad = client.get("/notes?sort=password", headers=auth(token))
+    assert bad.status_code == 400
+```
+
+</Code>
+
+Run the tests. With real data you would also add an index to the database to keep this query fast when a user has many thousands of notes. That is a new migration file, like T9's `002`, and it is beyond this lesson.
+
+## Try it
+
+1. Ask for `?limit=0`, `?limit=51`, `?limit=abc` and `?limit=` (empty). What does each answer? Which line of your code decides each one?
+2. Page through your notes with `?limit=1`. Between two requests, create a new note in another terminal. Does the reader see it? Does any note appear twice? Compare with what `offset` paging would do.
+3. Decode a cursor. In Node run `Buffer.from("PASTE_NEXT_HERE", "base64url").toString()`, in Python run `import base64; print(base64.urlsafe_b64decode("PASTE_NEXT_HERE" + "=="))`. What is inside? Why is it acceptable that anyone can read it?
+4. Search for `q=50%` and then `q=%`. Remove the call to `escapeLike` (`escape_like`) and search `q=%` again. What changes, and why is that wrong?
+5. Make a second user and some notes for them. Take a cursor from the first user and use it with the second user's token. What do you get, and why can the cursor not leak anything?

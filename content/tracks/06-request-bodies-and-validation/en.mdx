@@ -1,0 +1,443 @@
+---
+slug: "06-request-bodies-and-validation"
+order: 6
+section: 2
+title:
+  en: "Request bodies and validation"
+summary: "Read JSON bodies, check them with Zod or Pydantic, and answer bad input with 400 and a JSON error."
+estimatedMinutes: 15
+quiz:
+  - q: "A client sends {\"title\": 5} to a route that needs the title to be text. What should the server answer?"
+    options: ["201 Created","404 Not Found","400 Bad Request with a JSON error"]
+    answer: 2
+    why: "The request itself is wrong, so the client made the mistake. 400 means bad request. 404 is for things that do not exist."
+  - q: "Why does the server validate input even if the website's form already checks it?"
+    options: ["Anyone can send requests without the form, for example with curl","Forms never work in a browser","Validation makes the server faster"]
+    answer: 0
+    why: "The server cannot trust anything that arrives over the network. Checks in the browser help users, but only checks on the server protect your data."
+  - q: "What does the header Content-Type: application/json tell the server?"
+    options: ["That the server must answer in JSON","That the body of the request is JSON text","That the request is safe"]
+    answer: 1
+    why: "The header describes the body. The server uses it to decide how to read the body."
+  - q: "In this course, which is the shape of an error answer?"
+    options: ["{\"error\": \"title: ...\"} with a 4xx status","Plain text with status 200","An HTML page"]
+    answer: 0
+    why: "Every error answer is JSON with an error key, and the status code says what kind of error it is. Clients can then handle errors the same way everywhere."
+---
+
+**Goal:** read a JSON request body, check it with a schema (Zod for Node, Pydantic for Python), and answer bad input with `400` and `{"error": "..."}`. You will finish `POST` and `PATCH` for your todo API.
+
+In T5 the `POST` and `PATCH` routes answered "not implemented", because they need data from the client. That data travels in the **request body**.
+
+## The request body
+
+A `GET` request asks for something and carries no data. A `POST` or `PATCH` request carries a body: the data to create or change something. You usually send it as JSON, along with the header `Content-Type: application/json`, which tells the server "the body is JSON".
+
+With curl, you send a body with `-d` and a header with `-H`:
+
+On macOS and Linux:
+
+```bash
+curl -i -X POST http://localhost:3000/todos -H "Content-Type: application/json" -d '{"title":"Buy milk"}'
+```
+
+On Windows PowerShell, the double quotes inside the JSON need a backslash:
+
+```powershell
+curl.exe -i -X POST http://localhost:3000/todos -H "Content-Type: application/json" -d '{\"title\":\"Buy milk\"}'
+```
+
+Keep these two commands handy. You will change the JSON in them several times in this lesson.
+
+## Never trust the input
+
+Anything that arrives over the network can be wrong, by mistake or on purpose. A client may send `{"title": 5}`, an empty title, a title a million characters long, or no body at all. If your code just stores whatever comes in, bad data enters your list and later breaks something else.
+
+So the server **validates** every input: it checks the data against rules before using it. A website form may check too, but anyone can skip the form and call your API directly with curl. Only the server's check protects your data.
+
+When the input is wrong, answer `400 Bad Request` and say what is wrong, in JSON:
+
+```json
+{ "error": "title: String should have at least 1 character" }
+```
+
+The exact words come from the validation library and differ between Node and Python. The status `400` and the `error` key are the same.
+
+## Rules for a todo
+
+- To create a todo: `title` is required, text, with spaces trimmed from both ends, 1 to 200 characters. The server sets `id` and `done` itself.
+- To change a todo: `title` and `done` are both optional. If given, `title` follows the same rules, and `done` must be `true` or `false`. A client cannot change `id`.
+
+## Describe the rules with a schema
+
+A **schema** is a description of the data you accept. The library checks data against it and gives you clean data, or a list of problems. Node uses **Zod**, Python uses **Pydantic**.
+
+<Code node>
+
+```bash
+npm install zod
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install pydantic
+```
+
+</Code>
+
+<Only python>
+
+Pydantic came along with FastAPI, so this command only makes sure it is there.
+
+</Only>
+
+Here are the rules from above as schemas:
+
+<Code node>
+
+```ts
+import { z } from "zod";
+
+const titleSchema = z.string().trim().min(1).max(200);
+
+const createTodoSchema = z.object({
+  title: titleSchema,
+});
+
+const updateTodoSchema = z.object({
+  title: titleSchema.optional(),
+  done: z.boolean().optional(),
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+from typing import Annotated
+
+from pydantic import BaseModel, StrictBool, StringConstraints
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class TodoCreate(BaseModel):
+    title: Title
+
+
+class TodoUpdate(BaseModel):
+    title: Title | None = None
+    done: StrictBool | None = None
+```
+
+</Code>
+
+<Only node>
+
+`z.string().trim().min(1).max(200)` reads left to right: text, trimmed, at least 1 character, at most 200. `.optional()` means the key may be missing. `z.object({ ... })` describes an object with those keys. Keys the client sends that are not in the schema are dropped, so a client cannot sneak in an `id`.
+
+</Only>
+
+<Only python>
+
+A Pydantic **model** is a `class` that lists the fields you accept, with their types. Think of it as a template for a valid body. `Title` is a text type with the same rules as in Node: trimmed, 1 to 200 characters. `| None = None` makes a field optional. `StrictBool` accepts only real `true` and `false`, not `"yes"` or `1`. Fields the client sends that are not in the model are dropped, so a client cannot sneak in an `id`.
+
+</Only>
+
+## Use the schemas in the routes
+
+Here is the whole API so far. Replace your file with it. It adds a body to `POST` and `PATCH`, and it also validates the URL: a todo id that is not a whole number, and a `done` filter that is not `true` or `false`, now answer `400` too.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+import { z } from "zod";
+
+type Todo = { id: number; title: string; done: boolean };
+
+const todos: Todo[] = [];
+let nextId = 1;
+
+const titleSchema = z.string().trim().min(1).max(200);
+
+const createTodoSchema = z.object({
+  title: titleSchema,
+});
+
+const updateTodoSchema = z.object({
+  title: titleSchema.optional(),
+  done: z.boolean().optional(),
+});
+
+function describeProblem(error: z.ZodError): string {
+  const issue = error.issues[0];
+  const where = issue.path.join(".");
+  return where ? `${where}: ${issue.message}` : issue.message;
+}
+
+function parseId(idText: string): number | null {
+  const id = Number(idText);
+  return Number.isInteger(id) ? id : null;
+}
+
+function findTodo(id: number): Todo | undefined {
+  return todos.find((todo) => todo.id === id);
+}
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.use(express.json());
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.get("/todos", (req, res) => {
+  const done = req.query.done;
+  if (done === undefined) {
+    res.json(todos);
+    return;
+  }
+  if (done !== "true" && done !== "false") {
+    res.status(400).json({ error: "done must be true or false" });
+    return;
+  }
+  res.json(todos.filter((todo) => todo.done === (done === "true")));
+});
+
+app.get("/todos/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ error: "id must be a whole number" });
+    return;
+  }
+  const todo = findTodo(id);
+  if (!todo) {
+    res.status(404).json({ error: "Todo not found" });
+    return;
+  }
+  res.json(todo);
+});
+
+app.post("/todos", (req, res) => {
+  const result = createTodoSchema.safeParse(req.body);
+  if (!result.success) {
+    res.status(400).json({ error: describeProblem(result.error) });
+    return;
+  }
+  const todo: Todo = { id: nextId, title: result.data.title, done: false };
+  nextId += 1;
+  todos.push(todo);
+  res.json(todo);
+});
+
+app.patch("/todos/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ error: "id must be a whole number" });
+    return;
+  }
+  const result = updateTodoSchema.safeParse(req.body);
+  if (!result.success) {
+    res.status(400).json({ error: describeProblem(result.error) });
+    return;
+  }
+  const todo = findTodo(id);
+  if (!todo) {
+    res.status(404).json({ error: "Todo not found" });
+    return;
+  }
+  if (result.data.title !== undefined) {
+    todo.title = result.data.title;
+  }
+  if (result.data.done !== undefined) {
+    todo.done = result.data.done;
+  }
+  res.json(todo);
+});
+
+app.delete("/todos/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ error: "id must be a whole number" });
+    return;
+  }
+  const todo = findTodo(id);
+  if (!todo) {
+    res.status(404).json({ error: "Todo not found" });
+    return;
+  }
+  todos.splice(todos.indexOf(todo), 1);
+  res.json(todo);
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StrictBool, StringConstraints
+
+app = FastAPI()
+
+todos: list[dict] = []
+next_id = 1
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class TodoCreate(BaseModel):
+    title: Title
+
+
+class TodoUpdate(BaseModel):
+    title: Title | None = None
+    done: StrictBool | None = None
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(_request: Request, error: RequestValidationError):
+    problem = error.errors()[0]
+    where = ".".join(str(part) for part in problem["loc"][1:])
+    message = f"{where}: {problem['msg']}" if where else problem["msg"]
+    return JSONResponse(status_code=400, content={"error": message})
+
+
+def find_todo(todo_id: int):
+    for todo in todos:
+        if todo["id"] == todo_id:
+            return todo
+    return None
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/todos")
+def list_todos(done: bool | None = None):
+    if done is None:
+        return todos
+    return [todo for todo in todos if todo["done"] == done]
+
+
+@app.get("/todos/{todo_id}")
+def get_todo(todo_id: int):
+    todo = find_todo(todo_id)
+    if todo is None:
+        return JSONResponse(status_code=404, content={"error": "Todo not found"})
+    return todo
+
+
+@app.post("/todos")
+def create_todo(body: TodoCreate):
+    global next_id
+    todo = {"id": next_id, "title": body.title, "done": False}
+    next_id += 1
+    todos.append(todo)
+    return todo
+
+
+@app.patch("/todos/{todo_id}")
+def update_todo(todo_id: int, body: TodoUpdate):
+    todo = find_todo(todo_id)
+    if todo is None:
+        return JSONResponse(status_code=404, content={"error": "Todo not found"})
+    if body.title is not None:
+        todo["title"] = body.title
+    if body.done is not None:
+        todo["done"] = body.done
+    return todo
+
+
+@app.delete("/todos/{todo_id}")
+def delete_todo(todo_id: int):
+    todo = find_todo(todo_id)
+    if todo is None:
+        return JSONResponse(status_code=404, content={"error": "Todo not found"})
+    todos.remove(todo)
+    return todo
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+The two sample todos are gone: the list now starts empty, and a counter hands out ids 1, 2, 3, and so on. An id is never used twice, even after a delete.
+
+Read what is new.
+
+<Only node>
+
+1. `app.use(express.json())` adds a step that runs before your routes. It reads a JSON body and puts the result in `req.body`. Without it, `req.body` would be `undefined`.
+2. `createTodoSchema.safeParse(req.body)` checks the body without throwing. It returns `{ success: true, data }` or `{ success: false, error }`. On failure, the route answers `400` and returns. On success, `result.data` holds the clean data: trimmed, and only the keys in the schema.
+3. `describeProblem` turns the first problem into a short message such as `title: Invalid input: expected string, received number`. `issue.path` says which key is wrong.
+4. `parseId` turns the id text into a number. `Number("abc")` is `NaN`, and `Number.isInteger` is how it spots that. It returns `null` for bad ids.
+5. In `PATCH`, the checks come first (id, then body), and the lookup comes after. A bad request is rejected without looking at the list.
+6. `nextId += 1` is short for `nextId = nextId + 1`.
+
+If the body is not even valid JSON, such as `{bad`, `express.json()` rejects it before your route runs, with an HTML error page. T7 turns that into a JSON error as well.
+
+</Only>
+
+<Only python>
+
+1. In `create_todo(body: TodoCreate)`, a parameter whose type is a Pydantic model is read from the JSON body. FastAPI checks the body against `TodoCreate` before your function runs. If the check fails, your function never runs. If it passes, `body.title` is clean: trimmed, and only the fields in the model.
+2. `todo_id: int` and `done: bool | None` are validated the same way, from the path and the query.
+3. `next_id` lives outside the functions. A function that assigns to it must say `global next_id` first. Without that line, Python would treat `next_id` as a new variable inside the function. `next_id += 1` is short for `next_id = next_id + 1`.
+4. In `PATCH`, `body.title is not None` means "the client sent a title". `None` is Python's "nothing", which a missing field becomes.
+
+</Only>
+
+<Only python>
+
+FastAPI answers failed validation with status `422` and its own `{"detail": [...]}` body. To make both tracks answer the same, the file adds an **exception handler**: a function that FastAPI calls when a `RequestValidationError` happens. The handler takes the first problem from `error.errors()`. Its `loc` says where the problem is, such as `("body", "title")`, and `loc[1:]` skips the first part. It then builds a message like `title: String should have at least 1 character`, and answers `400` with `{"error": ...}`. Copy the `async def` as it is: FastAPI wants error handlers written that way. The handler also catches the `/todos/abc` and `?done=maybe` mistakes, and malformed JSON, so they answer `400` as well.
+
+</Only>
+
+## Try it with curl
+
+Start the server and send these. Use the curl form for your system from the start of the lesson.
+
+1. A good todo: `{"title":"Buy milk"}`. You get the todo back, with `id` 1 and `done` false.
+2. Spaces around the title: `{"title":"  Learn Zod  "}`. The saved title has no spaces at the ends.
+3. Bad bodies, each of which should answer `400`:
+   - `{}` (no title)
+   - `{"title":""}` (empty)
+   - `{"title":5}` (not text)
+4. Change a todo: `curl -i -X PATCH http://localhost:3000/todos/1 -H "Content-Type: application/json" -d '{"done":true}'` (use the PowerShell form on Windows). The todo comes back with `done` true.
+5. A bad change: `{"done":"yes"}` answers `400`, because `"yes"` is text, not `true`.
+6. A bad id: `curl -i http://localhost:3000/todos/abc` answers `400`.
+
+Check each status line, and read each error message. They tell the client exactly what to fix.
+
+## Try it
+
+1. Add a rule: a todo title may not be longer than 100 characters instead of 200. Which line changes? Test it with a long title.
+2. Add an optional field `note` (text, up to 500 characters) to the create and update rules, and store it on the todo. What do you change in the schema, in the route, and in the `Todo` type or dict?
+3. Send a `POST` with no body at all, then a `POST` with `{"title":"x","id":99}`. What do you get? Is the `id` used?
+4. Send `GET /todos?done=maybe` and read the answer.

@@ -1,0 +1,266 @@
+---
+slug: "15-roles-and-access-control"
+order: 15
+section: 6
+title:
+  en: "Roles and access control"
+summary: "Add a role to every user, check it in one reusable place, answer 401 or 403 correctly, and build an admin-only route that lists users without their password hashes."
+estimatedMinutes: 15
+quiz:
+  - q: "A signed-in user without the admin role calls GET /admin/users. Which answer is right?"
+    options: ["401, because they are not allowed to use it","404, so nobody learns that the route exists at all","403, because the server knows who they are and they may not do this"]
+    answer: 2
+    why: "401 means 'I do not know who you are'. This user is known, so the answer is 403. Here 404 would not help: the admin routes of an API are not secret, and a clear 403 helps honest users."
+  - q: "Where should the server get the user's role from, on every request?"
+    options: ["From the database, using the user id found through the session","From a field called role in the request body","From a header called X-Role that the client sends"]
+    answer: 0
+    why: "Everything the client sends can be made up. Only the database is under your control, and reading it each time means a role change takes effect immediately."
+  - q: "Why is the role check one function used by many routes, and not a few lines copied into each route?"
+    options: ["It makes the code run noticeably faster","So the rule lives in one place and a new route cannot forget it","Because the language does not allow an if inside a route"]
+    answer: 1
+    why: "Copied checks drift apart, and one forgotten copy is a hole. A single guard is easy to read, test and fix, and to put in front of a route."
+  - q: "A new user signs up and sends {\"role\": \"admin\"} in the body. What should happen?"
+    options: ["The user becomes an admin, because they asked","The extra key is ignored, and the user gets the default role 'user'","The server answers 500, because the body has a key it does not know"]
+    answer: 1
+    why: "The signup route only reads the keys it knows, and the insert never mentions role, so the database default applies. The only way to become an admin is a change made on the server side."
+---
+
+**Goal:** add a `role` to every user, check it in one reusable place, answer `401` and `403` correctly, and build `GET /admin/users` for admins only.
+
+In T11 you made sure that each user sees only their own notes. That is one kind of **access control**: deciding who may do what. Now you need a second kind. Some actions are not about one user's data at all, like listing all the users. Only the people who run the service may do those. They need a different **role**.
+
+## Two questions, two answers
+
+Access control asks two questions, in this order:
+
+1. **Who are you?** This is **authentication**. T11 built it: the token, and the guard that answers `401` when there is none. The status is `401` even though its name is "Unauthorized". It really means "not authenticated".
+2. **Are you allowed to do this?** This is **authorization**. A known user who is not allowed gets `403 Forbidden`.
+
+| Situation | Answer |
+|---|---|
+| No token, a wrong token or an expired one | `401` |
+| A valid token, but the role is not enough | `403` |
+| A valid token with the right role | the route runs |
+
+Always check in this order. First find out who it is, then check what they may do.
+
+Remember T11's rule of thumb: answer `404` when the existence of the thing is itself private, like someone else's note. An admin route is different. Its address is not a secret, so an honest user who ends up there deserves to hear "forbidden", not "not found".
+
+## A role column
+
+You add the role to the users table, so you need a **migration** (T9): a new numbered file, never an edit of `schema.sql`. Create `003_add_role.sql` in your project folder:
+
+```sql
+-- 003_add_role.sql
+
+alter table users
+  add column role text not null default 'user'
+  check (role in ('user', 'admin'));
+```
+
+- `default 'user'` gives every existing user, and every new one, the role `user`. Nobody becomes an admin by accident.
+- `check (role in ('user', 'admin'))` makes the database itself refuse any other value, such as a typo like `'amdin'`.
+
+Run it as in T9 (`npx tsx --env-file=.env run-sql.ts 003_add_role.sql` or `python run_sql.py 003_add_role.sql`).
+
+Also run it on your **test database**, or the role tests later in this lesson will fail with `column "role" does not exist`. Open the SQL Editor of your `notes-test` project (T12), paste the contents of `003_add_role.sql`, and run it. Node learners can instead run `npx tsx --env-file=.env.test run-sql.ts 003_add_role.sql`.
+
+The signup route does not change. Its `insert` never mentions `role`, so every new user gets the default. This is also why a client cannot make itself an admin: the signup code reads only `email`, `password` and `name`, and ignores any other key in the body.
+
+## Making yourself an admin
+
+There must be a first admin, and it cannot come through the API, because anyone could call it. You make one with **one SQL statement**, in the Neon SQL Editor, where only you can go:
+
+```sql
+update users set role = 'admin' where email = 'asha@example.com';
+```
+
+Use your own email. (`update` changes rows that already exist. The `where` picks which: without it, you would make everybody an admin.) Check it with `select id, email, role from users;`. To remove the power, set the role back to `'user'`.
+
+## One place for the check
+
+The check is a small function that you put in front of any route that needs it. It does these steps:
+
+1. The user is already known: the T11 guard ran first and found the user id from the session.
+2. Read that user's role **from the database**.
+3. If it is not the role the route needs, answer `403`.
+
+The role is read from the database every time. It is **never** taken from the request: not from the body, not from a header, not from a field you added to the token. Everything a client sends can be made up. And because you read the role on every request, taking the admin role away from someone works at once, even if they are still signed in.
+
+<Code node>
+
+```ts
+// app.ts: add after requireLogin
+function requireRole(role: "admin") {
+  return async (_req: Request, res: Response, next: NextFunction) => {
+    const result = await pool.query<{ role: string }>(
+      "select role from users where id = $1",
+      [res.locals.userId],
+    );
+    if (result.rows[0]?.role !== role) {
+      throw new HttpError(403, "You are not allowed to do this");
+    }
+    next();
+  };
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: add after current_user_id
+def require_role(role: str):
+    def check(user_id: Annotated[int, Depends(current_user_id)]) -> int:
+        with connect() as conn:
+            row = conn.execute("select role from users where id = %s", (user_id,)).fetchone()
+        if row is None or row["role"] != role:
+            raise HTTPException(status_code=403, detail="You are not allowed to do this")
+        return user_id
+
+    return check
+```
+
+</Code>
+
+<Only node>
+
+`requireRole("admin")` is a function that **makes** a middleware. You call it once when you write the route, and it returns the `(req, res, next)` function that Express will run, with the wanted role remembered inside. It relies on `res.locals.userId`, so `requireLogin` must come before it. `result.rows[0]?.role` uses `?.`, which gives `undefined` instead of an error when there is no row. Anything other than the wanted role throws the `403`, and the route never runs.
+
+</Only>
+
+<Only python>
+
+`require_role("admin")` is a function that **makes** a dependency. You call it once when you write the route, and it returns the `check` function that FastAPI will run, with the wanted role remembered inside. `check` itself depends on `current_user_id`, so the `401` for a missing token happens first, and only a known user reaches the role check. A `403` raised here goes through your `HTTPException` handler and becomes `{"error": "..."}`, like every other error.
+
+</Only>
+
+## The admin route
+
+`GET /admin/users` lists all users. For each one it returns `id`, `email`, `name` and `role`, and **not** the `password_hash`. A column you do not list in the `select` can never reach the response, even by mistake. Never write `select *` in a route like this.
+
+<Code node>
+
+```ts
+// app.ts: add above the 404 handler
+app.get("/admin/users", requireLogin, requireRole("admin"), async (_req, res) => {
+  const result = await pool.query(
+    "select id, email, name, role from users order by id",
+  );
+  res.json(result.rows);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: add above the __main__ block
+@app.get("/admin/users")
+def admin_users(admin_id: Annotated[int, Depends(require_role("admin"))]):
+    with connect() as conn:
+        return conn.execute(
+            "select id, email, name, role from users order by id",
+        ).fetchall()
+```
+
+</Code>
+
+<Only node>
+
+`app.get` accepts several functions after the path, and runs them in order: `requireLogin`, then `requireRole("admin")`, then your route. If one throws, the ones after it never run. T11 used `app.use("/notes", requireLogin)` to guard a whole group of paths. Here the guards are listed on the route itself, which is clearer for a single admin route.
+
+</Only>
+
+<Only python>
+
+The route lists `Depends(require_role("admin"))` as the one thing it needs. Its value is the user id, which this route does not need, but listing it is what runs the check. As in T11, the dependency is what protects the route: without it the route would be open.
+
+</Only>
+
+## Call it
+
+Start the server. Sign up and log in as `asha@example.com` and as `ben@example.com`, as in T11. Make Asha an admin with the SQL statement above. Then (replace the tokens):
+
+```bash
+curl -i http://localhost:3000/admin/users
+curl -i http://localhost:3000/admin/users -H "Authorization: Bearer BEN_TOKEN"
+curl -i http://localhost:3000/admin/users -H "Authorization: Bearer ASHA_TOKEN"
+```
+
+You should see `401` with `{"error":"Missing or invalid token"}`, then `403` with `{"error":"You are not allowed to do this"}`, then `200` with both users, each with `id`, `email`, `name` and `role`, and no `password_hash`. Notice that Asha did not need to log in again: the role is read from the database on every request.
+
+Now run `update users set role = 'user' where email = 'asha@example.com';` and call the route again with Asha's token. It is `403` at once.
+
+## Test it
+
+Add these three tests to your test file from T12. The helper `signUpAndLogIn` is the one you already have. A test makes someone an admin with a direct database statement, just like you did in the SQL Editor.
+
+<Code node>
+
+```ts
+// app.test.ts
+describe("/admin/users", () => {
+  it("answers 401 without a token", async () => {
+    const res = await request(app).get("/admin/users");
+    expect(res.status).toBe(401);
+  });
+
+  it("answers 403 for a normal user", async () => {
+    const token = await signUpAndLogIn("ben@example.com");
+    const res = await request(app).get("/admin/users").set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "You are not allowed to do this" });
+  });
+
+  it("lists users without password hashes for an admin", async () => {
+    const token = await signUpAndLogIn("asha@example.com");
+    await pool.query("update users set role = 'admin' where email = $1", ["asha@example.com"]);
+    const res = await request(app).get("/admin/users").set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ id: 1, email: "asha@example.com", name: "Test", role: "admin" }]);
+  });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# test_api.py (add "import os" and "import psycopg" at the top of the file)
+def test_admin_users_answers_401_without_a_token(client):
+    assert client.get("/admin/users").status_code == 401
+
+
+def test_admin_users_answers_403_for_a_normal_user(client):
+    token = sign_up_and_log_in(client, "ben@example.com")
+    response = client.get("/admin/users", headers=auth(token))
+    assert response.status_code == 403
+    assert response.json() == {"error": "You are not allowed to do this"}
+
+
+def test_admin_users_lists_users_without_password_hashes_for_an_admin(client):
+    token = sign_up_and_log_in(client, "asha@example.com")
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+        conn.execute("update users set role = 'admin' where email = 'asha@example.com'")
+    response = client.get("/admin/users", headers=auth(token))
+    assert response.status_code == 200
+    assert response.json() == [{"id": 1, "email": "asha@example.com", "name": "Test", "role": "admin"}]
+```
+
+</Code>
+
+## What a role system does not give you
+
+Two roles are enough for this course. Real systems grow past them: many roles, permissions per feature, or "an editor can change this project but not delete it". The lesson stays the same: decide what each role may do, write the check **once**, read the role from your own database, and put the check in front of every route that needs it. The common mistake is the opposite: a guard on the web page but none on the API. Anyone can call your API directly, so the API must check.
+
+## Try it
+
+1. Call `GET /admin/users` with the header `Authorization: Bearer abc`, and then without the header. Which answer is it, and why is it not `403`?
+2. Sign up a new user with the body `{"email":"eve@example.com","password":"correct horse battery","name":"Eve","role":"admin"}`. Then run `select email, role from users;`. What is Eve's role, and which line of your code made sure of it?
+3. Add `requireRole("admin")` (`Depends(require_role("admin"))`) to a second route, `GET /admin/notes/count`, that answers `{"count": <number of all notes>}`. How many lines did the check need?
+4. Try to run `update users set role = 'boss' where id = 1;` in the SQL Editor. What does the database say, and which line of the migration is responsible?
+5. `GET /admin/users` returns every user. What would happen with a million users? Use T14 to page it.

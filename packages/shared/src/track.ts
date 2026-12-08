@@ -1,0 +1,21 @@
+import { z } from "zod";
+import { lessonMetaSchema } from "./lesson.ts";
+
+export const quizQuestionSchema = z
+  .object({
+    q: z.string().min(1),
+    options: z.array(z.string().min(1)).min(2).max(4),
+    answer: z.number().int().nonnegative(),
+    why: z.string().min(1),
+  })
+  .refine((x) => x.answer < x.options.length, { message: "answer must be an index into options", path: ["answer"] });
+
+export type QuizQuestion = z.infer<typeof quizQuestionSchema>;
+
+export const trackLessonMetaSchema = lessonMetaSchema.omit({ videoId: true }).extend({
+  section: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]),
+  challenges: z.array(z.string().min(1)).optional(),
+  quiz: z.array(quizQuestionSchema).min(2).max(4),
+});
+
+export type TrackLessonMeta = z.infer<typeof trackLessonMetaSchema>;

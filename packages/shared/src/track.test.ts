@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { trackLessonMetaSchema } from "./track.ts";
+
+const q = { q: "What?", options: ["a", "b", "c"], answer: 1, why: "Because." };
+const valid = {
+  slug: "t1-hello",
+  order: 1,
+  title: { en: "Hello" },
+  summary: "s",
+  estimatedMinutes: 10,
+  section: 1,
+  quiz: [q, q],
+};
+
+describe("trackLessonMetaSchema", () => {
+  it("parses a valid meta", () => {
+    expect(trackLessonMetaSchema.safeParse(valid).success).toBe(true);
+    expect(trackLessonMetaSchema.safeParse({ ...valid, challenges: ["fizz-buzz"] }).success).toBe(true);
+  });
+  it("rejects a section outside 1..6", () => {
+    expect(trackLessonMetaSchema.safeParse({ ...valid, section: 7 }).success).toBe(false);
+    expect(trackLessonMetaSchema.safeParse({ ...valid, section: 0 }).success).toBe(false);
+  });
+  it("rejects a quiz with 1 question", () => {
+    expect(trackLessonMetaSchema.safeParse({ ...valid, quiz: [q] }).success).toBe(false);
+  });
+  it("rejects a question with 5 options", () => {
+    const five = { ...q, options: ["a", "b", "c", "d", "e"] };
+    expect(trackLessonMetaSchema.safeParse({ ...valid, quiz: [five, q] }).success).toBe(false);
+  });
+  it("rejects an answer index outside the options", () => {
+    expect(trackLessonMetaSchema.safeParse({ ...valid, quiz: [{ ...q, answer: 3 }, q] }).success).toBe(false);
+    expect(trackLessonMetaSchema.safeParse({ ...valid, quiz: [{ ...q, answer: -1 }, q] }).success).toBe(false);
+  });
+  it("rejects an empty challenge slug", () => {
+    expect(trackLessonMetaSchema.safeParse({ ...valid, challenges: [""] }).success).toBe(false);
+  });
+});

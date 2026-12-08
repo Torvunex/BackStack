@@ -8,29 +8,20 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import { FallbackNotice } from "./FallbackNotice";
 import { CompleteControl } from "./CompleteControl";
 import { VideoPlayer } from "./VideoPlayer";
 import { loadLesson } from "@/lib/lessonPage";
-
-describe("FallbackNotice", () => {
-  it("shows only when the lesson fell back to English", () => {
-    expect(renderToStaticMarkup(<FallbackNotice lang="bn" usedFallback />)).toContain('role="note"');
-    expect(renderToStaticMarkup(<FallbackNotice lang="bn" usedFallback={false} />)).toBe("");
-  });
-  it("is localised", () => {
-    const bn = renderToStaticMarkup(<FallbackNotice lang="bn" usedFallback />);
-    expect(bn).not.toContain("shown in English");
-  });
-});
+import { afterAuthPath } from "@/lib/access";
+import { submitReset } from "@/app/reset-password/ResetForm";
 
 describe("CompleteControl", () => {
-  it("is disabled for signed-out users and links to login", () => {
+  it("invites signed-out users to sign up, returning to the lesson", () => {
     const html = renderToStaticMarkup(
-      <CompleteControl lang="en" slug="what-is-a-server" signedIn={false} completed={false} />,
+      <CompleteControl lang="en" slug="00-welcome" signedIn={false} completed={false} />,
     );
-    expect(html).toMatch(/<button[^>]*\sdisabled(?:=|>|\s)/);
-    expect(html).toContain('href="/login?next=%2Flearn%2Fwhat-is-a-server"');
+    expect(html).toContain('href="/register?next=%2Flearn%2F00-welcome"');
+    expect(html).toContain("Sign up free to save your progress");
+    expect(html).not.toContain("<button");
   });
   it("is enabled for signed-in users who have not completed it", () => {
     const html = renderToStaticMarkup(<CompleteControl lang="en" slug="l1" signedIn completed={false} />);
@@ -69,8 +60,45 @@ describe("loadLesson", () => {
   it("calls notFound() for a malformed slug", async () => {
     await expect(loadLesson("../etc", "en")).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
   });
-  it("returns the lesson for a real slug, with fallback flagged for bn", async () => {
+  it("returns the lesson for a real slug", async () => {
     const r = await loadLesson("00-welcome", "en");
     expect(r.meta.slug).toBe("00-welcome");
+  });
+});
+
+describe("afterAuthPath", () => {
+  it("sends a not-yet-onboarded user to /welcome, keeping where they were going", () => {
+    expect(afterAuthPath({ onboarded: false }, "/learn/01-x")).toBe("/welcome?next=%2Flearn%2F01-x");
+  });
+  it("sends an onboarded user to a safe next, never an external one", () => {
+    expect(afterAuthPath({ onboarded: true }, "//evil.com")).toBe("/learn");
+    expect(afterAuthPath({ onboarded: true }, "/learn/01-x")).toBe("/learn/01-x");
+  });
+  it("treats a missing onboarded field (older API) as onboarded", () => {
+    expect(afterAuthPath({}, "/learn/01-x")).toBe("/learn/01-x");
+  });
+});
+
+describe("submitReset", () => {
+  it("reports mismatched passwords without calling the API", async () => {
+    const request = vi.fn();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const out = await submitReset({ token: "t", password: "longenough1", repeat: "different22" }, request);
+    expect(out).toBe("mismatch");
+    expect(request).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+  it("rejects a password outside 10-128 characters without calling the API", async () => {
+    const request = vi.fn();
+    expect(await submitReset({ token: "t", password: "short", repeat: "short" }, request)).toBe("length");
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("maps 204 to done, 400 to expired and anything else to an error", async () => {
+    const pw = { token: "t", password: "longenough1", repeat: "longenough1" };
+    expect(await submitReset(pw, async () => ({ status: 204, ok: true, data: null }))).toBe("done");
+    expect(await submitReset(pw, async () => ({ status: 400, ok: false, data: null }))).toBe("expired");
+    expect(await submitReset(pw, async () => ({ status: 500, ok: false, data: null }))).toBe("error");
+    expect(await submitReset(pw, async () => { throw new Error("net"); })).toBe("error");
   });
 });

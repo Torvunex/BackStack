@@ -1,0 +1,377 @@
+---
+slug: "08-connecting-to-a-database"
+order: 8
+section: 3
+title:
+  en: "Connecting to a database"
+summary: "Connect your server to a free PostgreSQL database and save notes that survive a restart, using safe parameterised queries."
+estimatedMinutes: 15
+quiz:
+  - q: "Why does the database address go in a `.env` file that is listed in `.gitignore`?"
+    options: ["The address contains a password, and files in Git can end up public","It makes the connection to the database faster","Express and FastAPI refuse to start without a .env file"]
+    answer: 0
+    why: "The connection string holds your database password. .gitignore keeps the .env file out of Git, so the secret never gets published by accident."
+  - q: "Which way of putting the user's text into a query is safe?"
+    options: ["Glue it into the SQL string with a template string or f-string","Remove the quote characters from the text first","Use a placeholder ($1 or %s) and send the value separately"]
+    answer: 2
+    why: "With a placeholder, the database receives the command and the value separately, so the value can never be read as SQL. Removing quotes is easy to get wrong and is not a real defence."
+  - q: "You forgot to run the `create table` statement. What does `POST /notes` do?"
+    options: ["It creates the table automatically and then saves the note","It answers 500, because the database reports that the table does not exist","It answers 400, because the note is not valid for this table"]
+    answer: 1
+    why: "The note is fine, so it is not the client's mistake. The database fails, which is your server's problem, so the error handler answers 500."
+  - q: "What does `returning id, text` at the end of an `insert` do?"
+    options: ["It sends back the id and text of the row that was just created","It sorts the table by id and text before saving","It undoes the insert again if the text is empty"]
+    answer: 0
+    why: "The database makes the id itself. returning hands it back in the same step, so you can answer with the new note without a second query."
+---
+
+**Goal:** connect your server to a free PostgreSQL database with a connection string from an environment variable, and save and read notes with parameterised queries.
+
+So far your data lived in an array. Stop the server and every todo is gone. In this lesson you build a small notes API whose data lives in a real database. Restart the server and the notes are still there.
+
+The API has two routes:
+
+- `POST /notes` with `{"text": "buy rice"}` answers `201` and `{"id": 1, "text": "buy rice"}`.
+- `GET /notes` answers `200` and a list of every note, oldest first.
+
+## Get a free database
+
+Your database runs on the internet, so you do not install anything on your computer.
+
+1. Go to `neon.com` and sign up for the free plan. No payment card is needed.
+2. Create a project. Any name works, for example `backstack`.
+3. On the project page, open the connection details and copy the **connection string**. It starts with `postgresql://`.
+
+The connection string is one line of text that tells your server where the database is and how to log in. It contains your database **password**. Treat it like a password:
+
+- Never paste it into your code.
+- Never commit it to Git.
+- Never post it in a chat or a screenshot. If you ever do, reset the password in the Neon console and copy a new string.
+
+## Keep the secret in a .env file
+
+You learned in T4 that an environment variable is a setting that lives outside your code. For a long value like this one, it is easier to keep it in a file called `.env`. Make a new project folder (copy the setup from T1: `package.json`, `tsx` and `tsconfig.json` for Node, a `.venv` for Python) and create a file named `.env` in it with one line:
+
+```text
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+```
+
+Use your own string from Neon, exactly as you copied it. There are no spaces around `=` and no quotes.
+
+Now tell Git to ignore the file. Create a file named `.gitignore` in the same folder:
+
+```text
+.env
+node_modules/
+.venv/
+```
+
+Every name on its own line is a file or folder that Git will never track. Do this **before** your first `git add`. A secret that was committed once stays in the history, even if you delete the file later.
+
+## Create the table
+
+A database starts empty. You must create the table before you can save anything in it. In the Neon console, open the **SQL Editor**, paste this one statement and run it:
+
+```sql
+create table notes (
+  id serial primary key,
+  text text not null
+);
+```
+
+It reads close to English:
+
+- `notes` is the table name.
+- `id serial primary key` is a column the database fills in itself: 1, 2, 3 and so on. It is the **primary key**, which means every row has a different `id`.
+- `text text not null` is a column named `text` that holds text (the first `text` is the name, the second is the type). `not null` means it can never be empty. A row without text is refused.
+
+## Set up the project
+
+<Code node>
+
+```bash
+npm install express zod pg
+npm install --save-dev tsx @types/node @types/express @types/pg
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install fastapi uvicorn "psycopg[binary]" python-dotenv
+```
+
+</Code>
+
+<Only node>
+
+`pg` is the PostgreSQL library for Node. `@types/pg` only helps your editor understand it. Node 24 can read a `.env` file by itself: you will start the server with `--env-file=.env`.
+
+</Only>
+
+<Only python>
+
+`psycopg` (version 3) is the PostgreSQL library for Python. The `[binary]` part installs a ready-made version, so nothing needs compiling. `python-dotenv` reads your `.env` file into environment variables.
+
+</Only>
+
+## The server
+
+Copy this into a new file. It keeps the error shape from T7: every error answers `{"error": "..."}`.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { Pool } from "pg";
+import { z } from "zod";
+
+type Note = { id: number; text: string };
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is not set. Put it in your .env file.");
+}
+
+const pool = new Pool({ connectionString: databaseUrl });
+
+const createNoteSchema = z.object({
+  text: z.string().trim().min(1).max(500),
+});
+
+function describeProblem(error: z.ZodError): string {
+  const issue = error.issues[0];
+  const where = issue.path.join(".");
+  return where ? `${where}: ${issue.message}` : issue.message;
+}
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.use(express.json());
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.get("/notes", async (_req, res) => {
+  const result = await pool.query<Note>("select id, text from notes order by id");
+  res.json(result.rows);
+});
+
+app.post("/notes", async (req, res) => {
+  const { text } = createNoteSchema.parse(req.body);
+  const result = await pool.query<Note>(
+    "insert into notes (text) values ($1) returning id, text",
+    [text],
+  );
+  res.status(201).json(result.rows[0]);
+});
+
+app.use((_req, res) => {
+  res.status(404).json({ error: "Not Found" });
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof z.ZodError) {
+    res.status(400).json({ error: describeProblem(error) });
+    return;
+  }
+  if (error instanceof SyntaxError) {
+    res.status(400).json({ error: "Request body is not valid JSON" });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from dotenv import load_dotenv
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+from pydantic import BaseModel, StringConstraints
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+load_dotenv()
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise SystemExit("DATABASE_URL is not set. Put it in your .env file.")
+
+app = FastAPI()
+
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class NoteCreate(BaseModel):
+    text: NoteText
+
+
+def connect():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(_request: Request, error: StarletteHTTPException):
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(_request: Request, error: RequestValidationError):
+    problem = error.errors()[0]
+    where = ".".join(str(part) for part in problem["loc"][1:])
+    message = f"{where}: {problem['msg']}" if where else problem["msg"]
+    return JSONResponse(status_code=400, content={"error": message})
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/notes")
+def list_notes():
+    with connect() as conn:
+        return conn.execute("select id, text from notes order by id").fetchall()
+
+
+@app.post("/notes", status_code=201)
+def create_note(body: NoteCreate):
+    with connect() as conn:
+        return conn.execute(
+            "insert into notes (text) values (%s) returning id, text",
+            (body.text,),
+        ).fetchone()
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+Run it. Use your own port if 3000 is busy.
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+## What the code does
+
+<Only node>
+
+1. **`new Pool({ connectionString })`** makes a **pool**: a few database connections that stay open and are shared by all requests. Opening a connection is slow, so you open them once, not on every request. The string comes from `process.env.DATABASE_URL`. The server stops at start-up with a clear message if it is missing.
+2. **`async` and `await`.** Asking a database takes time, because the question travels over the internet. `pool.query(...)` does not give you the answer at once. It gives you a **promise**, which means "the answer will come later". `await` pauses this one function until the answer arrives, and the server keeps serving other requests meanwhile. A function that uses `await` must be marked `async`. If you forget `await`, you get the promise itself instead of the rows, which is a very common mistake.
+3. **`result.rows`** is the list of rows the query found. Each row is an object like `{ id: 1, text: "buy rice" }`, so it goes straight into `res.json`.
+4. **`$1`** is a placeholder. The values go in the array, and `$1` stands for the first one. More on this below.
+5. **`returning id, text`** makes the insert send the new row back, including the `id` that the database chose. `result.rows[0]` is that one row.
+6. **No `try`/`catch`.** As T7 said, Express 5 sends an error from an `async` route to the error handler. If the database is down or the table is missing, the handler logs it and answers `500`.
+
+</Only>
+
+<Only python>
+
+1. **`psycopg.connect(DATABASE_URL, ...)`** opens a connection to the database. `load_dotenv()` first copies the lines of your `.env` file into environment variables, and `os.environ["DATABASE_URL"]` reads one. The server stops at start-up with an error if it is missing.
+2. **`with connect() as conn:`** uses the connection for the indented block. When the block ends, the change is saved (**committed**) and the connection is closed. If something fails inside the block, the change is undone. Without the commit, an insert would be lost. This server opens a new connection per request, which is simple and fine while you learn. Bigger servers keep a pool of connections instead.
+3. **`conn.execute(...)`** sends one query. `.fetchall()` returns every row as a list, and `.fetchone()` returns the first row. `row_factory=dict_row` makes each row a dictionary like `{"id": 1, "text": "buy rice"}`, so FastAPI turns it into JSON directly.
+4. **`%s`** is a placeholder. The values go in a tuple as the second argument, and `%s` stands for the next value. More on this below.
+5. **`returning id, text`** makes the insert send the new row back, including the `id` that the database chose.
+6. **Plain `def` routes.** The database calls here wait for the answer, so FastAPI runs these routes in a way that does not block other requests. You need no extra keywords. If the database is down or the table is missing, the `Exception` handler from T7 answers `500`, and the server still prints the error in the terminal.
+
+</Only>
+
+## Try it with curl
+
+Use the curl form for your system from T6 (on PowerShell: `curl.exe`, and `\"` inside the JSON).
+
+```bash
+curl -i -X POST http://localhost:3000/notes -H "Content-Type: application/json" -d '{"text":"buy rice"}'
+curl -i http://localhost:3000/notes
+curl -i -X POST http://localhost:3000/notes -H "Content-Type: application/json" -d '{"text":""}'
+```
+
+You should see `201` with `{"id":1,"text":"buy rice"}`, then `200` with a list that has that note, then `400` with an error. Now stop the server with `Ctrl+C`, start it again and call `GET /notes`. The note is still there. That is what a database gives you.
+
+## Why parameterised queries
+
+Look again at how the value gets into the query. The SQL text and the value travel **separately**. The SQL is always `insert into notes (text) values ($1)` (or `%s` in Python), and the database receives the note text on its own. It treats that text as plain data, never as SQL, whatever it contains.
+
+Here is what happens if you build the query from a string instead.
+
+<Code node>
+
+```ts
+// NEVER DO THIS. The text is glued into the SQL.
+const text = "'); drop table notes; --";
+await pool.query(`insert into notes (text) values ('${text}')`);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# NEVER DO THIS. The text is glued into the SQL.
+text = "'); drop table notes; --"
+conn.execute(f"insert into notes (text) values ('{text}')")
+```
+
+</Code>
+
+The database now receives this, as one command:
+
+```sql
+insert into notes (text) values (''); drop table notes; --')
+```
+
+The quote and the bracket end the insert early. Then `drop table notes;` runs as a second command, and `--` turns the rest of the line into a comment. One note from one user has deleted your table. This is **SQL injection**, and it is one of the most common ways real websites get broken into. A user could just as well read other people's data or change it.
+
+The rule is simple and has no exceptions: **never build SQL by putting user values into a string. Always use placeholders and pass the values separately.**
+
+## Your challenge is next
+
+Section 3 ends with the Lab challenge `05-persist-notes`, which asks for exactly this API. T9 teaches how to design the tables properly first. Keep this folder: it is the starting point for the challenge.
+
+## Try it
+
+1. Add three notes, then stop and restart the server. Call `GET /notes`. Are they all still there, in the same order?
+2. Send `POST /notes` with `{"text":"it's a note with a quote"}`. It works, because the placeholder keeps the quote as plain text. Why would the same text have been a problem in a string-built query?
+3. Rename the table in your code from `notes` to `notez`, without changing the database, and call `GET /notes`. What status and body do you get? Why is it `500` and not `400`? Then change it back.
+4. Add `GET /notes/:id` (`/notes/{note_id}` in Python). Use `select id, text from notes where id = $1` and the placeholder for the id. Answer `404` with `{"error": "Note not found"}` when no row comes back, and `400` when the id is not a whole number.

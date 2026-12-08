@@ -1,4 +1,5 @@
-import { customType, date, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { check, customType, date, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const citext = customType<{ data: string }>({ dataType: () => "citext" });
 
@@ -8,6 +9,7 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   timezone: text("timezone").notNull(),
+  /** No longer used (XP was removed); kept so no migration is needed. */
   xp: integer("xp").notNull().default(0),
   language: text("language").notNull().default("en"),
   theme: text("theme").notNull().default("system"),
@@ -38,4 +40,44 @@ export const dailyActivity = pgTable(
     day: date("day").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+export const userOnboarding = pgTable(
+  "user_onboarding",
+  {
+    userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+    goal: text("goal"),
+    goalOther: text("goal_other"),
+    experience: text("experience"),
+    weeklyTime: text("weekly_time"),
+    startChoice: text("start_choice"),
+    offeredAt: timestamp("offered_at", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    skippedAt: timestamp("skipped_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("goal_other_length", sql`char_length(${t.goalOther}) <= 200`)],
+);
+
+export const lessonSkips = pgTable(
+  "lesson_skips",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    lessonSlug: text("lesson_slug").notNull(),
+    skippedAt: timestamp("skipped_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.lessonSlug] })],
+);
+
+export const passwordResets = pgTable(
+  "password_resets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("password_resets_user_id_created_at_idx").on(t.userId, t.createdAt)],
 );

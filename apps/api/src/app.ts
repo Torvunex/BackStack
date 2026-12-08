@@ -4,6 +4,9 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import type { Db } from "./db/index.js";
 import { authRouter } from "./auth/routes.js";
+import { passwordRouter } from "./auth/password.js";
+import type { Mailer } from "./auth/mailer.js";
+import { onboardingRouter } from "./onboarding/routes.js";
 import { progressRouter } from "./progress/routes.js";
 
 export interface AppDeps {
@@ -19,13 +22,18 @@ export interface AppDeps {
   proxySecret?: string;
   /** Number of reverse-proxy hops to trust for the client IP (0 = none). */
   trustProxy?: number;
+  /** Sends password reset emails; null or absent turns password reset off. */
+  mailer?: Mailer | null;
+  /** Forgot-password requests allowed per visitor per hour. */
+  forgotLimit?: number;
 }
 
 export function createApp(deps: AppDeps) {
   const app = express();
   if (deps.trustProxy) app.set("trust proxy", deps.trustProxy);
   app.use(helmet());
-  app.use(cors({ origin: deps.webOrigin ?? "http://localhost:3000", credentials: true }));
+  const webOrigin = deps.webOrigin ?? "http://localhost:3000";
+  app.use(cors({ origin: webOrigin, credentials: true }));
   app.use(cookieParser());
   app.use(express.json({ limit: "100kb" }));
 
@@ -39,7 +47,19 @@ export function createApp(deps: AppDeps) {
   });
 
   if (deps.db) {
-    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit: deps.loginLimit ?? 10, registerLimit: deps.registerLimit ?? 10, proxySecret: deps.proxySecret }));
+    const loginLimit = deps.loginLimit ?? 10;
+    app.use(
+      "/api/v1/auth/password",
+      passwordRouter(deps.db, {
+        mailer: deps.mailer ?? null,
+        webOrigin,
+        forgotLimit: deps.forgotLimit ?? 5,
+        changeLimit: loginLimit,
+        proxySecret: deps.proxySecret,
+      }),
+    );
+    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit, registerLimit: deps.registerLimit ?? 10, proxySecret: deps.proxySecret }));
+    app.use("/api/v1/onboarding", onboardingRouter(deps.db));
     app.use("/api/v1/progress", progressRouter(deps.db, deps.lessonSlugs));
   }
 
