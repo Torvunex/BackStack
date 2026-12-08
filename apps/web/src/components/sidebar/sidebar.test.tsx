@@ -24,8 +24,8 @@ const slugs = lessons.map((l) => l.slug);
 const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", language: "en", theme: "dark", onboarded: true };
 const signedIn: Session = { status: "signedIn", user };
 
-function render(session: Session, progress: Progress | null, list = lessons) {
-  return renderToStaticMarkup(<Sidebar lang="en" session={session} progress={progress} lessons={list} />);
+function render(session: Session, progress: Progress | null, list = lessons, community: string | null = null) {
+  return renderToStaticMarkup(<Sidebar lang="en" session={session} progress={progress} lessons={list} community={community} />);
 }
 
 describe("Sidebar", () => {
@@ -108,5 +108,17 @@ describe("AccountMenu progress", () => {
 
   it("menuLinks drops Continue when there is no next lesson", () => {
     expect(menuLinks(null).map((l) => l.href)).toEqual(["/profile", "/profile#password", "/welcome?redo=1"]);
+  });
+});
+
+describe("Sidebar community link", () => {
+  it("is absent when no link is set", () => {
+    expect(render({ status: "signedOut" }, null)).not.toMatch(/community|discord/i);
+  });
+  it("is an external, safe anchor when set", () => {
+    const html = render({ status: "signedOut" }, null, lessons, "https://discord.gg/abc");
+    expect(html).toContain('href="https://discord.gg/abc"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("Join the community");
   });
 });

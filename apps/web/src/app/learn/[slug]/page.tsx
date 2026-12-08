@@ -9,6 +9,8 @@ import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession } from "@/lib/session";
 import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
 import { t } from "@/lib/i18n";
+import { communityUrl } from "@/lib/community";
+import { CommunityLink } from "@/components/community/CommunityLink";
 import { CompleteControl } from "@/components/CompleteControl";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { WakingUp } from "@/components/WakingUp";
@@ -68,6 +70,9 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
           </Link>
         ) : null}
       </div>
+      <p className="mt-6">
+        <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
+      </p>
     </article>
   );
 }

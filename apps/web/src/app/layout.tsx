@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import { ViewTransition } from "react";
+import { communityUrl } from "@/lib/community";
 import { listLessonsOrEmpty } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
 import { toSearchItems } from "@/lib/search";
@@ -33,7 +34,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           collapsed={sidebarCollapsed}
           searchItems={toSearchItems(lessons)}
           signedOut={session.status === "signedOut"}
-          sidebar={<Sidebar lang={lang} session={session} progress={progress} lessons={lessons} />}
+          sidebar={<Sidebar lang={lang} session={session} progress={progress} lessons={lessons} community={communityUrl()} />}
         >
           {/* Crossfade (the "page" class in globals.css) only for navigations tagged
               PAGE_NAV via <Link transitionTypes>; untyped transitions such as

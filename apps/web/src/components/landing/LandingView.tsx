@@ -8,6 +8,7 @@ import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
 import { CURIOUS, heroAction } from "@/lib/landing";
 import { t, type Lang } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
+import { BuiltBy } from "./BuiltBy";
 import { Reveal } from "./Reveal";
 import { TypingCode } from "./TypingCode";
 
@@ -16,6 +17,7 @@ interface Props {
   session: Session;
   progress: Progress | null;
   lessons: LessonMeta[];
+  community: string | null;
 }
 
 const TOPICS = [1, 2, 3, 4] as const;
@@ -36,7 +38,7 @@ function heroNote(lang: Lang, session: Session, progress: Progress | null, lesso
   return t(lang, "home.noteIn", { name, done, total: lessons.length });
 }
 
-export function LandingView({ lang, session, progress, lessons }: Props) {
+export function LandingView({ lang, session, progress, lessons, community }: Props) {
   const signedOut = session.status === "signedOut";
   const action = heroAction(session, progress, lessons);
   const note = heroNote(lang, session, progress, lessons);
@@ -150,6 +152,8 @@ export function LandingView({ lang, session, progress, lessons }: Props) {
           </ol>
         </Reveal>
       </section>
+
+      <BuiltBy lang={lang} community={community} />
 
       <footer className="flex flex-wrap justify-between gap-2 border-t border-border pt-10 text-[13px] text-subtle">
         <span>© {t(lang, "brand")}</span>

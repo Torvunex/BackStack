@@ -39,7 +39,7 @@ const signedIn: Session = { status: "signedIn", user };
 
 describe("LandingView", () => {
   it("signed out: trust line from content, sign-up button, Curious links via lessonLink, all lessons, no XP", () => {
-    const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} />);
+    const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} community={null} />);
     expect(html).toContain("Free · 11 short lessons · about 80 minutes");
     expect(html).toContain("Learn how the backend really works.");
     expect(html).toContain("Get started, it&#x27;s free");
@@ -52,13 +52,13 @@ describe("LandingView", () => {
   });
   it("signed in: Continue button and welcome-back note", () => {
     const html = renderToStaticMarkup(
-      <LandingView lang="en" session={signedIn} progress={{ completed: ["00-welcome"], skipped: [], streak: 1 }} lessons={realishLessons} />,
+      <LandingView lang="en" session={signedIn} progress={{ completed: ["00-welcome"], skipped: [], streak: 1 }} lessons={realishLessons} community={null} />,
     );
     expect(html).toContain("Continue: How the internet works");
     expect(html).toContain("Welcome back, Rafi. You&#x27;re 1 of 11 lessons in.");
   });
   it("signed out: the note under the buttons, the free first lesson and the Lab placeholder", () => {
-    const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} />);
+    const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} community={null} />);
     expect(html).toContain("No card, no ads. Your progress is saved to your free account.");
     expect(html).toContain('href="/learn/00-welcome"');
     expect(html).toContain("Free preview");
@@ -74,17 +74,17 @@ describe("LandingView", () => {
     expect(html).not.toContain("<iframe");
   });
   it("signed in without progress: the short welcome; unknown session: Start learning and no note", () => {
-    const short = renderToStaticMarkup(<LandingView lang="en" session={signedIn} progress={null} lessons={realishLessons} />);
+    const short = renderToStaticMarkup(<LandingView lang="en" session={signedIn} progress={null} lessons={realishLessons} community={null} />);
     expect(short).toContain("Welcome back, Rafi.");
     expect(short).not.toContain("lessons in.");
-    const unknown = renderToStaticMarkup(<LandingView lang="en" session={{ status: "unknown" }} progress={null} lessons={realishLessons} />);
+    const unknown = renderToStaticMarkup(<LandingView lang="en" session={{ status: "unknown" }} progress={null} lessons={realishLessons} community={null} />);
     expect(unknown).toContain("Start learning");
     expect(unknown).not.toContain("Welcome back");
     expect(unknown).not.toContain("No card, no ads");
   });
   it("marks the next lesson from progress, as /learn does", () => {
     const html = renderToStaticMarkup(
-      <LandingView lang="en" session={signedIn} progress={{ completed: ["00-welcome"], skipped: [], streak: 1 }} lessons={realishLessons} />,
+      <LandingView lang="en" session={signedIn} progress={{ completed: ["00-welcome"], skipped: [], streak: 1 }} lessons={realishLessons} community={null} />,
     );
     expect(html).toContain("Next up");
     expect(html).toContain("Done");
@@ -119,5 +119,23 @@ describe("Reveal", () => {
     );
     expect(html).toContain("Hello");
     expect(html).not.toContain('data-reveal="hidden"');
+  });
+});
+
+describe("Built by Rafi and the community link", () => {
+  const out = (community: string | null) =>
+    renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} community={community} />);
+  it("without a link: the credit stays, no community or Discord text, never GitHub", () => {
+    const html = out(null);
+    expect(html).toContain("Built by Rafi, a CS student at CUET.");
+    expect(html).not.toMatch(/community|discord/i);
+    expect(html).not.toMatch(/github/i);
+  });
+  it("with a link: an external, safe anchor", () => {
+    const html = out("https://discord.gg/abc");
+    expect(html).toContain('href="https://discord.gg/abc"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("Join the community on Discord");
+    expect(html).not.toMatch(/github/i);
   });
 });

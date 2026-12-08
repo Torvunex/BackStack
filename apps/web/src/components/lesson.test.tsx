@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { CommunityLink } from "./community/CommunityLink";
 import { CompleteControl } from "./CompleteControl";
 import { VideoPlayer } from "./VideoPlayer";
 import { loadLesson } from "@/lib/lessonPage";
@@ -97,5 +98,18 @@ describe("submitReset", () => {
     expect(await submitReset(pw, async () => ({ status: 400, ok: false, data: null }))).toBe("expired");
     expect(await submitReset(pw, async () => ({ status: 500, ok: false, data: null }))).toBe("error");
     expect(await submitReset(pw, async () => { throw new Error("net"); })).toBe("error");
+  });
+});
+
+describe("CommunityLink on a lesson page", () => {
+  it("renders nothing without a link", () => {
+    const html = renderToStaticMarkup(<CommunityLink lang="en" url={null} variant="lesson" />);
+    expect(html).toBe("");
+  });
+  it("asks for help with an external, safe anchor", () => {
+    const html = renderToStaticMarkup(<CommunityLink lang="en" url="https://discord.gg/abc" variant="lesson" />);
+    expect(html).toContain('href="https://discord.gg/abc"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("Stuck or curious? Ask in the community.");
   });
 });
