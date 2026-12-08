@@ -40,7 +40,7 @@ const signedIn: Session = { status: "signedIn", user };
 describe("LandingView", () => {
   it("signed out: trust line from content, sign-up button, Curious links via lessonLink, all lessons, no XP", () => {
     const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} />);
-    expect(html).toContain("Free · 11 short lessons · about 80 minutes · Node.js or Python");
+    expect(html).toContain("Free · 11 short lessons · about 80 minutes");
     expect(html).toContain("Learn how the backend really works.");
     expect(html).toContain("Get started, it&#x27;s free");
     expect(html).toContain('href="/login?next=%2Flearn%2F06-json"'); // a locked Curious link
@@ -61,9 +61,13 @@ describe("LandingView", () => {
     expect(html).toContain("No card, no ads. Your progress is saved to your free account.");
     expect(html).toContain('href="/learn/00-welcome"');
     expect(html).toContain("Free preview");
-    expect(html).toContain("Lab walkthrough · coming soon");
+    expect(html).toContain("Coming soon");
+    expect(html).toContain("Foundations");
+    for (const gone of ["goes here", "Lab walkthrough", "· Node.js or Python", "then build a real API yourself"]) {
+      expect(html).not.toContain(gone);
+    }
     expect(html).toContain('id="lessons"');
-    expect(html).toContain("11 short lessons. The first one is free to read without an account.");
+    expect(html).toContain("11 short lessons, all free with an account. The first one is open to everyone.");
     expect(html).not.toContain("<iframe");
   });
   it("signed in without progress: the short welcome; unknown session: Start learning and no note", () => {
@@ -82,13 +86,6 @@ describe("LandingView", () => {
     expect(html).toContain("Next up");
     expect(html).toContain("Done");
     expect(html).toContain('href="/learn/06-json"'); // signed in: no sign-in detour
-  });
-  it("renders the film instead of the placeholder when a video id is given", () => {
-    const html = renderToStaticMarkup(
-      <LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} videoId="abc123" />,
-    );
-    expect(html).toContain("<iframe");
-    expect(html).not.toContain("Lab walkthrough · coming soon");
   });
 });
 

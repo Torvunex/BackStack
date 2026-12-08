@@ -35,12 +35,12 @@ describe("Sidebar", () => {
     // Keeps the page the visitor is on (usePathname is mocked to /learn) as next.
     expect(html).toContain('href="/register?next=%2Flearn"');
     expect(html).toContain('href="/login?next=%2Flearn"');
-    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("Foundations ·");
   });
 
   it("signed in shows the account menu but no course progress in the body", () => {
     const html = render(signedIn, { completed: slugs.slice(0, 3), skipped: [], streak: 4 });
-    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("Foundations ·");
     expect(html).not.toContain("XP");
     expect(html).not.toContain("Sign up free");
     expect(html).toContain("rafi@example.com");
@@ -55,7 +55,8 @@ describe("Sidebar", () => {
 
   it("shows only the headline links, with Guides and Lab marked Soon and unlinked", () => {
     const html = render({ status: "signedOut" }, null);
-    for (const label of [">Home<", ">Basic topics<", ">Introduction<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
+    for (const label of [">Home<", ">Foundations<", ">How it works<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
+    for (const gone of ["Basic topics", ">Introduction<"]) expect(html).not.toContain(gone);
     expect(html).toContain('href="/learn"');
     expect(html).toContain('href="/#intro"');
     expect(html.match(/aria-disabled="true"/g)?.length).toBe(2);
@@ -98,7 +99,7 @@ describe("AccountMenu progress", () => {
   it("MenuProgress shows only the streak when there are no lessons", () => {
     const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} />);
     expect(html).toContain("2-day streak");
-    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("Foundations ·");
   });
 
   it("menuLinks lists Continue first, then Profile, Change password, Redo the interview", () => {

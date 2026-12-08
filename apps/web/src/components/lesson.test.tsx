@@ -37,15 +37,12 @@ describe("CompleteControl", () => {
 });
 
 describe("VideoPlayer", () => {
-  it("shows a coming-soon state when the lesson has no video", () => {
-    const html = renderToStaticMarkup(<VideoPlayer lang="en" title="T" />);
-    expect(html).toContain("Video coming soon");
-    expect(html).not.toContain("<iframe");
+  it("renders nothing when the lesson has no video", () => {
+    expect(renderToStaticMarkup(<VideoPlayer lang="en" title="T" />)).toBe("");
   });
   it("embeds the video when an id is present", () => {
     const html = renderToStaticMarkup(<VideoPlayer lang="en" title="T" videoId="abc123" />);
-    expect(html).toContain("<iframe");
-    expect(html).toContain("abc123");
+    expect(html).toMatch(/<iframe[^>]*src="[^"]*abc123"/);
   });
   it("encodes the id so it cannot break out of the URL", () => {
     const html = renderToStaticMarkup(<VideoPlayer lang="en" title="T" videoId={'x"><script>'} />);

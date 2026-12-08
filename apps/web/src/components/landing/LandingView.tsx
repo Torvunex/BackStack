@@ -3,7 +3,6 @@ import type { LessonMeta } from "@backstack/shared";
 import { Button, PAGE_NAV } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
 import { LessonRow } from "@/components/course/LessonRow";
-import { VideoPlayer } from "@/components/VideoPlayer";
 import { isFree, lessonLink, type Session } from "@/lib/access";
 import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
 import { CURIOUS, heroAction } from "@/lib/landing";
@@ -17,8 +16,6 @@ interface Props {
   session: Session;
   progress: Progress | null;
   lessons: LessonMeta[];
-  /** The Lab walkthrough film; until it exists the area shows a placeholder. */
-  videoId?: string;
 }
 
 const TOPICS = [1, 2, 3, 4] as const;
@@ -39,7 +36,7 @@ function heroNote(lang: Lang, session: Session, progress: Progress | null, lesso
   return t(lang, "home.noteIn", { name, done, total: lessons.length });
 }
 
-export function LandingView({ lang, session, progress, lessons, videoId }: Props) {
+export function LandingView({ lang, session, progress, lessons }: Props) {
   const signedOut = session.status === "signedOut";
   const action = heroAction(session, progress, lessons);
   const note = heroNote(lang, session, progress, lessons);
@@ -120,25 +117,7 @@ export function LandingView({ lang, session, progress, lessons, videoId }: Props
         <p className={kicker}>{t(lang, "home.labKicker")}</p>
         <h2 className={heading}>{t(lang, "home.labTitle")}</h2>
         <p className={lead}>{t(lang, "home.labLead")}</p>
-        <Reveal className="mt-11">
-          {videoId ? (
-            <VideoPlayer lang={lang} title={t(lang, "home.labTitle")} videoId={videoId} />
-          ) : (
-            <div
-              className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl border border-border bg-surface"
-              style={{
-                backgroundImage:
-                  "radial-gradient(1200px 400px at 20% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%)",
-              }}
-            >
-              <span aria-hidden="true" className="grid size-[74px] place-items-center rounded-full bg-fg text-bg">
-                <Icon name="play" className="ml-1 size-6 fill-current" />
-              </span>
-              <span className="absolute bottom-4 left-5 text-[12.5px] text-muted">{t(lang, "home.labVideo")}</span>
-            </div>
-          )}
-        </Reveal>
-        <ul className="mt-9 grid gap-7 md:grid-cols-3">
+        <ul className="mt-11 grid gap-7 md:grid-cols-3">
           {FEATURES.map((n) => (
             <li key={n}>
               <Reveal>
