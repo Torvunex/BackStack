@@ -129,3 +129,62 @@ describe("repository content: MDX", () => {
     }
   });
 });
+
+/** Lines between a fence's opening and closing lines, or null when the block has no fence in `langs`. */
+function fenceLines(block: string, langs: string[]): number | null {
+  const lines = block.split(/\r?\n/);
+  const open = lines.findIndex((l) => langs.some((lang) => l === "```" + lang));
+  if (open === -1) return null;
+  const close = lines.findIndex((l, i) => i > open && l === "```");
+  return close === -1 ? null : close - open - 1;
+}
+
+function checkRealCode(source: string) {
+  const inReal = source.indexOf("## In real code");
+  const check = source.indexOf("## Check yourself");
+  expect(inReal, "has ## In real code").toBeGreaterThan(-1);
+  expect(inReal, "## In real code comes before ## Check yourself").toBeLessThan(check);
+
+  expect(source.match(/<RealCode>/g) ?? [], "one <RealCode>").toHaveLength(1);
+  expect(source.match(/<\/RealCode>/g) ?? []).toHaveLength(1);
+  const box = source.slice(source.indexOf("<RealCode>"), source.indexOf("</RealCode>"));
+  expect(box.match(/<Code\b/g) ?? [], "two <Code> panes").toHaveLength(2);
+
+  const pane = (attr: string) => {
+    const m = box.split(`<Code ${attr}>`).slice(1).map((rest) => rest.split("</Code>")[0]);
+    expect(m, `one <Code ${attr}>`).toHaveLength(1);
+    return m[0];
+  };
+  for (const [attr, langs] of [["node", ["js", "ts"]], ["python", ["python"]]] as const) {
+    const lines = fenceLines(pane(attr), [...langs]);
+    expect(lines, `<Code ${attr}> has a ${langs.join("/")} fence`).not.toBeNull();
+    expect(lines!, `<Code ${attr}> fence length`).toBeGreaterThanOrEqual(5);
+    expect(lines!, `<Code ${attr}> fence length`).toBeLessThanOrEqual(20);
+  }
+}
+
+describe("repository content: In real code", () => {
+  const ready = [
+    "01-how-the-internet-works",
+    "02-client-and-server",
+    "03-http-requests-and-responses",
+    "04-status-codes-and-headers",
+    "05-rest-apis",
+  ];
+  // Task 6 writes these and turns them on.
+  const todo = ["06-json", "07-databases-and-sql-basics", "08-authentication-and-sessions", "09-caching-basics", "10-deploying-a-backend"];
+
+  for (const slug of ready) {
+    it(`${slug} ends with an In real code box before the self-check`, async () => {
+      const r = await getLesson(slug, "en");
+      if (!r) throw new Error(`missing lesson ${slug}`);
+      checkRealCode(r.source);
+    });
+  }
+  for (const slug of todo) it.todo(`${slug} ends with an In real code box before the self-check`);
+
+  it("the welcome lesson has no In real code box", async () => {
+    const r = (await getLesson("00-welcome", "en"))!;
+    expect(r.source).not.toContain("<RealCode>");
+  });
+});

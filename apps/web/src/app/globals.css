@@ -325,3 +325,8 @@ body {
 .lesson summary { cursor: pointer; font-weight: 600; }
 .lesson input[type="checkbox"] { margin-right: 0.5em; accent-color: var(--accent); }
 .lesson li.task-list-item { list-style: none; margin-left: -1.5em; }
+
+/* "In real code" boxes: show only the pane for the chosen language (RealCode sets data-code-lang). */
+[data-code-lang="node"] [data-lang="python"],
+[data-code-lang="python"] [data-lang="node"] { display: none; }
+.lesson .real-code pre { margin-top: 0.6em; }

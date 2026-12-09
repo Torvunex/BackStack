@@ -11,6 +11,8 @@ vi.mock("next/navigation", () => ({
 import { CommunityLink } from "./community/CommunityLink";
 import { CompleteControl } from "./CompleteControl";
 import { VideoPlayer } from "./VideoPlayer";
+import { Code } from "./lesson/Code";
+import { RealCode } from "./lesson/RealCode";
 import { loadLesson } from "@/lib/lessonPage";
 import { afterAuthPath } from "@/lib/access";
 import { submitReset } from "@/app/reset-password/ResetForm";
@@ -111,5 +113,27 @@ describe("CommunityLink on a lesson page", () => {
     expect(html).toContain('href="https://discord.gg/abc"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Stuck or curious? Ask in the community.");
+  });
+});
+
+describe("RealCode", () => {
+  const html = renderToStaticMarkup(
+    <RealCode>
+      <Code node>node pane</Code>
+      <Code python>python pane</Code>
+    </RealCode>,
+  );
+  it("starts on Node.js on the server and the first client render", () => {
+    expect(html).toContain('data-code-lang="node"');
+  });
+  it("offers two buttons with Node.js pressed", () => {
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>(?:<span[^>]*>)?Node\.js</);
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>(?:<span[^>]*>)?Python</);
+    expect(html).toContain('aria-label="Show the code in"');
+  });
+  it("keeps both panes in the markup", () => {
+    expect(html).toContain('<div data-lang="node">node pane</div>');
+    expect(html).toContain('<div data-lang="python">python pane</div>');
   });
 });
