@@ -170,9 +170,12 @@ describe("repository content: In real code", () => {
     "03-http-requests-and-responses",
     "04-status-codes-and-headers",
     "05-rest-apis",
+    "06-json",
+    "07-databases-and-sql-basics",
+    "08-authentication-and-sessions",
+    "09-caching-basics",
+    "10-deploying-a-backend",
   ];
-  // Task 6 writes these and turns them on.
-  const todo = ["06-json", "07-databases-and-sql-basics", "08-authentication-and-sessions", "09-caching-basics", "10-deploying-a-backend"];
 
   for (const slug of ready) {
     it(`${slug} ends with an In real code box before the self-check`, async () => {
@@ -181,7 +184,6 @@ describe("repository content: In real code", () => {
       checkRealCode(r.source);
     });
   }
-  for (const slug of todo) it.todo(`${slug} ends with an In real code box before the self-check`);
 
   it("the welcome lesson has no In real code box", async () => {
     const r = (await getLesson("00-welcome", "en"))!;

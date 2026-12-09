@@ -52,6 +52,59 @@ A shop's product page shows a name, a photo and a price. Each request reads the 
 - The **product details** change a few times a day. Cache them on the backend for 60 seconds, so a flood of visitors causes one database query a minute instead of thousands.
 - When the shop owner changes a price, the backend deletes that product's cached copy, so the next visitor sees the new price straight away.
 
+## In real code
+
+This keeps each book in the backend's memory for 60 seconds, like the product details in the worked example, and tells browsers and CDNs they may reuse the response for 60 seconds too. Notice that an expired copy is treated as missing, so the slow work is done again.
+
+<RealCode>
+<Code node>
+```js
+import express from "express";
+
+const app = express();
+const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]); // stands in for lesson 07's slow query
+const cache = new Map(); // book id -> { book, expiresAt }
+
+app.get("/books/:id", (req, res) => {
+  const id = Number(req.params.id);
+  let hit = cache.get(id);
+  if (!hit || hit.expiresAt <= Date.now()) { // missing or expired: do the slow work again
+    const book = books.get(id);
+    if (!book) return res.sendStatus(404);
+    hit = { book, expiresAt: Date.now() + 60_000 }; // keep it for 60 seconds (60,000 milliseconds)
+    cache.set(id, hit);
+  }
+  res.set("Cache-Control", "max-age=60"); // browsers and CDNs may reuse it for 60 seconds too
+  res.json(hit.book);
+});
+
+app.listen(4000);
+```
+</Code>
+<Code python>
+```python
+import time
+from fastapi import FastAPI, HTTPException, Response
+
+app = FastAPI()
+books = {7: {"id": 7, "title": "Pather Panchali"}}  # stands in for lesson 07's slow query
+cache = {}  # book id -> (book, expires_at)
+
+@app.get("/books/{book_id}")  # not a whole number: FastAPI answers 422, its code for invalid input
+def read_book(book_id: int, response: Response):
+    hit = cache.get(book_id)
+    if hit is None or hit[1] <= time.monotonic():  # missing or expired: do the slow work again
+        book = books.get(book_id)
+        if book is None:
+            raise HTTPException(status_code=404)
+        hit = (book, time.monotonic() + 60)  # keep it for 60 seconds
+        cache[book_id] = hit
+    response.headers["Cache-Control"] = "max-age=60"  # browsers and CDNs may reuse it for 60 seconds too
+    return hit[0]
+```
+</Code>
+</RealCode>
+
 ## Check yourself
 
 1. What is the main risk of caching?

@@ -79,6 +79,56 @@ SELECT id, title, author, year FROM books WHERE id = 2;
 
 The backend turns the returned row into JSON and sends it back with status `200`. If the query returns no rows, it sends `404` instead.
 
+## In real code
+
+This is the worked example's `GET /books/2` reading from a real `books` table, using the `pg` library for Node.js or `psycopg` for Python. Notice the placeholder, `$1` or `%s`: the id is sent separately from the SQL, which is what a parameterised query means.
+
+<RealCode>
+<Code node>
+```js
+import express from "express";
+import pg from "pg";
+
+const app = express();
+// A pool keeps a few database connections open and reuses them.
+// The database address comes from an environment variable (more in lesson 10).
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+
+app.get("/books/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "id must be a whole number" });
+  // $1 is a placeholder: the id is sent separately from the SQL, so it can't change the command.
+  const result = await pool.query("SELECT id, title, author, year FROM books WHERE id = $1", [id]);
+  if (result.rows.length === 0) return res.status(404).json({ error: "No book with that id" });
+  res.json(result.rows[0]); // the row becomes JSON
+});
+
+app.listen(4000);
+```
+</Code>
+<Code python>
+```python
+import os
+import psycopg
+from psycopg.rows import dict_row
+from fastapi import FastAPI, HTTPException
+
+app = FastAPI()
+
+@app.get("/books/{book_id}")  # not a whole number: FastAPI answers 422, its code for invalid input
+def read_book(book_id: int):
+    # The database address comes from an environment variable (more in lesson 10).
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn, conn.cursor() as cur:
+        # %s is a placeholder: the id is sent separately from the SQL, so it can't change the command.
+        cur.execute("SELECT id, title, author, year FROM books WHERE id = %s", (book_id,))
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="No book with that id")
+    return row  # the row becomes JSON
+```
+</Code>
+</RealCode>
+
 ## Check yourself
 
 1. What does the primary key do?

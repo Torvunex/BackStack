@@ -48,6 +48,60 @@ Before pointing real users at a new backend, check each item:
 - [ ] Errors are logged somewhere you can read.
 - [ ] You know how to roll back, and you have tried it once.
 
+## In real code
+
+This is the start of a backend ready for production: its settings come from environment variables, and it has a health check. Notice that it falls back to port 4000 when `PORT` isn't set, but refuses to start without `DATABASE_URL`, because there is no safe default for a database address.
+
+<RealCode>
+<Code node>
+```js
+import express from "express";
+import pg from "pg";
+
+// Settings come from environment variables, so no secret is written in the code.
+const port = Number(process.env.PORT || 4000); // a safe default for your own computer
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) { // stop now with a clear message, not later with a confusing one
+  console.error("DATABASE_URL is not set. Set it to your database's address before starting.");
+  process.exit(1);
+}
+const app = express();
+const pool = new pg.Pool({ connectionString: databaseUrl });
+
+app.get("/health", async (req, res) => {
+  await pool.query("SELECT 1"); // throws if the database can't be reached: Express answers 500
+  res.json({ ok: true });
+});
+
+app.listen(port, () => console.log(`Listening on port ${port}`));
+```
+</Code>
+<Code python>
+```python
+import os
+import psycopg
+import uvicorn
+from fastapi import FastAPI
+
+# Settings come from environment variables, so no secret is written in the code.
+PORT = int(os.environ.get("PORT") or 4000)  # a safe default for your own computer
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:  # stop now with a clear message, not later with a confusing one
+    raise SystemExit("DATABASE_URL is not set. Set it to your database's address before starting.")
+app = FastAPI()
+
+@app.get("/health")
+def health():
+    with psycopg.connect(DATABASE_URL) as conn:  # raises if the database can't be reached: FastAPI answers 500
+        conn.execute("SELECT 1")
+    return {"ok": True}
+
+if __name__ == "__main__":  # when this file is run directly, start the server on PORT
+    uvicorn.run(app, host="0.0.0.0", port=PORT)  # 0.0.0.0: accept connections from other computers too
+```
+</Code>
+</RealCode>
+
 ## Check yourself
 
 1. Why are secrets kept in environment variables or a secret store instead of the code?

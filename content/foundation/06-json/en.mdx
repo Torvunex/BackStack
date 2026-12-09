@@ -71,6 +71,58 @@ There are three: `'name'` uses single quotes, the array has a trailing comma aft
 
 When a body is JSON, the message says so with the header `Content-Type: application/json`. The receiver then parses the text back into data it can use. If parsing fails because the JSON is invalid, a good server answers `400 Bad Request`.
 
+## In real code
+
+Frameworks usually turn JSON into data for you, so this route does that step by hand to show it. Notice the `400` when the text isn't valid JSON, and that the reply is turned back into JSON text, with `Content-Type: application/json`, on the way out.
+
+<RealCode>
+<Code node>
+```js
+import express from "express";
+
+const app = express();
+const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]);
+
+// Take the JSON body as plain text, so we can parse it ourselves.
+app.post("/books", express.text({ type: "application/json" }), (req, res) => {
+  let data;
+  try {
+    data = JSON.parse(req.body); // JSON text -> a JavaScript object
+  } catch {
+    return res.status(400).json({ error: "The body is not valid JSON" });
+  }
+  if (typeof data?.title !== "string") return res.status(400).json({ error: "title is required" });
+  const book = { id: Math.max(...books.keys()) + 1, title: data.title };
+  books.set(book.id, book);
+  res.status(201).json(book); // object -> JSON text, sent with Content-Type: application/json
+});
+
+app.listen(4000);
+```
+</Code>
+<Code python>
+```python
+import json
+from fastapi import FastAPI, HTTPException, Request
+
+app = FastAPI()
+books = {7: {"id": 7, "title": "Pather Panchali"}}
+
+@app.post("/books", status_code=201)
+async def add_book(request: Request):
+    try:
+        data = json.loads(await request.body())  # await: wait for the whole body; JSON text -> a dict
+    except ValueError:
+        raise HTTPException(status_code=400, detail="The body is not valid JSON")
+    if not isinstance(data, dict) or not isinstance(data.get("title"), str):
+        raise HTTPException(status_code=400, detail="title is required")
+    book = {"id": max(books) + 1, "title": data["title"]}
+    books[book["id"]] = book
+    return book  # dict -> JSON text, sent with Content-Type: application/json
+```
+</Code>
+</RealCode>
+
 ## Check yourself
 
 1. Is `{"price": 9.99, "tags": []}` valid JSON?
