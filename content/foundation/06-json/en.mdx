@@ -82,19 +82,23 @@ import express from "express";
 
 const app = express();
 const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]);
-
 // Take the JSON body as plain text, so we can parse it ourselves.
-app.post("/books", express.text({ type: "application/json" }), (req, res) => {
+const asText = express.text({ type: "application/json" });
+app.post("/books", asText, (req, res) => {
   let data;
   try {
     data = JSON.parse(req.body); // JSON text -> a JavaScript object
   } catch {
-    return res.status(400).json({ error: "The body is not valid JSON" });
+    res.status(400).json({ error: "The body is not valid JSON" });
+    return;
   }
-  if (typeof data?.title !== "string") return res.status(400).json({ error: "title is required" });
+  if (typeof data?.title !== "string") {
+    return res.status(400).json({ error: "title is required" });
+  }
   const book = { id: Math.max(...books.keys()) + 1, title: data.title };
   books.set(book.id, book);
-  res.status(201).json(book); // object -> JSON text, sent with Content-Type: application/json
+  // object -> JSON text, sent with Content-Type: application/json
+  res.status(201).json(book);
 });
 
 app.listen(4000);
@@ -108,17 +112,21 @@ from fastapi import FastAPI, HTTPException, Request
 app = FastAPI()
 books = {7: {"id": 7, "title": "Pather Panchali"}}
 
+
 @app.post("/books", status_code=201)
 async def add_book(request: Request):
     try:
-        data = json.loads(await request.body())  # await: wait for the whole body; JSON text -> a dict
+        # await: wait for the whole body; JSON text -> a dict
+        data = json.loads(await request.body())
     except ValueError:
-        raise HTTPException(status_code=400, detail="The body is not valid JSON")
-    if not isinstance(data, dict) or not isinstance(data.get("title"), str):
-        raise HTTPException(status_code=400, detail="title is required")
-    book = {"id": max(books) + 1, "title": data["title"]}
+        raise HTTPException(400, detail="The body is not valid JSON")
+    title = data.get("title") if isinstance(data, dict) else None
+    if not isinstance(title, str):
+        raise HTTPException(400, detail="title is required")
+    book = {"id": max(books) + 1, "title": title}
     books[book["id"]] = book
-    return book  # dict -> JSON text, sent with Content-Type: application/json
+    # dict -> JSON text, sent with Content-Type: application/json
+    return book
 ```
 </Code>
 </RealCode>

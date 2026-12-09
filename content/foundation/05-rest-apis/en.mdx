@@ -77,7 +77,8 @@ app.patch("/books/:id", (req, res) => {
   res.json(book);
 });
 app.delete("/books/:id", (req, res) => {
-  books.delete(Number(req.params.id)); // a second DELETE changes nothing: idempotent
+  // A second DELETE changes nothing: it is idempotent.
+  books.delete(Number(req.params.id));
   res.sendStatus(204);
 });
 
@@ -92,20 +93,24 @@ from fastapi import Body, FastAPI, HTTPException
 app = FastAPI()
 books = {7: {"id": 7, "title": "Pather Panchali"}}
 
+
 @app.get("/books")
 def list_books():
     return list(books.values())
 
-@app.patch("/books/{book_id}")
-def fix_title(book_id: int, title: Annotated[str, Body(embed=True)]):  # body: {"title": "..."}
+
+@app.patch("/books/{book_id}")  # body: {"title": "..."}
+def fix_title(book_id: int, title: Annotated[str, Body(embed=True)]):
     if book_id not in books:
         raise HTTPException(status_code=404)
     books[book_id]["title"] = title  # change only this field
     return books[book_id]
 
+
 @app.delete("/books/{book_id}", status_code=204)
 def remove_book(book_id: int):
-    books.pop(book_id, None)  # a second DELETE changes nothing: idempotent
+    # A second DELETE changes nothing: it is idempotent.
+    books.pop(book_id, None)
 ```
 </Code>
 </RealCode>

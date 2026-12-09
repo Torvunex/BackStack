@@ -62,19 +62,23 @@ This keeps each book in the backend's memory for 60 seconds, like the product de
 import express from "express";
 
 const app = express();
-const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]); // stands in for lesson 07's slow query
+// Stands in for lesson 07's slow query.
+const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]);
 const cache = new Map(); // book id -> { book, expiresAt }
 
 app.get("/books/:id", (req, res) => {
   const id = Number(req.params.id);
   let hit = cache.get(id);
-  if (!hit || hit.expiresAt <= Date.now()) { // missing or expired: do the slow work again
+  // Missing or expired: do the slow work again.
+  if (!hit || hit.expiresAt <= Date.now()) {
     const book = books.get(id);
     if (!book) return res.sendStatus(404);
-    hit = { book, expiresAt: Date.now() + 60_000 }; // keep it for 60 seconds (60,000 milliseconds)
+    // Keep it for 60 seconds (60,000 milliseconds).
+    hit = { book, expiresAt: Date.now() + 60_000 };
     cache.set(id, hit);
   }
-  res.set("Cache-Control", "max-age=60"); // browsers and CDNs may reuse it for 60 seconds too
+  // Browsers and CDNs may reuse it for 60 seconds too.
+  res.set("Cache-Control", "max-age=60");
   res.json(hit.book);
 });
 
@@ -87,19 +91,24 @@ import time
 from fastapi import FastAPI, HTTPException, Response
 
 app = FastAPI()
-books = {7: {"id": 7, "title": "Pather Panchali"}}  # stands in for lesson 07's slow query
+# Stands in for lesson 07's slow query.
+books = {7: {"id": 7, "title": "Pather Panchali"}}
 cache = {}  # book id -> (book, expires_at)
 
-@app.get("/books/{book_id}")  # not a whole number: FastAPI answers 422, its code for invalid input
+
+# Not a whole number: FastAPI answers 422, its code for invalid input.
+@app.get("/books/{book_id}")
 def read_book(book_id: int, response: Response):
     hit = cache.get(book_id)
-    if hit is None or hit[1] <= time.monotonic():  # missing or expired: do the slow work again
+    # Missing or expired: do the slow work again.
+    if hit is None or hit[1] <= time.monotonic():
         book = books.get(book_id)
         if book is None:
             raise HTTPException(status_code=404)
         hit = (book, time.monotonic() + 60)  # keep it for 60 seconds
         cache[book_id] = hit
-    response.headers["Cache-Control"] = "max-age=60"  # browsers and CDNs may reuse it for 60 seconds too
+    # Browsers and CDNs may reuse it for 60 seconds too.
+    response.headers["Cache-Control"] = "max-age=60"
     return hit[0]
 ```
 </Code>

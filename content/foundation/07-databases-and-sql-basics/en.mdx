@@ -91,16 +91,22 @@ import pg from "pg";
 
 const app = express();
 // A pool keeps a few database connections open and reuses them.
-// The database address comes from an environment variable (more in lesson 10).
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+// The address comes from an environment variable (more in lesson 10).
+const url = process.env.DATABASE_URL;
+const pool = new pg.Pool({ connectionString: url });
 
 app.get("/books/:id", async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id)) return res.status(400).json({ error: "id must be a whole number" });
-  // $1 is a placeholder: the id is sent separately from the SQL, so it can't change the command.
-  const result = await pool.query("SELECT id, title, author, year FROM books WHERE id = $1", [id]);
-  if (result.rows.length === 0) return res.status(404).json({ error: "No book with that id" });
-  res.json(result.rows[0]); // the row becomes JSON
+  if (!Number.isInteger(id)) {
+    return res.status(400).json({ error: "id must be a whole number" });
+  }
+  // $1 is a placeholder: the id is sent separately from the SQL,
+  // so it can't change the command.
+  const sql = "SELECT id, title, author, year FROM books WHERE id = $1";
+  const result = await pool.query(sql, [id]);
+  const book = result.rows[0];
+  if (book) res.json(book); // the row becomes JSON
+  else res.status(404).json({ error: "No book with that id" });
 });
 
 app.listen(4000);
@@ -115,15 +121,22 @@ from fastapi import FastAPI, HTTPException
 
 app = FastAPI()
 
-@app.get("/books/{book_id}")  # not a whole number: FastAPI answers 422, its code for invalid input
+
+# Not a whole number: FastAPI answers 422, its code for invalid input.
+@app.get("/books/{book_id}")
 def read_book(book_id: int):
-    # The database address comes from an environment variable (more in lesson 10).
-    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn, conn.cursor() as cur:
-        # %s is a placeholder: the id is sent separately from the SQL, so it can't change the command.
-        cur.execute("SELECT id, title, author, year FROM books WHERE id = %s", (book_id,))
-        row = cur.fetchone()
+    # The database address comes from an environment variable
+    # (more in lesson 10).
+    url = os.environ["DATABASE_URL"]
+    # %s is a placeholder: the id is sent separately from the SQL,
+    # so it can't change the command.
+    sql = "SELECT id, title, author, year FROM books WHERE id = %s"
+    with psycopg.connect(url, row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (book_id,))
+            row = cur.fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail="No book with that id")
+        raise HTTPException(404, detail="No book with that id")
     return row  # the row becomes JSON
 ```
 </Code>

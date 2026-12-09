@@ -61,7 +61,8 @@ import socket
 name = "example.com"
 # Ask DNS: "What is the IP address of example.com?"
 # 443 is the port for HTTPS; you get one entry per address DNS knows.
-for family, _, _, _, address in socket.getaddrinfo(name, 443, proto=socket.IPPROTO_TCP):
+entries = socket.getaddrinfo(name, 443, proto=socket.IPPROTO_TCP)
+for family, _, _, _, address in entries:
     print(f"{name} is at {address[0]} ({family.name})")
 ```
 </Code>

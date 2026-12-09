@@ -59,7 +59,8 @@ const server = createServer((req, res) => {
 
 server.listen(4000, async () => {
   // The client: speaks first, then reads the answer.
-  const response = await fetch("http://localhost:4000/forecast?city=Dhaka");
+  const url = "http://localhost:4000/forecast?city=Dhaka";
+  const response = await fetch(url);
   console.log(await response.text());
   server.close();
 });
@@ -71,6 +72,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 from urllib.request import urlopen
 
+
 class Forecast(BaseHTTPRequestHandler):
     # The server: answers every GET request it receives.
     def do_GET(self):
@@ -78,6 +80,7 @@ class Forecast(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/plain")
         self.end_headers()
         self.wfile.write(b"Forecast for Dhaka: sunny, 31 degrees\n")
+
 
 server = HTTPServer(("localhost", 4000), Forecast)
 Thread(target=server.serve_forever, daemon=True).start()

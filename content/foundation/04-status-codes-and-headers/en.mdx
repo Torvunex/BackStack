@@ -73,15 +73,19 @@ const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]);
 
 app.get("/books/:id", (req, res) => {
   const book = books.get(Number(req.params.id));
-  if (!book) return res.status(404).json({ error: "No book with that id" });
-  res.json(book); // 200 OK
+  if (book) res.json(book); // 200 OK
+  else res.status(404).json({ error: "No book with that id" });
 });
 
 app.post("/books", (req, res) => {
-  if (typeof req.body?.title !== "string") return res.status(400).json({ error: "title is required" });
-  const book = { id: Math.max(...books.keys()) + 1, title: req.body.title };
+  const title = req.body?.title;
+  if (typeof title !== "string") {
+    return res.status(400).json({ error: "title is required" });
+  }
+  const book = { id: Math.max(...books.keys()) + 1, title };
   books.set(book.id, book);
-  res.status(201).location(`/books/${book.id}`).json(book); // 201 Created, with a Location header
+  // 201 Created, with a Location header
+  res.status(201).location(`/books/${book.id}`).json(book);
 });
 
 app.listen(4000);
@@ -94,14 +98,18 @@ from pydantic import BaseModel
 
 app = FastAPI()
 books = {7: {"id": 7, "title": "Pather Panchali"}}
+
+
 class NewBook(BaseModel):
     title: str  # no title in the body: FastAPI answers 422 for you
+
 
 @app.get("/books/{book_id}")
 def read_book(book_id: int):
     if book_id not in books:
-        raise HTTPException(status_code=404, detail="No book with that id")
+        raise HTTPException(404, detail="No book with that id")
     return books[book_id]  # 200 OK
+
 
 @app.post("/books", status_code=201)
 def add_book(new: NewBook, response: Response):

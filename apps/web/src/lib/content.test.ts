@@ -130,14 +130,17 @@ describe("repository content: MDX", () => {
   });
 });
 
-/** Lines between a fence's opening and closing lines, or null when the block has no fence in `langs`. */
-function fenceLines(block: string, langs: string[]): number | null {
+/** The lines between a fence's opening and closing lines, or null when the block has no fence in `langs`. */
+function fenceLines(block: string, langs: string[]): string[] | null {
   const lines = block.split(/\r?\n/);
   const open = lines.findIndex((l) => langs.some((lang) => l === "```" + lang));
   if (open === -1) return null;
   const close = lines.findIndex((l, i) => i > open && l === "```");
-  return close === -1 ? null : close - open - 1;
+  return close === -1 ? null : lines.slice(open + 1, close);
 }
+
+/** The widest line that reads without sideways scrolling in the lesson column. */
+const MAX_CODE_LINE = 72;
 
 function checkRealCode(source: string) {
   const inReal = source.indexOf("## In real code");
@@ -158,8 +161,10 @@ function checkRealCode(source: string) {
   for (const [attr, langs] of [["node", ["js", "ts"]], ["python", ["python"]]] as const) {
     const lines = fenceLines(pane(attr), [...langs]);
     expect(lines, `<Code ${attr}> has a ${langs.join("/")} fence`).not.toBeNull();
-    expect(lines!, `<Code ${attr}> fence length`).toBeGreaterThanOrEqual(5);
-    expect(lines!, `<Code ${attr}> fence length`).toBeLessThanOrEqual(20);
+    expect(lines!.length, `<Code ${attr}> fence length`).toBeGreaterThanOrEqual(5);
+    expect(lines!.length, `<Code ${attr}> fence length`).toBeLessThanOrEqual(24);
+    const long = lines!.filter((l) => l.length > MAX_CODE_LINE);
+    expect(long, `<Code ${attr}> lines over ${MAX_CODE_LINE} characters`).toEqual([]);
   }
 }
 

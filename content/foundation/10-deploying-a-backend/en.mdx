@@ -58,18 +58,20 @@ This is the start of a backend ready for production: its settings come from envi
 import express from "express";
 import pg from "pg";
 
-// Settings come from environment variables, so no secret is written in the code.
-const port = Number(process.env.PORT || 4000); // a safe default for your own computer
+// Settings come from environment variables: no secret in the code.
+// 4000 is a safe default for your own computer.
+const port = Number(process.env.PORT || 4000);
 const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) { // stop now with a clear message, not later with a confusing one
-  console.error("DATABASE_URL is not set. Set it to your database's address before starting.");
+if (!databaseUrl) { // a clear stop now, not a confusing one later
+  console.error("DATABASE_URL is not set. Set it to your " +
+    "database's address before starting.");
   process.exit(1);
 }
 const app = express();
 const pool = new pg.Pool({ connectionString: databaseUrl });
 
 app.get("/health", async (req, res) => {
-  await pool.query("SELECT 1"); // throws if the database can't be reached: Express answers 500
+  await pool.query("SELECT 1"); // database down? Express answers 500
   res.json({ ok: true });
 });
 
@@ -83,21 +85,25 @@ import psycopg
 import uvicorn
 from fastapi import FastAPI
 
-# Settings come from environment variables, so no secret is written in the code.
-PORT = int(os.environ.get("PORT") or 4000)  # a safe default for your own computer
+# Settings come from environment variables: no secret in the code.
+PORT = int(os.environ.get("PORT") or 4000)  # default for your computer
 DATABASE_URL = os.environ.get("DATABASE_URL")
-if not DATABASE_URL:  # stop now with a clear message, not later with a confusing one
-    raise SystemExit("DATABASE_URL is not set. Set it to your database's address before starting.")
+if not DATABASE_URL:  # a clear stop now, not a confusing one later
+    raise SystemExit("DATABASE_URL is not set. Set it to your "
+                     "database's address before starting.")
 app = FastAPI()
+
 
 @app.get("/health")
 def health():
-    with psycopg.connect(DATABASE_URL) as conn:  # raises if the database can't be reached: FastAPI answers 500
-        conn.execute("SELECT 1")
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute("SELECT 1")  # database down? FastAPI answers 500
     return {"ok": True}
 
-if __name__ == "__main__":  # when this file is run directly, start the server on PORT
-    uvicorn.run(app, host="0.0.0.0", port=PORT)  # 0.0.0.0: accept connections from other computers too
+
+if __name__ == "__main__":  # run directly: start the server on PORT
+    # 0.0.0.0: accept connections from other computers too.
+    uvicorn.run(app, host="0.0.0.0", port=PORT)
 ```
 </Code>
 </RealCode>
