@@ -119,10 +119,11 @@ async def add_book(request: Request):
         # await: wait for the whole body; JSON text -> a dict
         data = json.loads(await request.body())
     except ValueError:
-        raise HTTPException(400, detail="The body is not valid JSON")
+        raise HTTPException(status_code=400,
+                            detail="The body is not valid JSON")
     title = data.get("title") if isinstance(data, dict) else None
     if not isinstance(title, str):
-        raise HTTPException(400, detail="title is required")
+        raise HTTPException(status_code=400, detail="title is required")
     book = {"id": max(books) + 1, "title": title}
     books[book["id"]] = book
     # dict -> JSON text, sent with Content-Type: application/json

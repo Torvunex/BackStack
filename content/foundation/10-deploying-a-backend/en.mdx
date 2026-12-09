@@ -50,7 +50,7 @@ Before pointing real users at a new backend, check each item:
 
 ## In real code
 
-This is the start of a backend ready for production: its settings come from environment variables, and it has a health check. Notice that it falls back to port 4000 when `PORT` isn't set, but refuses to start without `DATABASE_URL`, because there is no safe default for a database address.
+This is the start of a production setup: its settings come from environment variables, and it has a health check. Notice that it falls back to port 4000 when `PORT` isn't set, but refuses to start without `DATABASE_URL`, because there is no safe default for a database address.
 
 <RealCode>
 <Code node>

@@ -62,7 +62,6 @@ This is the worked example's `POST /login`, checking the password with argon2. N
 import express from "express";
 import argon2 from "argon2";
 import { createHash, randomBytes } from "node:crypto";
-
 const app = express();
 const users = new Map(); // email -> argon2.hash(password) from sign-up
 // A real app keeps sessions, with an expiry, in its database.
@@ -74,13 +73,14 @@ app.post("/login", express.json(), async (req, res) => {
   }
   const hash = users.get(email); // undefined for an unknown email
   // verify hashes what they typed. No user or wrong password: same 401.
+  // No user: no slow verify, a bit faster. Real apps use a dummy hash.
   const ok = hash && (await argon2.verify(hash, password));
   if (!ok) return res.sendStatus(401);
   const token = randomBytes(32).toString("hex"); // nobody can guess it
   const tokenHash = createHash("sha256").update(token).digest("hex");
   sessions.set(tokenHash, email); // store only a hash of the token
-  const cookie = { httpOnly: true, secure: true, sameSite: "lax" };
-  res.cookie("session", token, cookie).json({ email });
+  const options = { httpOnly: true, secure: true, sameSite: "lax" };
+  res.cookie("session", token, options).json({ email });
 });
 app.listen(4000);
 ```
@@ -89,10 +89,8 @@ app.listen(4000);
 ```python
 import hashlib
 import secrets
-from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2 import PasswordHasher, exceptions
 from fastapi import Body, FastAPI, HTTPException, Response
-
 app = FastAPI()
 ph = PasswordHasher()
 users = {}  # email -> ph.hash(password) from sign-up
@@ -100,16 +98,18 @@ sessions = {}  # token hash -> email (real apps: database, with expiry)
 
 
 @app.post("/login")  # missing email or password: FastAPI answers 422
-def login(res: Response, email: str = Body(), password: str = Body()):
+def login(response: Response,
+          email: str = Body(), password: str = Body()):
+    # No user: no slow verify, a bit faster. Real apps use a dummy hash.
     try:  # verify hashes what they typed; it raises if they differ
         ph.verify(users[email], password)
-    except (KeyError, VerifyMismatchError):  # no user or wrong password
-        raise HTTPException(status_code=401)  # the same 401 for both
+    except (KeyError, exceptions.VerifyMismatchError):  # no user, or
+        raise HTTPException(status_code=401)  # wrong password: same 401
     token = secrets.token_hex(32)  # nobody can guess it
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     sessions[token_hash] = email  # store only a hash of the token
-    res.set_cookie("session", token, httponly=True,
-                   secure=True, samesite="lax")
+    response.set_cookie("session", token, httponly=True,
+                        secure=True, samesite="lax")
     return {"email": email}
 ```
 </Code>

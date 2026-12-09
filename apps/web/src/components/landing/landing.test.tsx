@@ -61,7 +61,7 @@ describe("LandingView", () => {
     const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} community={null} />);
     expect(html).toContain("No card, no ads. Your progress is saved to your free account.");
     expect(html).toContain('href="/learn/00-welcome"');
-    expect(html).toContain("Free preview");
+    expect(html).toContain("Open to everyone");
     expect(html).toContain("Coming soon");
     expect(html).toContain("Foundations");
     expect(html).toContain("once the tracks open");

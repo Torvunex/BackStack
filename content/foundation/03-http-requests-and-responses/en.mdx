@@ -86,7 +86,8 @@ const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]);
 
 // GET /books/7: the method and the path pick this function.
 app.get("/books/:id", (req, res) => {
-  res.json(books.get(Number(req.params.id))); // 200 OK with a JSON body
+  // An unknown id still gets a 200 for now; lesson 04 fixes that.
+  res.json(books.get(Number(req.params.id))); // 200 OK
 });
 
 // POST /books with a JSON body:
@@ -118,7 +119,8 @@ class NewBook(BaseModel):  # the JSON body we expect
 # GET /books/7: the method and the path pick this function.
 @app.get("/books/{book_id}")
 def read_book(book_id: int):
-    return books.get(book_id)  # 200 OK with a JSON body
+    # An unknown id still gets a 200 for now; lesson 04 fixes that.
+    return books.get(book_id)  # 200 OK
 
 
 @app.post("/books", status_code=201)  # POST /books with a JSON body

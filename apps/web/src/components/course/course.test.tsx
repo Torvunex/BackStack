@@ -21,11 +21,11 @@ describe("LessonRow", () => {
     expect(html).toContain("<svg");
     expect(html).not.toMatch(/[✓✔\u{1F300}-\u{1FAFF}]/u);
   });
-  it("renders the free preview tag", () => {
+  it("renders the open-to-everyone tag", () => {
     const html = renderToStaticMarkup(
       <LessonRow lang="en" lesson={lessons[0]} index={0} state="todo" href="/learn/a" free />,
     );
-    expect(html).toContain("Free preview");
+    expect(html).toContain("Open to everyone");
   });
   it("links to the given href and marks next up", () => {
     const html = renderToStaticMarkup(
