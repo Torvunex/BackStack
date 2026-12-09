@@ -108,6 +108,15 @@ describe("TypingCode", () => {
     expect(pre).not.toContain("overflow-x-auto");
     expect(pre).not.toContain("whitespace-pre ");
   });
+  it("is tall enough on phones for the tallest wrapped snippet, so typing never pushes the page", () => {
+    const html = renderToStaticMarkup(<TypingCode lang="en" />);
+    const pre = html.slice(html.indexOf("<pre"), html.indexOf(">", html.indexOf("<pre")));
+    // Measured from SNIPPETS at 12px / 1.65 with a 0.6em-wide monospace font (19.8px a row
+    // plus 40px padding): 20 rows at 320px wide, 17 from 400px, 13 from 480px.
+    expect(pre).toContain("min-h-[440px]");
+    expect(pre).toContain("min-[400px]:min-h-[380px]");
+    expect(pre).toContain("min-[480px]:min-h-[300px]");
+  });
 });
 
 describe("Reveal", () => {
@@ -137,5 +146,13 @@ describe("Built by Rafi and the community link", () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Join the community on Discord");
     expect(html).not.toMatch(/github/i);
+  });
+  it("the footer has the community link only when one is set", () => {
+    const footer = (html: string) => html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+    const on = footer(out("https://discord.gg/abc"));
+    expect(on).toContain('href="https://discord.gg/abc"');
+    expect(on).toContain('rel="noopener noreferrer"');
+    expect(on).toContain(">Join the community</a>");
+    expect(footer(out(null))).not.toMatch(/community|discord|<a /i);
   });
 });

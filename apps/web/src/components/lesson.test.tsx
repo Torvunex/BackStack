@@ -115,6 +115,11 @@ describe("CommunityLink on a lesson page", () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Stuck or curious? Ask in the community.");
   });
+  it("brings its own paragraph, so the lesson end has no empty paragraph without a link", () => {
+    const html = renderToStaticMarkup(<CommunityLink lang="en" url="https://discord.gg/abc" variant="lesson" />);
+    expect(html).toMatch(/^<p class="mt-6"><a [^>]*href="https:\/\/discord.gg\/abc"[^>]*>[^<]*<\/a><\/p>$/);
+    expect(renderToStaticMarkup(<CommunityLink lang="en" url={null} variant="lesson" />)).toBe("");
+  });
 });
 
 describe("CommunityNote in a lesson", () => {

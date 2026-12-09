@@ -75,7 +75,8 @@ export function TypingCode({ lang }: { lang: Lang }) {
             ))}
           </span>
         </div>
-        <pre className="min-h-[300px] whitespace-pre-wrap break-words px-5 pt-[18px] pb-[22px] font-mono text-[12px] leading-[1.65] text-fg md:text-[13px]">
+        {/* Tall enough for the tallest snippet once wrapped on a phone, so typing never moves the page. */}
+        <pre className="min-h-[440px] min-[400px]:min-h-[380px] min-[480px]:min-h-[300px] whitespace-pre-wrap break-words px-5 pt-[18px] pb-[22px] font-mono text-[12px] leading-[1.65] text-fg md:text-[13px]">
           <code>{current.code.slice(0, pos.n)}</code>
           <span className="caret-blink ml-px inline-block h-[15px] w-[7px] bg-accent align-[-3px]" />
         </pre>

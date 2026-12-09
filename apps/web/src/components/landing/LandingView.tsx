@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { LessonMeta } from "@backstack/shared";
 import { Button, PAGE_NAV } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
+import { CommunityLink } from "@/components/community/CommunityLink";
 import { LessonRow } from "@/components/course/LessonRow";
 import { isFree, lessonLink, type Session } from "@/lib/access";
 import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
@@ -158,6 +159,7 @@ export function LandingView({ lang, session, progress, lessons, community }: Pro
       <footer className="flex flex-wrap justify-between gap-2 border-t border-border pt-10 text-[13px] text-subtle">
         <span>© {t(lang, "brand")}</span>
         <span>{t(lang, "home.footer")}</span>
+        <CommunityLink lang={lang} url={community} variant="footer" />
       </footer>
     </>
   );

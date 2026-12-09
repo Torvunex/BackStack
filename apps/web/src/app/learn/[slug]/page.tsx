@@ -76,9 +76,7 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
           </Link>
         ) : null}
       </div>
-      <p className="mt-6">
-        <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
-      </p>
+      <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
     </article>
   );
 }
