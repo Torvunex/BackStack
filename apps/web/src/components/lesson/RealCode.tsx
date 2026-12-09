@@ -35,10 +35,12 @@ function subscribe(onChange: () => void) {
   };
 }
 
-const getSnapshot = (): CodeLang => chosen ?? readCodeLang(storage());
+/** Exported for tests. */
+export const getSnapshot = (): CodeLang => chosen ?? readCodeLang(storage());
 const getServerSnapshot = (): CodeLang => "node";
 
-function choose(lang: CodeLang) {
+/** Exported for tests. */
+export function choose(lang: CodeLang) {
   chosen = lang;
   writeCodeLang(storage(), lang);
   // Same-tab signal so every box on the page switches together.

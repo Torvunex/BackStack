@@ -57,7 +57,7 @@ Every row reuses the same noun and a different method. Once you know one resourc
 
 ## In real code
 
-The last lesson's code already reads one book and adds one. Here are the other routes of the library API: list, change and delete. Notice that the address for one book stays the same and only the method changes.
+These are the list, change and delete routes; notice that the address for one book stays the same and only the method changes. Put these next to lesson 04's two routes to get the whole API.
 
 <RealCode>
 <Code node>
@@ -72,10 +72,10 @@ app.get("/books", (req, res) => res.json([...books.values()]));
 app.patch("/books/:id", (req, res) => {
   const book = books.get(Number(req.params.id));
   if (!book) return res.sendStatus(404);
+  if (typeof req.body?.title !== "string") return res.sendStatus(400);
   book.title = req.body.title; // change only this field
   res.json(book);
 });
-
 app.delete("/books/:id", (req, res) => {
   books.delete(Number(req.params.id)); // a second DELETE changes nothing: idempotent
   res.sendStatus(204);

@@ -12,7 +12,7 @@ import { CommunityLink } from "./community/CommunityLink";
 import { CompleteControl } from "./CompleteControl";
 import { VideoPlayer } from "./VideoPlayer";
 import { Code } from "./lesson/Code";
-import { RealCode } from "./lesson/RealCode";
+import { RealCode, choose, getSnapshot } from "./lesson/RealCode";
 import { loadLesson } from "@/lib/lessonPage";
 import { afterAuthPath } from "@/lib/access";
 import { submitReset } from "@/app/reset-password/ResetForm";
@@ -135,5 +135,30 @@ describe("RealCode", () => {
   it("keeps both panes in the markup", () => {
     expect(html).toContain('<div data-lang="node">node pane</div>');
     expect(html).toContain('<div data-lang="python">python pane</div>');
+  });
+});
+
+describe("RealCode with storage blocked", () => {
+  it("still switches for the page view and never throws", () => {
+    const dispatched: string[] = [];
+    const blocked = {
+      get localStorage(): Storage {
+        throw new DOMException("blocked", "SecurityError");
+      },
+      dispatchEvent: (e: Event) => (dispatched.push(e.type), true),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    vi.stubGlobal("window", blocked);
+    try {
+      expect(getSnapshot()).toBe("node");
+      expect(() => choose("python")).not.toThrow();
+      expect(getSnapshot()).toBe("python");
+      expect(dispatched).toEqual(["bs:code-lang"]);
+      choose("node");
+      expect(getSnapshot()).toBe("node");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
