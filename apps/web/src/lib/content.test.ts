@@ -190,3 +190,20 @@ describe("repository content: In real code", () => {
     expect(r.source).not.toContain("<RealCode>");
   });
 });
+
+describe("repository content: the welcome lesson", () => {
+  it("is a real lesson: 350-650 words, the four sections and the community note", async () => {
+    const r = (await getLesson("00-welcome", "en"))!;
+    const words = r.source.split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w));
+    expect(words.length).toBeGreaterThanOrEqual(350);
+    expect(words.length).toBeLessThanOrEqual(650);
+    for (const h of ["## What you'll learn", "## How a lesson works", "## What comes next", "## Check yourself"]) {
+      expect(r.source).toContain(`\n${h}\n`);
+    }
+    expect(r.source).toContain("<CommunityNote />");
+  });
+  it("estimates 3 or 4 minutes", async () => {
+    const r = (await getLesson("00-welcome", "en"))!;
+    expect([3, 4]).toContain(r.meta.estimatedMinutes);
+  });
+});

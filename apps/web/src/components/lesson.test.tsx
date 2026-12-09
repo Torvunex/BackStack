@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { CommunityLink } from "./community/CommunityLink";
+import { CommunityNote } from "./community/CommunityNote";
 import { CompleteControl } from "./CompleteControl";
 import { VideoPlayer } from "./VideoPlayer";
 import { Code } from "./lesson/Code";
@@ -113,6 +114,16 @@ describe("CommunityLink on a lesson page", () => {
     expect(html).toContain('href="https://discord.gg/abc"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Stuck or curious? Ask in the community.");
+  });
+});
+
+describe("CommunityNote in a lesson", () => {
+  it("renders nothing without a link", () => {
+    expect(renderToStaticMarkup(<CommunityNote url={null} />)).toBe("");
+  });
+  it("renders one paragraph with the community link", () => {
+    const html = renderToStaticMarkup(<CommunityNote url="https://discord.gg/abc" />);
+    expect(html).toMatch(/^<p[^>]*><a [^>]*href="https:\/\/discord\.gg\/abc"[^>]*>[^<]+<\/a><\/p>$/);
   });
 });
 

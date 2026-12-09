@@ -11,6 +11,7 @@ import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
 import { t } from "@/lib/i18n";
 import { communityUrl } from "@/lib/community";
 import { CommunityLink } from "@/components/community/CommunityLink";
+import { CommunityNote } from "@/components/community/CommunityNote";
 import { CompleteControl } from "@/components/CompleteControl";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { WakingUp } from "@/components/WakingUp";
@@ -20,7 +21,7 @@ import { Code } from "@/components/lesson/Code";
 import { RealCode } from "@/components/lesson/RealCode";
 
 /** Components lesson MDX may use. */
-const lessonComponents = { RealCode, Code };
+const lessonComponents = { RealCode, Code, CommunityNote };
 
 export default async function LessonPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
