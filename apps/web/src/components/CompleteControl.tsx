@@ -5,16 +5,19 @@ import { CompleteButton } from "./CompleteButton";
 
 interface Props {
   lang: Lang;
-  slug: string;
+  /** The slug progress is saved under (a track lesson's is `track-<slug>`). */
+  progressSlug: string;
+  /** Where sign-up returns to: this lesson's page. */
+  pagePath: string;
   signedIn: boolean;
   completed: boolean;
 }
 
-export function CompleteControl({ lang, slug, signedIn, completed }: Props) {
+export function CompleteControl({ lang, progressSlug, pagePath, signedIn, completed }: Props) {
   if (!signedIn) {
     // Only the free lesson is readable signed out, so this is an invitation to sign up.
     return (
-      <Button variant="primary" href={`/register?next=${encodeURIComponent(`/learn/${slug}`)}`}>
+      <Button variant="primary" href={`/register?next=${encodeURIComponent(pagePath)}`}>
         {t(lang, "lesson.signUpToSave")}
       </Button>
     );
@@ -27,5 +30,5 @@ export function CompleteControl({ lang, slug, signedIn, completed }: Props) {
       </p>
     );
   }
-  return <CompleteButton lang={lang} slug={slug} />;
+  return <CompleteButton lang={lang} progressSlug={progressSlug} />;
 }
