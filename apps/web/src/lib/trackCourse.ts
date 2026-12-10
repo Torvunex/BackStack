@@ -53,7 +53,7 @@ export function continueTarget({
 }): { href: string; title: string } | null {
   if (!progress) return null;
   const foundation = nextUp(lessons, progress.completed, progress.skipped);
-  const trackStarted = progress.completed.some((s) => s.startsWith(TRACK_PREFIX));
+  const trackStarted = trackLessonCount(progress, trackLessons) > 0;
   if (track && (!foundation || trackStarted)) {
     const next = nextUp(asTrackProgress(trackLessons), progress.completed, progress.skipped);
     if (next) return { href: trackHref(next.slug.slice(TRACK_PREFIX.length)), title: next.title.en };

@@ -102,7 +102,7 @@ describe("Sidebar", () => {
 
 describe("AccountMenu progress", () => {
   it("MenuProgress shows the course line, bar and streak", () => {
-    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: slugs.slice(0, 3), skipped: [], streak: 4 }} lessons={lessons} track={null} trackLessons={trackLessons} />);
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: slugs.slice(0, 3), skipped: [], streak: 4 }} lessons={lessons} trackLine={null} />);
     expect(html).toContain("Foundations · 3 of 11");
     expect(html).toContain("4-day streak");
     expect(html).not.toContain("XP");
@@ -110,7 +110,7 @@ describe("AccountMenu progress", () => {
 
   it("MenuProgress adds the track line and bar when a track is chosen", () => {
     const html = renderToStaticMarkup(
-      <MenuProgress lang="en" progress={{ completed: [...slugs.slice(0, 3), "track-t1"], skipped: [], streak: 1 }} lessons={lessons.slice(0, 3)} track="python" trackLessons={trackLessons} />,
+      <MenuProgress lang="en" progress={{ completed: [...slugs.slice(0, 3), "track-t1"], skipped: [], streak: 1 }} lessons={lessons.slice(0, 3)} trackLine={{ track: "python", done: 1, total: 3 }} />,
     );
     expect(html).toContain("Foundations · 3 of 3");
     expect(html).toContain("Python track · 1 of 3");
@@ -118,18 +118,18 @@ describe("AccountMenu progress", () => {
 
   it("MenuProgress has no track line without a track, and Foundations ignores track slugs", () => {
     const html = renderToStaticMarkup(
-      <MenuProgress lang="en" progress={{ completed: ["l0", "track-t1"], skipped: [], streak: 1 }} lessons={lessons} track={null} trackLessons={trackLessons} />,
+      <MenuProgress lang="en" progress={{ completed: ["l0", "track-t1"], skipped: [], streak: 1 }} lessons={lessons} trackLine={null} />,
     );
     expect(html).not.toContain("track ·");
     expect(html).toContain("Foundations · 1 of 11");
   });
 
   it("MenuProgress renders nothing without progress", () => {
-    expect(renderToStaticMarkup(<MenuProgress lang="en" progress={null} lessons={lessons} track={null} trackLessons={trackLessons} />)).toBe("");
+    expect(renderToStaticMarkup(<MenuProgress lang="en" progress={null} lessons={lessons} trackLine={null} />)).toBe("");
   });
 
   it("MenuProgress shows only the streak when there are no lessons", () => {
-    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} track={null} trackLessons={[]} />);
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} trackLine={null} />);
     expect(html).toContain("2-day streak");
     expect(html).not.toContain("Foundations ·");
   });
@@ -140,6 +140,16 @@ describe("AccountMenu progress", () => {
 
   it("menuLinks drops Continue when there is no next lesson", () => {
     expect(menuLinks(null).map((l) => l.href)).toEqual(["/profile", "/profile#password", "/welcome?redo=1"]);
+  });
+});
+
+describe("account menu data", () => {
+  it("never carries track quiz data to the client menu", () => {
+    const quizLessons = trackLessons.map((l) => ({ ...l, quiz: [{ q: "SECRETQ", options: ["a", "b"], answer: 1, why: "SECRETWHY" }] }));
+    const html = renderToStaticMarkup(
+      <Sidebar lang="en" session={signedIn} progress={{ completed: slugs.concat("track-t1"), skipped: [], streak: 1 }} lessons={lessons} track="node" trackLessons={quizLessons} community={null} />,
+    );
+    expect(html).not.toMatch(/SECRET|quiz|answer/);
   });
 });
 

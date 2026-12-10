@@ -49,6 +49,16 @@ describe("continueTarget", () => {
     expect(continueTarget(args("node", progress(["f1", "f2", "f3", "track-t1", "track-t2", "track-t3"])))).toBeNull();
     expect(continueTarget(args(null, progress(["f1", "f2", "f3"])))).toBeNull();
   });
+  it("with the track finished but Foundations not, goes back to Foundations", () => {
+    expect(continueTarget(args("node", progress(["f1", "track-t1", "track-t2", "track-t3"])))).toEqual({ href: "/learn/f2", title: "Foundations 2" });
+  });
+  it("with no track lessons, stays in Foundations, then is null", () => {
+    expect(continueTarget({ ...args("node", progress(["f1", "f2"])), trackLessons: [] })).toEqual({ href: "/learn/f3", title: "Foundations 3" });
+    expect(continueTarget({ ...args("node", progress(["f1", "f2", "f3"])), trackLessons: [] })).toBeNull();
+  });
+  it("ignores completed track slugs that match no lesson", () => {
+    expect(continueTarget(args("node", progress(["f1", "track-gone"])))).toEqual({ href: "/learn/f2", title: "Foundations 2" });
+  });
   it("is null without progress", () => {
     expect(continueTarget(args("node", null))).toBeNull();
   });
