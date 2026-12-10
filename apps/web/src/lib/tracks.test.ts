@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { defaultContentRoot } from "./content";
-import { findCodePairProblems, getTrackLesson, listTrackLessons } from "./tracks";
+import { findCodePairProblems, getTrackLesson, listTrackLessons, listTrackLessonsOrEmpty } from "./tracks";
 import en from "../messages/en.json";
 
 let root: string;
@@ -59,6 +59,24 @@ describe("listTrackLessons", () => {
   it("fails when a lesson has no en.mdx", async () => {
     await mkdir(path.join(root, "tracks", "empty"), { recursive: true });
     await expect(listTrackLessons(root)).rejects.toThrow(/empty/);
+  });
+});
+
+describe("listTrackLessonsOrEmpty", () => {
+  it("returns the lessons when the content is valid", async () => {
+    await lesson("01-one", meta("01-one", 1));
+    expect((await listTrackLessonsOrEmpty(root)).map((l) => l.slug)).toEqual(["01-one"]);
+  });
+
+  it("logs and returns no lessons instead of throwing on a broken lesson", async () => {
+    await lesson("01-broken", { ...meta("01-broken", 1), quiz: [] });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await listTrackLessonsOrEmpty(root)).toEqual([]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("track lessons"), expect.any(Error));
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 

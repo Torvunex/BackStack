@@ -5,6 +5,7 @@ import { TRACKS, type Track } from "@backstack/shared";
 import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 import { Button } from "../ui/Button";
+import { Tag } from "../ui/Tag";
 
 type Request = (path: string, init: { method: string; body?: unknown }) => Promise<{ ok: boolean }>;
 
@@ -28,9 +29,11 @@ interface Props {
   /** For the cards' "{n} lessons · about {h} hours" line; the prompt ignores them. */
   lessonCount: number;
   hours: number;
+  /** The API could not say which track is chosen: say so above the choices instead of acting as if none is. */
+  unavailable?: boolean;
 }
 
-export function TrackChooser({ lang, current, variant, signedIn, lessonCount, hours }: Props) {
+export function TrackChooser({ lang, current, variant, signedIn, lessonCount, hours, unavailable = false }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState<Track | null>(null);
   const [error, setError] = useState(false);
@@ -46,22 +49,23 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
 
   const name = (track: Track) => t(lang, `track.${track}`);
   const label = (track: Track) =>
-    track === current ? t(lang, "track.current")
-    : current ? t(lang, "track.switch", { track: name(track) })
-    : t(lang, "track.pick", { track: name(track) });
+    current ? t(lang, "track.switch", { track: name(track) }) : t(lang, "track.pick", { track: name(track) });
 
-  const action = (track: Track, variantName: "primary" | "secondary") =>
-    signedIn ? (
+  // The current track is a plain "Your track" tag, not a disabled button: nothing to press, and in reading order.
+  const action = (track: Track) =>
+    signedIn && track === current ? (
+      <Tag tone="next">{t(lang, "track.current")}</Tag>
+    ) : signedIn ? (
       <Button
-        variant={variantName}
+        variant="primary"
         onClick={() => pick(track)}
         loading={busy === track}
-        disabled={track === current || (busy !== null && busy !== track)}
+        disabled={busy !== null && busy !== track}
       >
         {label(track)}
       </Button>
     ) : (
-      <Button variant={variantName} href={SIGN_UP}>
+      <Button variant="primary" href={SIGN_UP}>
         {t(lang, "track.signUp")}
       </Button>
     );
@@ -72,12 +76,19 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
     </p>
   ) : null;
 
+  const note = unavailable ? (
+    <p role="note" className="mb-4 text-sm text-muted">
+      {t(lang, "track.unavailable")}
+    </p>
+  ) : null;
+
   if (variant === "prompt") {
     return (
       <section className="mt-6 rounded-xl border border-border p-6">
+        {note}
         <h2 className="text-lg font-semibold">{t(lang, "track.promptTitle")}</h2>
         <p className="mt-1.5 text-sm text-muted">{t(lang, "track.promptLead")}</p>
-        <div className="mt-4 flex flex-wrap gap-3">{TRACKS.map((track) => <Fragment key={track}>{action(track, "primary")}</Fragment>)}</div>
+        <div className="mt-4 flex flex-wrap gap-3">{TRACKS.map((track) => <Fragment key={track}>{action(track)}</Fragment>)}</div>
         {alert}
       </section>
     );
@@ -85,6 +96,7 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
 
   return (
     <div>
+      {note}
       <div className="grid gap-4 sm:grid-cols-2">
         {TRACKS.map((track) => (
           <div
@@ -94,7 +106,7 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
             <h3 className="text-lg font-semibold">{name(track)}</h3>
             <p className="mt-1 text-sm text-muted">{t(lang, `track.${track}Line`)}</p>
             <p className="mt-2 text-xs font-medium text-subtle">{t(lang, "track.meta", { n: lessonCount, h: hours })}</p>
-            <div className="mt-4">{action(track, track === current ? "secondary" : "primary")}</div>
+            <div className="mt-4">{action(track)}</div>
           </div>
         ))}
       </div>

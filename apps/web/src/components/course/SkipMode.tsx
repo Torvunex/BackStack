@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { LessonMeta } from "@backstack/shared";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
 import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
+import type { SkipRow } from "@/lib/trackCourse";
 
 export type SkipScope = "foundation" | "track";
 
@@ -21,7 +21,7 @@ export function SkipMode({
   backHref,
 }: {
   lang: Lang;
-  lessons: Pick<LessonMeta, "slug" | "title" | "summary">[];
+  lessons: SkipRow[];
   completed: string[];
   skipped: string[];
   scope: SkipScope;

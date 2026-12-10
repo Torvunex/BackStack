@@ -6,6 +6,7 @@ import {
   asTrackProgress,
   continueTarget,
   foundationOnly,
+  toSkipRows,
   trackHref,
   trackKey,
   trackLessonCount,
@@ -88,5 +89,33 @@ describe("track helpers", () => {
   });
   it("has a key for each of the six sections", () => {
     expect(Object.values(SECTION_KEYS)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `track.section${n}`));
+  });
+});
+
+describe("toSkipRows", () => {
+  const secret: TrackLessonMeta = {
+    slug: "04-your-first-server",
+    order: 4,
+    title: { en: "Your first server" },
+    summary: "Start one.",
+    estimatedMinutes: 30,
+    section: 1,
+    challenges: ["SECRET-challenge"],
+    quiz: [
+      { q: "SECRET question?", options: ["SECRET a", "SECRET b"], answer: 1, why: "SECRET why" },
+      { q: "Two?", options: ["a", "b"], answer: 0, why: "w" },
+    ],
+  };
+
+  it("keeps only what a skip row shows, so no quiz answers reach the client", () => {
+    const rows = toSkipRows(asTrackProgress([secret]));
+    expect(rows).toEqual([{ slug: "track-04-your-first-server", title: { en: "Your first server" }, summary: "Start one." }]);
+    expect(Object.keys(rows[0]).sort()).toEqual(["slug", "summary", "title"]);
+    expect(JSON.stringify(rows)).not.toContain("SECRET");
+  });
+
+  it("narrows Foundations lessons the same way", () => {
+    const rows = toSkipRows([{ ...lessons[0], videoId: "v1" }]);
+    expect(rows).toEqual([{ slug: "f1", title: { en: "Foundations 1" }, summary: "" }]);
   });
 });

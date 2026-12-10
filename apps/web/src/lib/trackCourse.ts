@@ -1,4 +1,4 @@
-import { TRACK_PREFIX, type Track, type TrackLessonMeta } from "@backstack/shared";
+import { TRACK_PREFIX, type LessonMeta, type Track, type TrackLessonMeta } from "@backstack/shared";
 import { nextUp } from "./course";
 import type { Progress } from "./session";
 
@@ -8,6 +8,12 @@ export const trackHref = (slug: string) => `/learn/track/${slug}`;
 /** The track lessons with progress slugs (`track-<slug>`), for `nextUp` and `rowStates`. */
 export const asTrackProgress = (lessons: TrackLessonMeta[]): TrackLessonMeta[] =>
   lessons.map((l) => ({ ...l, slug: trackKey(l.slug) }));
+
+/** What a skip-list row shows. Only this crosses to the client SkipMode, so track quiz answers never do. */
+export type SkipRow = Pick<LessonMeta, "slug" | "title" | "summary">;
+
+export const toSkipRows = (lessons: SkipRow[]): SkipRow[] =>
+  lessons.map(({ slug, title, summary }) => ({ slug, title: { en: title.en }, summary }));
 
 const isFoundation = (slug: string) => !slug.startsWith(TRACK_PREFIX);
 

@@ -78,10 +78,14 @@ describe("ChallengeNote", () => {
 
 describe("TrackChooser", () => {
   const props = { lang: "en" as const, lessonCount: 17, hours: 5 };
-  it("marks the current track and offers to switch", () => {
+  it("marks the current track with a Your track tag, not a disabled button, and offers to switch", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current="node" signedIn />);
-    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>(?:<span[^>]*>)?Your track</);
+    expect(html).toMatch(/<span[^>]*>Your track<\/span>/);
+    expect(html).not.toMatch(/<button[^>]*>(?:<span[^>]*>)?Your track</);
+    expect(html).not.toContain("disabled=\"\"");
+    expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain("Switch to Python");
+    expect(html).not.toContain("Switch to Node.js");
     expect(html).toContain("17 lessons · about 5 hours");
   });
   it("offers both tracks when none is chosen", () => {
@@ -93,6 +97,17 @@ describe("TrackChooser", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn={false} />);
     expect(html.match(/href="\/register\?next=\/learn"/g)).toHaveLength(2);
     expect(html).not.toContain("<button");
+  });
+  it("says when the track could not be loaded, and still offers both tracks", () => {
+    const note = "We couldn&#x27;t load your track just now. Pick it again, or refresh in a moment.";
+    for (const variant of ["cards", "prompt"] as const) {
+      const html = renderToStaticMarkup(<TrackChooser {...props} variant={variant} current={null} signedIn unavailable />);
+      expect(html).toContain(note);
+      expect(html).toContain("role=\"note\"");
+      expect(html.indexOf(note)).toBeLessThan(html.indexOf("Choose Node.js"));
+      expect(html).toContain("Choose Python");
+    }
+    expect(renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn />)).not.toContain("couldn");
   });
   it("prompts with two buttons", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="prompt" current={null} signedIn />);

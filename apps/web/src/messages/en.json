@@ -31,6 +31,7 @@
   "track.meta": "{n} lessons · about {h} hours",
   "track.pick": "Choose {track}",
   "track.current": "Your track",
+  "track.unavailable": "We couldn't load your track just now. Pick it again, or refresh in a moment.",
   "track.switch": "Switch to {track}",
   "track.signUp": "Sign up free to choose",
   "track.quizTitle": "Check yourself",

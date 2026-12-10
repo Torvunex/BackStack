@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
 
 import { Sidebar } from "./Sidebar";
 import { MenuProgress, menuLinks } from "./AccountMenu";
+import { isActive } from "./SidebarControls";
 import type { Session } from "@/lib/access";
 import type { Progress } from "@/lib/session";
 
@@ -162,5 +163,22 @@ describe("Sidebar community link", () => {
     expect(html).toContain('href="https://discord.gg/abc"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("Join the community");
+  });
+});
+
+describe("isActive", () => {
+  it("makes Your track, not Foundations, the current item on a track lesson", () => {
+    expect(isActive("/learn/track/04-your-first-server", "/learn#track")).toBe(true);
+    expect(isActive("/learn/track/04-your-first-server", "/learn")).toBe(false);
+  });
+  it("keeps Foundations current on /learn and its lessons", () => {
+    expect(isActive("/learn", "/learn")).toBe(true);
+    expect(isActive("/learn/01-what-is-a-server", "/learn")).toBe(true);
+    expect(isActive("/learn", "/learn#track")).toBe(false);
+    expect(isActive("/learn/01-what-is-a-server", "/learn#track")).toBe(false);
+  });
+  it("matches home only on /", () => {
+    expect(isActive("/", "/")).toBe(true);
+    expect(isActive("/learn", "/")).toBe(false);
   });
 });

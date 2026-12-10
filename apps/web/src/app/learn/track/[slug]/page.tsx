@@ -57,6 +57,7 @@ export default async function TrackLessonPage({ params }: { params: Promise<{ sl
         <TrackChooser
           lang={lang}
           current={null}
+          unavailable={track === "unavailable"}
           variant="prompt"
           signedIn={session.status === "signedIn"}
           lessonCount={lessons.length}

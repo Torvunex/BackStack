@@ -6,7 +6,7 @@ import { listLessonsOrEmpty } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
 import { toSearchItems, toTrackSearchItems } from "@/lib/search";
 import { getProgress, getSession, getTrack } from "@/lib/session";
-import { listTrackLessons } from "@/lib/tracks";
+import { listTrackLessonsOrEmpty } from "@/lib/tracks";
 import { AppShell } from "@/components/shell/AppShell";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { PAGE_NAV } from "@/components/ui/Button";
@@ -23,7 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     getPrefs(),
     getSession(),
     listLessonsOrEmpty(),
-    listTrackLessons().catch(() => []),
+    listTrackLessonsOrEmpty(),
   ]);
   // Course progress only shows when signed in; skip the extra work otherwise.
   const signedIn = session.status === "signedIn";

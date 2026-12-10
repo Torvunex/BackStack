@@ -5,7 +5,7 @@ import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession, getTrack } from "@/lib/session";
 import { isFree, lessonLink, welcomeRedirect } from "@/lib/access";
 import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
-import { asTrackProgress, foundationDone, foundationOnly, trackLessonCount, trackMinutes } from "@/lib/trackCourse";
+import { asTrackProgress, foundationDone, foundationOnly, toSkipRows, trackLessonCount, trackMinutes } from "@/lib/trackCourse";
 import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
 import { LessonRow } from "@/components/course/LessonRow";
@@ -49,7 +49,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
           {trackSkipping ? (
             <SkipMode
               lang={lang}
-              lessons={asTrackProgress(trackLessons)}
+              lessons={toSkipRows(asTrackProgress(trackLessons))}
               completed={progress.completed}
               skipped={progress.skipped}
               scope="track"
@@ -58,7 +58,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
           ) : (
             <SkipMode
               lang={lang}
-              lessons={lessons}
+              lessons={toSkipRows(lessons)}
               completed={foundation?.completed ?? []}
               skipped={foundation?.skipped ?? []}
               scope="foundation"
@@ -111,6 +111,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
               <TrackChooser
                 lang={lang}
                 current={track}
+                unavailable={trackChoice === "unavailable"}
                 variant="cards"
                 signedIn={session.status === "signedIn"}
                 lessonCount={trackLessons.length}
