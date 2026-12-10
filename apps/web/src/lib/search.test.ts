@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { LessonMeta } from "@backstack/shared";
 import { getLesson, listLessons } from "./content";
-import { searchLessons, toSearchItems, type SearchItem } from "./search";
+import { searchHref, searchLessons, toSearchItems, toTrackSearchItems, type SearchItem } from "./search";
+import { getTrackLesson, listTrackLessons } from "./tracks";
+import { trackKey } from "./trackCourse";
 import { buildSearchIndex, type SearchDoc } from "./searchIndex";
 
 const items: SearchItem[] = Array.from({ length: 11 }, (_, i) => ({
   slug: `l${i}`,
   title: i === 6 ? "JSON" : `Lesson ${i}`,
   summary: i === 6 ? "The text format almost every API uses" : `About topic ${i}`,
+  href: `/learn/l${i}`,
 }));
 
 const lessonMeta: LessonMeta = {
@@ -23,6 +26,13 @@ async function repo(): Promise<{ items: SearchItem[]; docs: SearchDoc[] }> {
   const metas = await listLessons();
   const lessons = (await Promise.all(metas.map((m) => getLesson(m.slug, "en")))).filter((l) => l !== null);
   return { items: toSearchItems(metas), docs: buildSearchIndex(lessons) };
+}
+
+async function trackRepo(): Promise<{ items: SearchItem[]; docs: SearchDoc[] }> {
+  const metas = await listTrackLessons();
+  const lessons = (await Promise.all(metas.map((m) => getTrackLesson(m.slug)))).filter((l) => l !== null);
+  const docs = buildSearchIndex(lessons.map((l) => ({ meta: { ...l.meta, slug: trackKey(l.meta.slug) }, source: l.source })));
+  return { items: toTrackSearchItems(metas), docs };
 }
 
 describe("searchLessons", () => {
@@ -69,7 +79,50 @@ describe("searchLessons", () => {
     expect(hits.slice(firstSection).every((h) => h.section !== undefined)).toBe(true);
     expect(hits.slice(0, firstSection).every((h) => h.section === undefined)).toBe(true);
   });
-  it("toSearchItems keeps only slug, title and summary", () => {
-    expect(Object.keys(toSearchItems([lessonMeta])[0]).sort()).toEqual(["slug", "summary", "title"]);
+  it("toSearchItems keeps only slug, title, summary and href", () => {
+    const [item] = toSearchItems([lessonMeta]);
+    expect(Object.keys(item).sort()).toEqual(["href", "slug", "summary", "title"]);
+    expect(item.href).toBe("/learn/l1");
+  });
+});
+
+describe("track lessons in search", () => {
+  it("finds a track lesson by a word in its text, linking to the track page", async () => {
+    const found = await repo();
+    const track = await trackRepo();
+    const hits = searchLessons([...found.items, ...track.items], "zod", [...found.docs, ...track.docs], 20);
+    const hit = hits.find((h) => h.slug.startsWith("track-"));
+    expect(hit?.href.startsWith("/learn/track/")).toBe(true);
+  });
+  it("still lists Foundations lessons first for a shared word", async () => {
+    const found = await repo();
+    const track = await trackRepo();
+    const hits = searchLessons([...found.items, ...track.items], "cookie", [...found.docs, ...track.docs], 20);
+    expect(hits[0].slug.startsWith("track-")).toBe(false);
+    expect(hits.map((h) => h.slug)).toContain("04-status-codes-and-headers");
+  });
+  it("toTrackSearchItems keys by track-<slug> and links to the track page", () => {
+    const [item] = toTrackSearchItems([{ ...lessonMeta, slug: "04-x", section: 2, quiz: [] } as never]);
+    expect(item).toEqual({ slug: "track-04-x", title: "One", summary: "s", href: "/learn/track/04-x" });
+  });
+  it("the index for a track doc is keyed track-… and holds only single words", async () => {
+    const { docs } = await trackRepo();
+    expect(docs.length).toBeGreaterThan(0);
+    for (const d of docs) {
+      expect(d.slug.startsWith("track-")).toBe(true);
+      for (const s of d.sections) for (const w of s.words) expect(w).not.toContain(" ");
+    }
+  });
+});
+
+describe("searchHref", () => {
+  const base = { title: "t", summary: "s" };
+  it("sends signed-out visitors to sign in, keeping the track page as next", () => {
+    const item = { ...base, slug: "track-04-x", href: "/learn/track/04-x" };
+    expect(searchHref(item, true)).toBe("/login?next=%2Flearn%2Ftrack%2F04-x");
+    expect(searchHref(item, false)).toBe("/learn/track/04-x");
+  });
+  it("leaves the free lesson open to signed-out visitors", () => {
+    expect(searchHref({ ...base, slug: "00-welcome", href: "/learn/00-welcome" }, true)).toBe("/learn/00-welcome");
   });
 });

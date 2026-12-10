@@ -1,13 +1,23 @@
-import type { LessonMeta } from "@backstack/shared";
+import type { LessonMeta, TrackLessonMeta } from "@backstack/shared";
+import { isFree, loginHref } from "./access";
 import { toWords, type SearchDoc } from "./searchIndex";
+import { trackHref, trackKey } from "./trackCourse";
 
-export type SearchItem = { slug: string; title: string; summary: string };
+/** `slug` is the progress/search key (`track-…` for track lessons); `href` is where the result goes. */
+export type SearchItem = { slug: string; title: string; summary: string; href: string };
 /** A result; `section` is the heading it matched under when only the lesson text matched. */
 export type SearchHit = SearchItem & { section?: string };
 
 /** Only what the palette needs, so the client bundle does not carry the whole lesson list. */
 export const toSearchItems = (lessons: LessonMeta[]): SearchItem[] =>
-  lessons.map((l) => ({ slug: l.slug, title: l.title.en, summary: l.summary }));
+  lessons.map((l) => ({ slug: l.slug, title: l.title.en, summary: l.summary, href: `/learn/${l.slug}` }));
+
+export const toTrackSearchItems = (lessons: TrackLessonMeta[]): SearchItem[] =>
+  lessons.map((l) => ({ slug: trackKey(l.slug), title: l.title.en, summary: l.summary, href: trackHref(l.slug) }));
+
+/** Where a result goes: signed-out visitors are sent to sign in first, except on free lessons. */
+export const searchHref = (item: SearchItem, signedOut: boolean): string =>
+  signedOut && !isFree(item.slug) ? loginHref(item.href) : item.href;
 
 /** True when every query word is a prefix of some word in `words`. */
 const matchesAll = (query: string[], words: string[]) => query.every((q) => words.some((w) => w.startsWith(q)));
