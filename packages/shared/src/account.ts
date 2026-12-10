@@ -37,6 +37,7 @@ export const onboardingPutSchema = z
 export type OnboardingPut = z.infer<typeof onboardingPutSchema>;
 
 export const skipsPutSchema = z.object({
+  scope: z.enum(["foundation", "track"]).default("foundation"),
   slugs: z.array(z.string().regex(SLUG_RE)).max(100),
 });
 

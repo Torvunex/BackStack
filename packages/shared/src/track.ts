@@ -23,4 +23,7 @@ export type TrackLessonMeta = z.infer<typeof trackLessonMetaSchema>;
 export const TRACKS = ["node", "python"] as const;
 export type Track = (typeof TRACKS)[number];
 
+/** Progress slugs for track lessons are `track-<content slug>`; Foundations slugs have no prefix. */
+export const TRACK_PREFIX = "track-";
+
 export const trackPutSchema = z.object({ track: z.enum(TRACKS) });

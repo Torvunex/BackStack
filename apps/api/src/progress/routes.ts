@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
 import { requireUser } from "../auth/middleware.js";
-import { skipsPutSchema } from "@backstack/shared";
+import { skipsPutSchema, TRACK_PREFIX } from "@backstack/shared";
 import { completeLesson, getProgress, setSkips } from "./service.js";
 
 const slugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100);
@@ -34,9 +34,11 @@ export function progressRouter(db: Db, lessonSlugs?: ReadonlySet<string>) {
   r.put("/skips", async (req, res, next) => {
     const body = skipsPutSchema.safeParse(req.body);
     if (!body.success) return res.status(400).json({ error: "Invalid request" });
-    if (lessonSlugs && body.data.slugs.some((s) => !lessonSlugs.has(s))) return res.status(400).json({ error: "Unknown lesson" });
+    const { scope, slugs } = body.data;
+    const inScope = (s: string) => s.startsWith(TRACK_PREFIX) === (scope === "track");
+    if (slugs.some((s) => !inScope(s) || (lessonSlugs && !lessonSlugs.has(s)))) return res.status(400).json({ error: "Unknown lesson" });
     try {
-      res.json({ skipped: await setSkips(db, req.user!.id, body.data.slugs) });
+      res.json({ skipped: await setSkips(db, req.user!.id, slugs, scope) });
     } catch (e) {
       next(e);
     }

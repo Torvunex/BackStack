@@ -11,6 +11,20 @@ describe("loadLessonSlugs", () => {
     expect(slugs.size).toBeGreaterThanOrEqual(11);
   });
 
+  it("includes track lessons with the track- prefix", () => {
+    const slugs = loadLessonSlugs(findContentRoot());
+    expect(slugs.has("track-04-your-first-server")).toBe(true);
+    expect(slugs.has("00-welcome")).toBe(true);
+    expect(slugs.size).toBeGreaterThanOrEqual(28);
+  });
+
+  it("a content root without tracks still loads Foundations", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "lessons-"));
+    mkdirSync(path.join(root, "foundation", "real"), { recursive: true });
+    writeFileSync(path.join(root, "foundation", "real", "en.mdx"), "---\n---\n");
+    expect([...loadLessonSlugs(root)]).toEqual(["real"]);
+  });
+
   it("only counts folders that have an English lesson file", () => {
     const root = mkdtempSync(path.join(tmpdir(), "lessons-"));
     for (const [slug, file] of [["real", "en.mdx"], ["bn-only", "bn.mdx"], ["empty", null]] as const) {
