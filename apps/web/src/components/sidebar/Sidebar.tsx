@@ -1,6 +1,7 @@
 import type { LessonMeta } from "@backstack/shared";
 import { Tag } from "@/components/ui/Tag";
 import type { Session } from "@/lib/access";
+import { CommunityLink } from "@/components/community/CommunityLink";
 import { t, type Lang } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
 import { AccountMenu } from "./AccountMenu";
@@ -13,10 +14,11 @@ interface Props {
   /** Shown in the account menu, not the sidebar body. */
   progress: Progress | null;
   lessons: LessonMeta[];
+  community: string | null;
 }
 
 /** The headline links plus the account corner. The logo and the theme button live in the top bar (AppShell). */
-export function Sidebar({ lang, session, progress, lessons }: Props) {
+export function Sidebar({ lang, session, progress, lessons, community }: Props) {
   return (
     <aside className="flex h-full w-full flex-col gap-0.5 overflow-y-auto border-r border-border bg-surface px-2.5 py-3 md:w-60">
       <nav aria-label={t(lang, "nav.main")} className="flex flex-col gap-0.5">
@@ -28,6 +30,8 @@ export function Sidebar({ lang, session, progress, lessons }: Props) {
       </nav>
 
       <div className="flex-1" />
+
+      <CommunityLink lang={lang} url={community} variant="sidebar" />
 
       {session.status === "signedIn" ? (
         <AccountMenu lang={lang} user={session.user} progress={progress} lessons={lessons} />

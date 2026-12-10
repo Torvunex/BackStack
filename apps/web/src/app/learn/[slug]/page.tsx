@@ -9,11 +9,19 @@ import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession } from "@/lib/session";
 import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
 import { t } from "@/lib/i18n";
+import { communityUrl } from "@/lib/community";
+import { CommunityLink } from "@/components/community/CommunityLink";
+import { CommunityNote } from "@/components/community/CommunityNote";
 import { CompleteControl } from "@/components/CompleteControl";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { WakingUp } from "@/components/WakingUp";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
+import { Code } from "@/components/lesson/Code";
+import { RealCode } from "@/components/lesson/RealCode";
+
+/** Components lesson MDX may use. */
+const lessonComponents = { RealCode, Code, CommunityNote };
 
 export default async function LessonPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -53,7 +61,7 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
       </header>
       <VideoPlayer lang={lang} title={title} videoId={meta.videoId} />
       <div className="lesson">
-        <MDXRemote source={source} options={mdxOptions} />
+        <MDXRemote source={source} options={mdxOptions} components={lessonComponents} />
       </div>
       <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6">
         <CompleteControl lang={lang} slug={meta.slug} signedIn={session.status === "signedIn"} completed={!!progress?.completed.includes(meta.slug)} />
@@ -68,6 +76,7 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
           </Link>
         ) : null}
       </div>
+      <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
     </article>
   );
 }

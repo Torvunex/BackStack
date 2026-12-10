@@ -24,8 +24,8 @@ const slugs = lessons.map((l) => l.slug);
 const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", language: "en", theme: "dark", onboarded: true };
 const signedIn: Session = { status: "signedIn", user };
 
-function render(session: Session, progress: Progress | null, list = lessons) {
-  return renderToStaticMarkup(<Sidebar lang="en" session={session} progress={progress} lessons={list} />);
+function render(session: Session, progress: Progress | null, list = lessons, community: string | null = null) {
+  return renderToStaticMarkup(<Sidebar lang="en" session={session} progress={progress} lessons={list} community={community} />);
 }
 
 describe("Sidebar", () => {
@@ -35,12 +35,12 @@ describe("Sidebar", () => {
     // Keeps the page the visitor is on (usePathname is mocked to /learn) as next.
     expect(html).toContain('href="/register?next=%2Flearn"');
     expect(html).toContain('href="/login?next=%2Flearn"');
-    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("Foundations ·");
   });
 
   it("signed in shows the account menu but no course progress in the body", () => {
     const html = render(signedIn, { completed: slugs.slice(0, 3), skipped: [], streak: 4 });
-    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("Foundations ·");
     expect(html).not.toContain("XP");
     expect(html).not.toContain("Sign up free");
     expect(html).toContain("rafi@example.com");
@@ -55,7 +55,8 @@ describe("Sidebar", () => {
 
   it("shows only the headline links, with Guides and Lab marked Soon and unlinked", () => {
     const html = render({ status: "signedOut" }, null);
-    for (const label of [">Home<", ">Basic topics<", ">Introduction<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
+    for (const label of [">Home<", ">Foundations<", ">How it works<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
+    for (const gone of ["Basic topics", ">Introduction<"]) expect(html).not.toContain(gone);
     expect(html).toContain('href="/learn"');
     expect(html).toContain('href="/#intro"');
     expect(html.match(/aria-disabled="true"/g)?.length).toBe(2);
@@ -98,7 +99,7 @@ describe("AccountMenu progress", () => {
   it("MenuProgress shows only the streak when there are no lessons", () => {
     const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} />);
     expect(html).toContain("2-day streak");
-    expect(html).not.toContain("Foundations");
+    expect(html).not.toContain("Foundations ·");
   });
 
   it("menuLinks lists Continue first, then Profile, Change password, Redo the interview", () => {
@@ -107,5 +108,17 @@ describe("AccountMenu progress", () => {
 
   it("menuLinks drops Continue when there is no next lesson", () => {
     expect(menuLinks(null).map((l) => l.href)).toEqual(["/profile", "/profile#password", "/welcome?redo=1"]);
+  });
+});
+
+describe("Sidebar community link", () => {
+  it("is absent when no link is set", () => {
+    expect(render({ status: "signedOut" }, null)).not.toMatch(/community|discord/i);
+  });
+  it("is an external, safe anchor when set", () => {
+    const html = render({ status: "signedOut" }, null, lessons, "https://discord.gg/abc");
+    expect(html).toContain('href="https://discord.gg/abc"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("Join the community");
   });
 });

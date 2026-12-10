@@ -38,6 +38,36 @@ You type `example.com` into your browser and press Enter. In a fraction of a sec
 
 The backend work you will learn in this course happens in step 5: the code that decides what the response contains.
 
+## In real code
+
+Steps 1 and 2 of the worked example take only a few lines: the program gives DNS a name and gets back an IP address. Notice that it never needs to know the number in advance.
+
+<RealCode>
+<Code node>
+```js
+// Save as dns.mjs and run: node dns.mjs
+import { lookup } from "node:dns/promises";
+
+const name = "example.com";
+// Ask DNS: "What is the IP address of example.com?"
+const { address, family } = await lookup(name);
+console.log(`${name} is at ${address} (IPv${family})`);
+```
+</Code>
+<Code python>
+```python
+import socket
+
+name = "example.com"
+# Ask DNS: "What is the IP address of example.com?"
+# 443 is the port for HTTPS; you get one entry per address DNS knows.
+entries = socket.getaddrinfo(name, 443, proto=socket.IPPROTO_TCP)
+for family, _, _, _, address in entries:
+    print(f"{name} is at {address[0]} ({family.name})")
+```
+</Code>
+</RealCode>
+
 ## Check yourself
 
 1. What does DNS do?

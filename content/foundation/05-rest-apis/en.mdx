@@ -55,6 +55,66 @@ A small library app needs these requests:
 
 Every row reuses the same noun and a different method. Once you know one resource, you can guess the rest.
 
+## In real code
+
+These are the list, change and delete routes; notice that the address for one book stays the same and only the method changes. Put these next to lesson 04's two routes to get the whole API.
+
+<RealCode>
+<Code node>
+```js
+import express from "express";
+
+const app = express();
+app.use(express.json());
+const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]);
+
+app.get("/books", (req, res) => res.json([...books.values()]));
+app.patch("/books/:id", (req, res) => {
+  const book = books.get(Number(req.params.id));
+  if (!book) return res.sendStatus(404);
+  if (typeof req.body?.title !== "string") return res.sendStatus(400);
+  book.title = req.body.title; // change only this field
+  res.json(book);
+});
+app.delete("/books/:id", (req, res) => {
+  // A second DELETE changes nothing: it is idempotent.
+  books.delete(Number(req.params.id));
+  res.sendStatus(204);
+});
+
+app.listen(4000);
+```
+</Code>
+<Code python>
+```python
+from typing import Annotated
+from fastapi import Body, FastAPI, HTTPException
+
+app = FastAPI()
+books = {7: {"id": 7, "title": "Pather Panchali"}}
+
+
+@app.get("/books")
+def list_books():
+    return list(books.values())
+
+
+@app.patch("/books/{book_id}")  # body: {"title": "..."}
+def fix_title(book_id: int, title: Annotated[str, Body(embed=True)]):
+    if book_id not in books:
+        raise HTTPException(status_code=404)
+    books[book_id]["title"] = title  # change only this field
+    return books[book_id]
+
+
+@app.delete("/books/{book_id}", status_code=204)
+def remove_book(book_id: int):
+    # A second DELETE changes nothing: it is idempotent.
+    books.pop(book_id, None)
+```
+</Code>
+</RealCode>
+
 ## Check yourself
 
 1. Why is `GET /getBooks` considered poor REST style?

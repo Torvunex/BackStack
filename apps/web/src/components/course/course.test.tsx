@@ -21,11 +21,11 @@ describe("LessonRow", () => {
     expect(html).toContain("<svg");
     expect(html).not.toMatch(/[✓✔\u{1F300}-\u{1FAFF}]/u);
   });
-  it("renders the free preview tag", () => {
+  it("renders the open-to-everyone tag", () => {
     const html = renderToStaticMarkup(
       <LessonRow lang="en" lesson={lessons[0]} index={0} state="todo" href="/learn/a" free />,
     );
-    expect(html).toContain("Free preview");
+    expect(html).toContain("Open to everyone");
   });
   it("links to the given href and marks next up", () => {
     const html = renderToStaticMarkup(
@@ -34,14 +34,32 @@ describe("LessonRow", () => {
     expect(html).toContain('href="/login?next=x"');
     expect(html).toContain("Next up");
   });
-  it("is a plain row: two-digit number, title, summary, See more, no card box", () => {
+  it("is a plain row: two-digit number, title, summary, Start, no card box", () => {
     const html = renderToStaticMarkup(
       <LessonRow lang="en" lesson={lessons[2]} index={2} state="todo" href="/learn/c" free={false} />,
     );
     expect(html).toContain(">02<");
-    expect(html).toContain("See more");
-    expect(html).not.toContain("bg-surface");
+    expect(html).toContain("Start");
     expect(html).not.toContain("rounded-xl");
+  });
+  it("says Review for done rows and Start for todo and next rows, never See more", () => {
+    const row = (state: "done" | "todo" | "next") =>
+      renderToStaticMarkup(<LessonRow lang="en" lesson={lessons[0]} index={0} state={state} href="/learn/a" free={false} />);
+    expect(row("done")).toContain("Review");
+    expect(row("done")).not.toContain("Start");
+    expect(row("todo")).toContain("Start");
+    expect(row("next")).toContain("Start");
+    for (const s of ["done", "todo", "next"] as const) expect(row(s)).not.toContain("See more");
+  });
+  it("wraps title, summary and minutes in a single link", () => {
+    const html = renderToStaticMarkup(
+      <LessonRow lang="en" lesson={lessons[0]} index={0} state="todo" href="/learn/a" free={false} />,
+    );
+    expect(html.match(/<a[\s>]/g)).toHaveLength(1);
+    const inside = html.slice(html.indexOf("<a"), html.indexOf("</a>"));
+    expect(inside).toContain("Title a");
+    expect(inside).toContain("About a");
+    expect(inside).toContain("5 min");
   });
   it("shows a check instead of the number when done", () => {
     const html = renderToStaticMarkup(

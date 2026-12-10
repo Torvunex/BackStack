@@ -8,8 +8,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { CommunityLink } from "./community/CommunityLink";
+import { CommunityNote } from "./community/CommunityNote";
 import { CompleteControl } from "./CompleteControl";
 import { VideoPlayer } from "./VideoPlayer";
+import { Code } from "./lesson/Code";
+import { RealCode, choose, getSnapshot } from "./lesson/RealCode";
 import { loadLesson } from "@/lib/lessonPage";
 import { afterAuthPath } from "@/lib/access";
 import { submitReset } from "@/app/reset-password/ResetForm";
@@ -37,15 +41,12 @@ describe("CompleteControl", () => {
 });
 
 describe("VideoPlayer", () => {
-  it("shows a coming-soon state when the lesson has no video", () => {
-    const html = renderToStaticMarkup(<VideoPlayer lang="en" title="T" />);
-    expect(html).toContain("Video coming soon");
-    expect(html).not.toContain("<iframe");
+  it("renders nothing when the lesson has no video", () => {
+    expect(renderToStaticMarkup(<VideoPlayer lang="en" title="T" />)).toBe("");
   });
   it("embeds the video when an id is present", () => {
     const html = renderToStaticMarkup(<VideoPlayer lang="en" title="T" videoId="abc123" />);
-    expect(html).toContain("<iframe");
-    expect(html).toContain("abc123");
+    expect(html).toMatch(/<iframe[^>]*src="[^"]*abc123"/);
   });
   it("encodes the id so it cannot break out of the URL", () => {
     const html = renderToStaticMarkup(<VideoPlayer lang="en" title="T" videoId={'x"><script>'} />);
@@ -100,5 +101,80 @@ describe("submitReset", () => {
     expect(await submitReset(pw, async () => ({ status: 400, ok: false, data: null }))).toBe("expired");
     expect(await submitReset(pw, async () => ({ status: 500, ok: false, data: null }))).toBe("error");
     expect(await submitReset(pw, async () => { throw new Error("net"); })).toBe("error");
+  });
+});
+
+describe("CommunityLink on a lesson page", () => {
+  it("renders nothing without a link", () => {
+    const html = renderToStaticMarkup(<CommunityLink lang="en" url={null} variant="lesson" />);
+    expect(html).toBe("");
+  });
+  it("asks for help with an external, safe anchor", () => {
+    const html = renderToStaticMarkup(<CommunityLink lang="en" url="https://discord.gg/abc" variant="lesson" />);
+    expect(html).toContain('href="https://discord.gg/abc"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("Stuck or curious? Ask in the community.");
+  });
+  it("brings its own paragraph, so the lesson end has no empty paragraph without a link", () => {
+    const html = renderToStaticMarkup(<CommunityLink lang="en" url="https://discord.gg/abc" variant="lesson" />);
+    expect(html).toMatch(/^<p class="mt-6"><a [^>]*href="https:\/\/discord.gg\/abc"[^>]*>[^<]*<\/a><\/p>$/);
+    expect(renderToStaticMarkup(<CommunityLink lang="en" url={null} variant="lesson" />)).toBe("");
+  });
+});
+
+describe("CommunityNote in a lesson", () => {
+  it("renders nothing without a link", () => {
+    expect(renderToStaticMarkup(<CommunityNote url={null} />)).toBe("");
+  });
+  it("renders one paragraph with the community link", () => {
+    const html = renderToStaticMarkup(<CommunityNote url="https://discord.gg/abc" />);
+    expect(html).toMatch(/^<p[^>]*><a [^>]*href="https:\/\/discord\.gg\/abc"[^>]*>[^<]+<\/a><\/p>$/);
+  });
+});
+
+describe("RealCode", () => {
+  const html = renderToStaticMarkup(
+    <RealCode>
+      <Code node>node pane</Code>
+      <Code python>python pane</Code>
+    </RealCode>,
+  );
+  it("starts on Node.js on the server and the first client render", () => {
+    expect(html).toContain('data-code-lang="node"');
+  });
+  it("offers two buttons with Node.js pressed", () => {
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>(?:<span[^>]*>)?Node\.js</);
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>(?:<span[^>]*>)?Python</);
+    expect(html).toContain('aria-label="Show the code in"');
+  });
+  it("keeps both panes in the markup", () => {
+    expect(html).toContain('<div data-lang="node">node pane</div>');
+    expect(html).toContain('<div data-lang="python">python pane</div>');
+  });
+});
+
+describe("RealCode with storage blocked", () => {
+  it("still switches for the page view and never throws", () => {
+    const dispatched: string[] = [];
+    const blocked = {
+      get localStorage(): Storage {
+        throw new DOMException("blocked", "SecurityError");
+      },
+      dispatchEvent: (e: Event) => (dispatched.push(e.type), true),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    vi.stubGlobal("window", blocked);
+    try {
+      expect(getSnapshot()).toBe("node");
+      expect(() => choose("python")).not.toThrow();
+      expect(getSnapshot()).toBe("python");
+      expect(dispatched).toEqual(["bs:code-lang"]);
+      choose("node");
+      expect(getSnapshot()).toBe("node");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

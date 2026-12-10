@@ -70,6 +70,68 @@ Read it line by line: `POST /books` means "create something in the books collect
 
 Each request stands alone. The server does not remember the one before it. If it needs to know who you are, you must send that information again with every request. You will see how in the lesson on authentication.
 
+## In real code
+
+Here are the two exchanges above as a small server, using Express for Node.js or FastAPI for Python. Notice that the method and path pick which function runs, the JSON body arrives already read, and what the function returns becomes the response.
+
+<RealCode>
+<Code node>
+```js
+import express from "express";
+
+const app = express();
+// Read JSON bodies (Content-Type: application/json).
+app.use(express.json());
+const books = new Map([[7, { id: 7, title: "Pather Panchali" }]]);
+
+// GET /books/7: the method and the path pick this function.
+app.get("/books/:id", (req, res) => {
+  // An unknown id still gets a 200 for now; lesson 04 fixes that.
+  res.json(books.get(Number(req.params.id))); // 200 OK
+});
+
+// POST /books with a JSON body:
+// {"title": "Lajja", "author": "Taslima Nasrin"}
+app.post("/books", (req, res) => {
+  const { title, author } = req.body;
+  const book = { id: Math.max(...books.keys()) + 1, title, author };
+  books.set(book.id, book);
+  res.status(201).json(book);
+});
+
+app.listen(4000);
+```
+</Code>
+<Code python>
+```python
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+books = {7: {"id": 7, "title": "Pather Panchali"}}
+
+
+class NewBook(BaseModel):  # the JSON body we expect
+    title: str
+    author: str
+
+
+# GET /books/7: the method and the path pick this function.
+@app.get("/books/{book_id}")
+def read_book(book_id: int):
+    # An unknown id still gets a 200 for now; lesson 04 fixes that.
+    return books.get(book_id)  # 200 OK
+
+
+@app.post("/books", status_code=201)  # POST /books with a JSON body
+def add_book(new: NewBook):
+    book = {"id": max(books) + 1, **new.model_dump()}
+    books[book["id"]] = book
+    return book
+```
+</Code>
+</RealCode>
+
 ## Check yourself
 
 1. Which method would you use to read a book, and which to create one?
