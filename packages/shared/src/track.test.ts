@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trackLessonMetaSchema } from "./track.ts";
+import { trackLessonMetaSchema, trackPutSchema } from "./track.ts";
 
 const q = { q: "What?", options: ["a", "b", "c"], answer: 1, why: "Because." };
 const valid = {
@@ -34,5 +34,16 @@ describe("trackLessonMetaSchema", () => {
   });
   it("rejects an empty challenge slug", () => {
     expect(trackLessonMetaSchema.safeParse({ ...valid, challenges: [""] }).success).toBe(false);
+  });
+});
+
+describe("trackPutSchema", () => {
+  it("accepts node and python", () => {
+    expect(trackPutSchema.safeParse({ track: "node" }).success).toBe(true);
+    expect(trackPutSchema.safeParse({ track: "python" }).success).toBe(true);
+  });
+  it("rejects a wrongly cased or unknown track", () => {
+    expect(trackPutSchema.safeParse({ track: "Node" }).success).toBe(false);
+    expect(trackPutSchema.safeParse({ track: "ruby" }).success).toBe(false);
   });
 });

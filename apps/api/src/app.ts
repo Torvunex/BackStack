@@ -8,6 +8,7 @@ import { passwordRouter } from "./auth/password.js";
 import type { Mailer } from "./auth/mailer.js";
 import { onboardingRouter } from "./onboarding/routes.js";
 import { progressRouter } from "./progress/routes.js";
+import { tracksRouter } from "./tracks/routes.js";
 
 export interface AppDeps {
   pingDb: () => Promise<string>;
@@ -61,6 +62,7 @@ export function createApp(deps: AppDeps) {
     app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit, registerLimit: deps.registerLimit ?? 10, proxySecret: deps.proxySecret }));
     app.use("/api/v1/onboarding", onboardingRouter(deps.db));
     app.use("/api/v1/progress", progressRouter(deps.db, deps.lessonSlugs));
+    app.use("/api/v1/tracks", tracksRouter(deps.db));
   }
 
   // Keep every response JSON; Express's defaults are HTML pages.

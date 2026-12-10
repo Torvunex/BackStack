@@ -19,3 +19,8 @@ export const trackLessonMetaSchema = lessonMetaSchema.omit({ videoId: true }).ex
 });
 
 export type TrackLessonMeta = z.infer<typeof trackLessonMetaSchema>;
+
+export const TRACKS = ["node", "python"] as const;
+export type Track = (typeof TRACKS)[number];
+
+export const trackPutSchema = z.object({ track: z.enum(TRACKS) });
