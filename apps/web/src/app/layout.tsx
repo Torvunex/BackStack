@@ -5,7 +5,8 @@ import { communityUrl } from "@/lib/community";
 import { listLessonsOrEmpty } from "@/lib/content";
 import { getPrefs } from "@/lib/prefsServer";
 import { toSearchItems } from "@/lib/search";
-import { getProgress, getSession } from "@/lib/session";
+import { getProgress, getSession, getTrack } from "@/lib/session";
+import { listTrackLessons } from "@/lib/tracks";
 import { AppShell } from "@/components/shell/AppShell";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { PAGE_NAV } from "@/components/ui/Button";
@@ -24,7 +25,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     listLessonsOrEmpty(),
   ]);
   // Course progress only shows when signed in; skip the extra work otherwise.
-  const progress = session.status === "signedIn" ? await getProgress() : null;
+  const signedIn = session.status === "signedIn";
+  const [progress, trackChoice, trackLessons] = signedIn
+    ? await Promise.all([getProgress(), getTrack(), listTrackLessons().catch(() => [])])
+    : [null, null, []];
+  const track = trackChoice === "unavailable" ? null : trackChoice;
   return (
     <html lang={lang} data-theme={theme} className={geist.variable}>
       <body>
@@ -34,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           collapsed={sidebarCollapsed}
           searchItems={toSearchItems(lessons)}
           signedOut={session.status === "signedOut"}
-          sidebar={<Sidebar lang={lang} session={session} progress={progress} lessons={lessons} community={communityUrl()} />}
+          sidebar={<Sidebar lang={lang} session={session} progress={progress} lessons={lessons} track={track} trackLessons={trackLessons} community={communityUrl()} />}
         >
           {/* Crossfade (the "page" class in globals.css) only for navigations tagged
               PAGE_NAV via <Link transitionTypes>; untyped transitions such as

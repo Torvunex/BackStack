@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LessonMeta } from "@backstack/shared";
+import type { LessonMeta, Track, TrackLessonMeta } from "@backstack/shared";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/learn",
@@ -20,12 +20,23 @@ const lessons: LessonMeta[] = Array.from({ length: 11 }, (_, i) => ({
   estimatedMinutes: 5,
 }));
 const slugs = lessons.map((l) => l.slug);
+const trackLessons: TrackLessonMeta[] = [1, 2, 3].map((n) => ({
+  slug: `t${n}`,
+  order: n,
+  title: { en: `Track ${n}` },
+  summary: "",
+  estimatedMinutes: 30,
+  section: 1,
+  quiz: [],
+}));
 
 const user = { id: "u", email: "rafi@example.com", displayName: "Rafi", timezone: "UTC", language: "en", theme: "dark", onboarded: true };
 const signedIn: Session = { status: "signedIn", user };
 
-function render(session: Session, progress: Progress | null, list = lessons, community: string | null = null) {
-  return renderToStaticMarkup(<Sidebar lang="en" session={session} progress={progress} lessons={list} community={community} />);
+function render(session: Session, progress: Progress | null, list = lessons, community: string | null = null, track: Track | null = null) {
+  return renderToStaticMarkup(
+    <Sidebar lang="en" session={session} progress={progress} lessons={list} track={track} trackLessons={trackLessons} community={community} />,
+  );
 }
 
 describe("Sidebar", () => {
@@ -55,13 +66,18 @@ describe("Sidebar", () => {
 
   it("shows only the headline links, with Guides and Lab marked Soon and unlinked", () => {
     const html = render({ status: "signedOut" }, null);
-    for (const label of [">Home<", ">Foundations<", ">How it works<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
+    for (const label of [">Home<", ">Foundations<", ">Your track<", ">How it works<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
     for (const gone of ["Basic topics", ">Introduction<"]) expect(html).not.toContain(gone);
     expect(html).toContain('href="/learn"');
     expect(html).toContain('href="/#intro"');
     expect(html.match(/aria-disabled="true"/g)?.length).toBe(2);
     expect(html.match(/>Soon</g)?.length).toBe(2);
     expect(html).not.toContain("Lesson 3"); // no lesson list
+  });
+
+  it("links to the track section of /learn", () => {
+    const html = render({ status: "signedOut" }, null);
+    expect(html).toMatch(/<a[^>]*href="\/learn#track"[^>]*>[\s\S]*?Your track/);
   });
 
   it("marks the current section and leaves the Soon placeholders without a link", () => {
@@ -86,24 +102,40 @@ describe("Sidebar", () => {
 
 describe("AccountMenu progress", () => {
   it("MenuProgress shows the course line, bar and streak", () => {
-    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: slugs.slice(0, 3), skipped: [], streak: 4 }} lessons={lessons} />);
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: slugs.slice(0, 3), skipped: [], streak: 4 }} lessons={lessons} track={null} trackLessons={trackLessons} />);
     expect(html).toContain("Foundations · 3 of 11");
     expect(html).toContain("4-day streak");
     expect(html).not.toContain("XP");
   });
 
+  it("MenuProgress adds the track line and bar when a track is chosen", () => {
+    const html = renderToStaticMarkup(
+      <MenuProgress lang="en" progress={{ completed: [...slugs.slice(0, 3), "track-t1"], skipped: [], streak: 1 }} lessons={lessons.slice(0, 3)} track="python" trackLessons={trackLessons} />,
+    );
+    expect(html).toContain("Foundations · 3 of 3");
+    expect(html).toContain("Python track · 1 of 3");
+  });
+
+  it("MenuProgress has no track line without a track, and Foundations ignores track slugs", () => {
+    const html = renderToStaticMarkup(
+      <MenuProgress lang="en" progress={{ completed: ["l0", "track-t1"], skipped: [], streak: 1 }} lessons={lessons} track={null} trackLessons={trackLessons} />,
+    );
+    expect(html).not.toContain("track ·");
+    expect(html).toContain("Foundations · 1 of 11");
+  });
+
   it("MenuProgress renders nothing without progress", () => {
-    expect(renderToStaticMarkup(<MenuProgress lang="en" progress={null} lessons={lessons} />)).toBe("");
+    expect(renderToStaticMarkup(<MenuProgress lang="en" progress={null} lessons={lessons} track={null} trackLessons={trackLessons} />)).toBe("");
   });
 
   it("MenuProgress shows only the streak when there are no lessons", () => {
-    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} />);
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: [], skipped: [], streak: 2 }} lessons={[]} track={null} trackLessons={[]} />);
     expect(html).toContain("2-day streak");
     expect(html).not.toContain("Foundations ·");
   });
 
   it("menuLinks lists Continue first, then Profile, Change password, Redo the interview", () => {
-    expect(menuLinks(lessons[3]).map((l) => l.href)).toEqual(["/learn/l3", "/profile", "/profile#password", "/welcome?redo=1"]);
+    expect(menuLinks({ href: "/learn/l3", title: "Lesson 3" }).map((l) => l.href)).toEqual(["/learn/l3", "/profile", "/profile#password", "/welcome?redo=1"]);
   });
 
   it("menuLinks drops Continue when there is no next lesson", () => {

@@ -1,4 +1,4 @@
-import type { LessonMeta } from "@backstack/shared";
+import type { LessonMeta, Track, TrackLessonMeta } from "@backstack/shared";
 import { Tag } from "@/components/ui/Tag";
 import type { Session } from "@/lib/access";
 import { CommunityLink } from "@/components/community/CommunityLink";
@@ -14,19 +14,22 @@ interface Props {
   /** Shown in the account menu, not the sidebar body. */
   progress: Progress | null;
   lessons: LessonMeta[];
+  track: Track | null;
+  trackLessons: TrackLessonMeta[];
   community: string | null;
 }
 
 /** The headline links plus the account corner. The logo and the theme button live in the top bar (AppShell). */
-export function Sidebar({ lang, session, progress, lessons, community }: Props) {
+export function Sidebar({ lang, session, progress, lessons, track, trackLessons, community }: Props) {
   return (
     <aside className="flex h-full w-full flex-col gap-0.5 overflow-y-auto border-r border-border bg-surface px-2.5 py-3 md:w-60">
       <nav aria-label={t(lang, "nav.main")} className="flex flex-col gap-0.5">
         <NavLink href="/" index={0} icon={<Icon name="home" />}>{t(lang, "nav.home")}</NavLink>
         <NavLink href="/learn" index={1} icon={<Icon name="learn" />}>{t(lang, "nav.basics")}</NavLink>
-        <NavLink href="/#intro" index={2} icon={<Icon name="intro" />}>{t(lang, "nav.intro")}</NavLink>
-        <SoonLink index={3} icon="guides" label={t(lang, "nav.guides")} soon={t(lang, "nav.soon")} />
-        <SoonLink index={4} icon="lab" label={t(lang, "nav.lab")} soon={t(lang, "nav.soon")} />
+        <NavLink href="/learn#track" index={2} icon={<Icon name="play" />}>{t(lang, "nav.track")}</NavLink>
+        <NavLink href="/#intro" index={3} icon={<Icon name="intro" />}>{t(lang, "nav.intro")}</NavLink>
+        <SoonLink index={4} icon="guides" label={t(lang, "nav.guides")} soon={t(lang, "nav.soon")} />
+        <SoonLink index={5} icon="lab" label={t(lang, "nav.lab")} soon={t(lang, "nav.soon")} />
       </nav>
 
       <div className="flex-1" />
@@ -34,7 +37,7 @@ export function Sidebar({ lang, session, progress, lessons, community }: Props) 
       <CommunityLink lang={lang} url={community} variant="sidebar" />
 
       {session.status === "signedIn" ? (
-        <AccountMenu lang={lang} user={session.user} progress={progress} lessons={lessons} />
+        <AccountMenu lang={lang} user={session.user} progress={progress} lessons={lessons} track={track} trackLessons={trackLessons} />
       ) : session.status === "signedOut" ? (
         <div className="flex flex-col gap-0.5">
           <AuthButtons lang={lang} />

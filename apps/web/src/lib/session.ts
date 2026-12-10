@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
-import type { Experience, Goal, StartChoice, WeeklyTime } from "@backstack/shared";
+import type { Experience, Goal, StartChoice, Track, WeeklyTime } from "@backstack/shared";
 import { SERVER_API_URL, type ApiUser } from "./api";
 import type { Session } from "./access";
 
@@ -43,6 +43,13 @@ export interface Progress {
 export const getProgress = cache(async (): Promise<Progress | null> => {
   const r = await serverGet<Progress>("/api/v1/progress");
   return r.kind === "ok" ? { ...r.data, skipped: r.data.skipped ?? [] } : null;
+});
+
+/** The learner's chosen track: null = none chosen, signed out or no cookie; "unavailable" = the API could not say. */
+export const getTrack = cache(async (): Promise<Track | null | "unavailable"> => {
+  const r = await serverGet<{ track: Track | null }>("/api/v1/tracks/me");
+  if (r.kind === "ok") return r.data.track ?? null;
+  return r.kind === "noAuth" ? null : "unavailable";
 });
 
 export interface SavedOnboarding {
