@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { defaultContentRoot } from "./content";
 import { findCodePairProblems, getTrackLesson, listTrackLessons } from "./tracks";
+import en from "../messages/en.json";
 
 let root: string;
 
@@ -127,5 +128,37 @@ describe("repository content", () => {
       expect(findCodePairProblems(r.source), l.slug).toEqual([]);
       expect(r.source, l.slug).toMatch(/<Code node>/);
     }
+  });
+});
+
+describe("honest copy: the Lab and the exam are coming soon", () => {
+  const tracksDir = path.join(defaultContentRoot(), "tracks");
+  const skip = !existsSync(tracksDir) || !readdirSync(tracksDir, { withFileTypes: true }).some((e) => e.isDirectory());
+  const builtAsToday = [
+    /^#{1,4}\s*Your (first )?challenges?\b/im,
+    /\bOpen `[^`]+` in the Lab\b/,
+    /\bdo the \*\*\d\d-[a-z-]+\*\* challenge\b/i,
+    /\b64 KB\b/,
+    /\bThe track ends with an exam\b/,
+    /Foundation course/,
+  ];
+
+  it.skipIf(skip)("track lessons don't describe the Lab or exam as built", async () => {
+    for (const l of await listTrackLessons()) {
+      const r = await getTrackLesson(l.slug);
+      if (!r) throw new Error(`missing lesson ${l.slug}`);
+      for (const re of builtAsToday) expect(r.source, `${l.slug} ${re}`).not.toMatch(re);
+    }
+  });
+
+  it("home copy says the tracks are live and the Lab is coming soon", () => {
+    expect(en["home.topic3Body"]).not.toMatch(/coming soon|once the tracks open/i);
+    expect(en["home.feat3Body"]).not.toMatch(/coming soon|once the tracks open/i);
+    expect(en["home.topic4Body"]).toContain("Coming soon: the Lab");
+  });
+
+  it("the welcome lesson does not call the tracks coming soon", () => {
+    const welcome = readFileSync(path.join(defaultContentRoot(), "foundation", "00-welcome", "en.mdx"), "utf8");
+    expect(welcome).not.toMatch(/tracks?[^.]*coming soon/i);
   });
 });

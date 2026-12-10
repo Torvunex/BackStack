@@ -4,7 +4,7 @@ order: 13
 section: 5
 title:
   en: "Config, logs and deploying"
-summary: "Read settings from the environment with safe defaults, log one safe line per request, put the notes API on Render's free tier, and meet the track exam."
+summary: "Read settings from the environment with safe defaults, log one safe line per request, put the notes API on Render's free tier, and finish its last two routes."
 estimatedMinutes: 15
 quiz:
   - q: "DATABASE_URL has no default value in the settings code. Why?"
@@ -25,9 +25,9 @@ quiz:
     why: "Render's free web service stops after a period without requests and starts again on the next one. The code and the data are fine. This is the price of free hosting."
 ---
 
-**Goal:** read settings from environment variables with safe defaults, write one log line per request that never contains secrets, deploy the notes API to Render's free tier, and learn what the track exam checks.
+**Goal:** read settings from environment variables with safe defaults, write one log line per request that never contains secrets, deploy the notes API to Render's free tier, and finish it with its last two routes.
 
-Your notes API works on your laptop. This lesson makes it ready for the real world: settings that can change without editing code, logs that tell you what happened, and a public address anyone can call. It ends with the track exam.
+Your notes API works on your laptop. This lesson makes it ready for the real world: settings that can change without editing code, logs that tell you what happened, and a public address anyone can call. It ends by finishing the notes API.
 
 ## Settings in one place
 
@@ -364,17 +364,11 @@ Two honest things about the free service:
 
 From now on, the routine is: change the code, run the tests, commit, push to GitHub, and Render deploys the new version by itself.
 
-## The track exam: Notes API
+## Finish the notes API
 
-The track ends with an exam, and you are nearly there. It is one project, the **Notes API** you built in this track, judged by the Lab the same way as your challenges. Nothing in it is new. It checks:
+The track will end with a project exam on the **Notes API** you built here. It will be checked by the Lab, which is coming soon.
 
-- `GET /health` answers `200` with `{"status":"ok"}`.
-- `POST /signup` with an email, a password and a name answers `201` with `{id, email, name}`, answers `400` for invalid input and `409` for an email that exists, and never returns the password.
-- `POST /login` answers `200` with `{token}`, and `401` for a wrong password.
-- With `Authorization: Bearer <token>`: `GET /notes`, `POST /notes` (`201`), `GET /notes/:id`, `PATCH /notes/:id`, and `DELETE /notes/:id` (`204`). Without a token the answer is `401`. Another user's note is `404`. Bad input is `400`.
-- In the database: notes are stored with the right `user_id`, and the `users` table does not contain the plain password.
-
-Two of those routes are new: **`PATCH /notes/:id`** and **`DELETE /notes/:id`**. T11 gave you list, create and read-one, and you know the pattern: the id is checked first, every query is filtered by `user_id`, and a note that is not yours looks the same as a note that does not exist, so it answers `404`. The two routes follow it exactly.
+Before then, your API needs two more routes: **`PATCH /notes/:id`** and **`DELETE /notes/:id`**. T11 gave you list, create and read-one, and you know the pattern: the id is checked first, every query is filtered by `user_id`, and a note that is not yours looks the same as a note that does not exist, so it answers `404`. The two routes follow it exactly.
 
 - `PATCH` takes a body `{"text": "..."}` with the same rules as creating a note. It runs `update notes set text = $1 where id = $2 and user_id = $3 returning id, text`. One row back means it worked and you answer `200` with `{id, text}`. No row means the note is not yours or does not exist: `404` with `"Note not found"`. A bad id or a bad body is `400`.
 - `DELETE` runs `delete from notes where id = $1 and user_id = $2 returning id`. One row back means `204` with no body. No row means `404`. A bad id is `400`.
@@ -450,27 +444,7 @@ def delete_note(note_id: int, user_id: Annotated[int, Depends(current_user_id)])
 
 </Code>
 
-Both routes sit behind the same guard as the other notes routes, so an unsigned request gets `401` before anything else happens. In Python that guard is `Depends(current_user_id)` in each route's parameters, so keep it in both. Write a test for each route (see Try it, item 5), run all your tests, and compare with the exam statement in the Lab, which gives the exact answers it expects.
-
-What you hand in is **your server files plus a `schema.sql`**:
-
-<Only node>
-
-- `app.ts`, `server.ts` and `config.ts`, and any other file your server needs.
-
-</Only>
-
-<Only python>
-
-- `main.py` and `config.py`, and any other file your server needs.
-
-</Only>
-
-- A `schema.sql` that builds the final tables from an empty database in one run. The judge runs it before starting your server, so this tests the design from T9. Put the `created_at` column from `002_add_created_at.sql` into the `create table notes` statement, or add the `alter table` statement at the end of the same file. The tables must be named `users(id, email, password_hash, name)` and `notes(id, user_id, text)`. Extra columns are fine. Your server also needs the `sessions` table from T9, so it goes into the file too.
-
-Do not hand in `.env`, your tests or `node_modules`/`.venv`. The Lab accepts up to 10 files and 64 KB in total, with only the libraries of this course installed, and it gives your server a `PORT` and a `DATABASE_URL`, exactly like the challenges.
-
-You can open the exam as soon as you like. It is best to finish the lessons first: it is the proof that you can build a backend, and passing it unlocks more languages. Run your tests, and then open the Notes API exam in the Lab.
+Both routes sit behind the same guard as the other notes routes, so an unsigned request gets `401` before anything else happens. In Python that guard is `Depends(current_user_id)` in each route's parameters, so keep it in both. Write a test for each route (see Try it, item 5) and run all your tests.
 
 ## Try it
 

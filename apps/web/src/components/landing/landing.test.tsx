@@ -64,7 +64,7 @@ describe("LandingView", () => {
     expect(html).toContain("Open to everyone");
     expect(html).toContain("Coming soon");
     expect(html).toContain("Foundations");
-    expect(html).toContain("once the tracks open");
+    expect(html).toContain("Pick Node.js or Python and switch any time.");
     expect(html).not.toContain(">Introduction<");
     for (const gone of ["goes here", "Lab walkthrough", "· Node.js or Python", "then build a real API yourself"]) {
       expect(html).not.toContain(gone);
