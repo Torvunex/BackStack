@@ -18,6 +18,13 @@ export const foundationOnly = (progress: Progress): Progress => ({
   skipped: progress.skipped.filter(isFoundation),
 });
 
+/** Completed Foundations lessons that still exist in the content. */
+export function foundationDone(progress: Progress | null, lessons: { slug: string }[]): number {
+  if (!progress) return 0;
+  const slugs = new Set(lessons.map((l) => l.slug));
+  return foundationOnly(progress).completed.filter((s) => slugs.has(s)).length;
+}
+
 /** Completed track lessons that still exist in the content. */
 export function trackLessonCount(progress: Progress | null, lessons: TrackLessonMeta[]): number {
   if (!progress) return 0;

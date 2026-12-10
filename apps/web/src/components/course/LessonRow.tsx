@@ -35,7 +35,7 @@ export function LessonRow({
   free,
 }: {
   lang: Lang;
-  lesson: LessonMeta;
+  lesson: Pick<LessonMeta, "title" | "summary" | "estimatedMinutes">;
   index: number;
   state: RowState;
   href: string;

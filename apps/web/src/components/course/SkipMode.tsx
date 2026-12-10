@@ -7,16 +7,25 @@ import { Icon } from "@/components/sidebar/parts";
 import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 
+export type SkipScope = "foundation" | "track";
+
+/** The PUT body for one list: only that scope's slugs are replaced. */
+export const skipBody = (scope: SkipScope, ticked: Iterable<string>) => ({ scope, slugs: [...ticked] });
+
 export function SkipMode({
   lang,
   lessons,
   completed,
   skipped,
+  scope,
+  backHref,
 }: {
   lang: Lang;
-  lessons: LessonMeta[];
+  lessons: Pick<LessonMeta, "slug" | "title" | "summary">[];
   completed: string[];
   skipped: string[];
+  scope: SkipScope;
+  backHref: string;
 }) {
   const router = useRouter();
   const done = new Set(completed);
@@ -41,11 +50,11 @@ export function SkipMode({
     setError(false);
     const res = await apiRequest<{ skipped: string[] }>("/api/v1/progress/skips", {
       method: "PUT",
-      body: { slugs: [...ticked] },
+      body: skipBody(scope, ticked),
     }).catch(() => null);
     setBusy(false);
     if (!res?.ok) return setError(true);
-    router.push("/learn");
+    router.push(backHref);
     router.refresh();
   }
 

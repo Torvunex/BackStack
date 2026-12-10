@@ -19,6 +19,8 @@
   "track.section4": "Users and safety",
   "track.section5": "Ready for the real world",
   "track.section6": "Going further",
+  "track.sectionLabel": "Section {n} · {name}",
+  "track.progress": "{done} of {total} completed",
   "track.position": "Section {s} · Lesson {n} of {total}",
   "track.choose": "Choose your track",
   "track.chooseLead": "Same 17 lessons in either language. You can switch any time and keep your progress.",
