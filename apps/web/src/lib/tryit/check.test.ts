@@ -137,6 +137,12 @@ describe("request", () => {
       hint: "Reading data uses GET.",
     });
   });
+  it("accepts a trailing slash, a query and a full URL as the path", () => {
+    const h = "\nHost: library.example\nAccept: application/json";
+    expect(checkText(request, 0, "GET /books/7/" + h).ok).toBe(true);
+    expect(checkText(request, 0, "GET /books/7?x=1" + h).ok).toBe(true);
+    expect(checkText(request, 0, "GET http://library.example/books/7" + h).ok).toBe(true);
+  });
   it("reports a wrong path with its hint", () => {
     expect(checkText(request, 0, "GET /books/8\nHost: library.example\nAccept: application/json")).toEqual({
       ok: false,
@@ -179,6 +185,17 @@ describe("route", () => {
   });
   it("accepts CRLF", () => {
     expect(checkText(route, 0, "DELETE /books/3\r\n").ok).toBe(true);
+  });
+  it("ignores a query or fragment on a relative path", () => {
+    expect(checkText(route, 0, "DELETE /books/3?force=1").ok).toBe(true);
+    expect(checkText(route, 0, "DELETE /books/3#top").ok).toBe(true);
+  });
+  it("accepts a scheme-less host with and without a port", () => {
+    expect(checkText(route, 0, "DELETE localhost:3000/books/3").ok).toBe(true);
+    expect(checkText(route, 0, "DELETE library.example/books/3").ok).toBe(true);
+  });
+  it("still rejects a wrong path behind a host", () => {
+    expect(checkText(route, 0, "DELETE localhost:3000/books/4").ok).toBe(false);
   });
   it("accepts either method when several are allowed", () => {
     expect(checkText(route, 1, "PATCH /books/2").ok).toBe(true);
@@ -233,6 +250,10 @@ describe("json", () => {
     expect(checkText({ ...json, expect: null }, 0, "null").ok).toBe(true);
     expect(checkText({ ...json, expect: {} }, 0, "[]").ok).toBe(false);
     expect(checkText({ ...json, expect: [] }, 0, "{}").ok).toBe(false);
+  });
+  it("ignores non-breaking spaces and a leading BOM", () => {
+    const spec: JsonSpec = { ...json, expect: { a: 1 } };
+    expect(checkText(spec, 0, '﻿{"a": 1}').ok).toBe(true);
   });
   it("flags curly quotes first", () => {
     expect(checkText(json, 0, "{“title”: “Lajja”}")).toMatchObject({ ok: false, key: "try.json.invalid", hintKey: "try.json.hint.curlyQuotes" });

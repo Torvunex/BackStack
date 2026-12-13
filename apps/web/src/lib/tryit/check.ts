@@ -65,7 +65,7 @@ function checkRequest(spec: RequestSpec, input: string): Feedback {
   if (method.toLowerCase() !== spec.method.toLowerCase()) {
     return { ok: false, key: "try.request.method", hint: spec.methodHint };
   }
-  if (path !== spec.path) {
+  if (normalizePath(path) !== normalizePath(spec.path)) {
     return { ok: false, key: "try.request.path", hint: spec.pathHint };
   }
   const headers = rest.map((l) => {
@@ -82,13 +82,19 @@ function checkRequest(spec: RequestSpec, input: string): Feedback {
   return { ok: true, key: "try.request.ok" };
 }
 
-function routePath(target: string): string {
+/** Reduces a path, full URL or scheme-less host path to a comparable path: no host, query, fragment or trailing slash. */
+function normalizePath(target: string): string {
   let path = target;
-  try {
-    path = new URL(target).pathname;
-  } catch {
-    // not an absolute URL: use as typed
+  if (/^https?:\/\//i.test(target)) {
+    try {
+      path = new URL(target).pathname;
+    } catch {
+      // use as typed
+    }
+  } else if (!target.startsWith("/") && target.includes("/")) {
+    path = target.slice(target.indexOf("/"));
   }
+  path = path.replace(/[?#].*$/, "");
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 }
 
@@ -97,7 +103,7 @@ function checkRoute(spec: RouteSpec, i: number, input: string): Feedback {
   const [first = ""] = lines(input);
   const [method = "", target = ""] = first.split(/\s+/);
   const methodOk = task.methods.some((m) => m.toLowerCase() === method.toLowerCase());
-  if (!methodOk || routePath(target) !== routePath(task.path)) {
+  if (!methodOk || normalizePath(target) !== normalizePath(task.path)) {
     return { ok: false, key: "try.route.wrong", hint: task.hint };
   }
   return { ok: true, key: "try.right", why: task.why };
@@ -123,7 +129,8 @@ function jsonHintKey(input: string): string {
   return "try.json.hint.generic";
 }
 
-function checkJson(spec: JsonSpec, input: string): Feedback {
+function checkJson(spec: JsonSpec, rawInput: string): Feedback {
+  const input = rawInput.replace(/ /g, " ").replace(/^﻿/, "");
   let parsed: unknown;
   try {
     parsed = JSON.parse(input);
