@@ -114,6 +114,35 @@ def read_book(book_id: int, response: Response):
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: pick
+title: "Should this response be cached?"
+questions:
+  - q: "A shop's product photo never changes. How should it be cached?"
+    options:
+      - "For a long time, such as a year"
+      - "For a few seconds"
+      - "Not at all"
+    answer: 0
+    why: "A copy of something that never changes can't go stale. After the first load, browsers and the CDN serve it without bothering your server."
+  - q: "A user's private account page. What should shared caches, like a CDN, do with it?"
+    options:
+      - "Keep it for an hour"
+      - "Keep it for a year"
+      - "Never keep it: send no-store"
+    answer: 2
+    why: "A shared cache could hand one user's private page to another user. Cache-Control: no-store says never keep a copy."
+  - q: "Product details change a few times a day, and a flood of visitors arrives. What helps most?"
+    options:
+      - "Don't cache: the data changes"
+      - "Keep the result on the backend for about 60 seconds"
+      - "Cache it for a year"
+    answer: 1
+    why: "A short lifetime means one database query a minute instead of thousands, and the copy is never stale for long."
+```
+
 ## Check yourself
 
 1. What is the main risk of caching?

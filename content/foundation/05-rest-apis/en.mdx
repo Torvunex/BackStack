@@ -115,6 +115,27 @@ def remove_book(book_id: int):
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: route
+title: "Name the route"
+tasks:
+  - task: "List all books."
+    methods: [GET]
+    path: /books
+    hint: "Reading uses GET. The collection of all books is /books."
+  - task: "Delete book 3."
+    methods: [DELETE]
+    path: /books/3
+    hint: "The method says what to do. The path names book 3, with no verb in it."
+  - task: "Change only the title of book 2."
+    methods: [PATCH, PUT]
+    path: /books/2
+    hint: "The path names book 2. Which method changes some fields?"
+    why: "PATCH changes only some fields, as the table shows, while PUT replaces the whole book. PATCH fits a title change best."
+```
+
 ## Check yourself
 
 1. Why is `GET /getBooks` considered poor REST style?

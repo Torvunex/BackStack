@@ -68,6 +68,38 @@ for family, _, _, _, address in entries:
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: pick
+title: "Follow a page load"
+questions:
+  - q: "You type example.com and press Enter. What does your browser do first?"
+    options:
+      - "Asks DNS for the IP address of example.com"
+      - "Sends the request straight to example.com"
+      - "Puts the packets back together"
+      - "Draws the page"
+    answer: 0
+    why: "It needs the address before it can open a connection. DNS is the phone book that turns the name into an IP address."
+  - q: "A packet is on its way to the server. What do the routers along the way do?"
+    options:
+      - "Turn the name into an IP address"
+      - "Pass each packet one step closer to its destination"
+      - "Build the response"
+      - "Draw the page"
+    answer: 1
+    why: "Routers only pass packets along. If one route fails, packets can take another."
+  - q: "Which step of the page load is the backend's job?"
+    options:
+      - "DNS answers with an address"
+      - "The request travels as packets across routers"
+      - "The server builds the response"
+      - "The browser puts the packets together and draws the page"
+    answer: 2
+    why: "The server builds the response. The backend code you will learn decides what that response contains."
+```
+
 ## Check yourself
 
 1. What does DNS do?

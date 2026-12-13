@@ -121,6 +121,38 @@ def add_book(new: NewBook, response: Response):
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: pick
+title: "Which code fits?"
+questions:
+  - q: "A client asks for /books/99, and there's no book 99."
+    options:
+      - "200 OK"
+      - "404 Not Found"
+      - "500 Internal Server Error"
+      - "401 Unauthorized"
+    answer: 1
+    why: "404 means there is nothing at this address. The request itself was fine."
+  - q: "A new book was saved, and the response contains it."
+    options:
+      - "200 OK"
+      - "201 Created"
+      - "204 No Content"
+      - "301 Moved Permanently"
+    answer: 1
+    why: "201 says something new now exists. That is more precise than a plain 200."
+  - q: "The server crashed on a bug while handling the request."
+    options:
+      - "400 Bad Request"
+      - "403 Forbidden"
+      - "500 Internal Server Error"
+      - "404 Not Found"
+    answer: 2
+    why: "5xx codes mean the server failed. 4xx codes mean something was wrong with the request."
+```
+
 ## Check yourself
 
 1. A user submits a sign-up form with an email that is already registered. Which code fits best?

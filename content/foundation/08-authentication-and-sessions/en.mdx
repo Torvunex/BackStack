@@ -121,6 +121,17 @@ def login(response: Response,
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: cookie
+title: "Set the cookie"
+task: "Write the Set-Cookie line for a session token that scripts can't read, only goes over HTTPS, and isn't sent from other sites' forms."
+name: session
+value: 3f9a7c21b04e5d86
+sameSite: [Lax, Strict]
+```
+
 ## Check yourself
 
 1. Why store a hash instead of the password?

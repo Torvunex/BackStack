@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import initSqlJs from "sql.js";
 import { getLesson, listLessons, listLessonsOrEmpty } from "./content";
+import { checkText, modelAnswer, taskCount } from "./tryit/check";
+import { parseTryIt } from "./tryit/schema";
+import { checkSql, makeEngine } from "./tryit/sql";
 
 let root: string;
 
@@ -210,5 +216,67 @@ describe("repository content: the welcome lesson", () => {
   it("estimates 3 or 4 minutes", async () => {
     const r = (await getLesson("00-welcome", "en"))!;
     expect([3, 4]).toContain(r.meta.estimatedMinutes);
+  });
+});
+
+describe("repository content: Try it", () => {
+  const kinds: Record<string, string> = {
+    "01-how-the-internet-works": "pick",
+    "02-client-and-server": "pick",
+    "03-http-requests-and-responses": "request",
+    "04-status-codes-and-headers": "pick",
+    "05-rest-apis": "route",
+    "06-json": "json",
+    "07-databases-and-sql-basics": "sql",
+    "08-authentication-and-sessions": "cookie",
+    "09-caching-basics": "pick",
+    "10-deploying-a-backend": "pick",
+  };
+
+  for (const [slug, kind] of Object.entries(kinds)) {
+    it(`${slug} has one ${kind} Try it box between In real code and Check yourself`, async () => {
+      const r = await getLesson(slug, "en");
+      if (!r) throw new Error(`missing lesson ${slug}`);
+      const src = r.source.replace(/\r\n/g, "\n");
+      expect(src.match(/^```tryit$/gm) ?? [], "one tryit fence").toHaveLength(1);
+      expect(src.match(/^## Try it$/gm) ?? [], "one Try it heading").toHaveLength(1);
+      const real = src.indexOf("## In real code");
+      const heading = src.indexOf("## Try it");
+      const fence = src.indexOf("```tryit");
+      const check = src.indexOf("## Check yourself");
+      expect(real).toBeGreaterThan(-1);
+      expect(real).toBeLessThan(heading);
+      expect(heading).toBeLessThan(fence);
+      expect(fence).toBeLessThan(check);
+
+      const open = fence + "```tryit\n".length;
+      const body = src.slice(open, src.indexOf("\n```", open));
+      expect(body.split("\n")).not.toContain("---");
+      const spec = parseTryIt(body);
+      expect(spec.kind).toBe(kind);
+
+      if (spec.kind === "json") {
+        expect(checkText(spec, 0, spec.start).ok, "the broken start is not already right").toBe(false);
+        expect(checkText(spec, 0, modelAnswer(spec, 0)).ok).toBe(true);
+      } else if (spec.kind === "request" || spec.kind === "route" || spec.kind === "cookie") {
+        for (let i = 0; i < taskCount(spec); i++) {
+          expect(checkText(spec, i, modelAnswer(spec, i)).ok, `task ${i + 1} model answer`).toBe(true);
+        }
+      } else if (spec.kind === "sql") {
+        const require = createRequire(import.meta.url);
+        const wasmBinary = readFileSync(require.resolve("sql.js/dist/sql-wasm.wasm"));
+        const engine = makeEngine(await initSqlJs({ wasmBinary: wasmBinary.buffer as ArrayBuffer }));
+        spec.tasks.forEach((t, i) => {
+          const res = checkSql(spec, i, t.answer, engine);
+          expect(res.ok, `task ${i + 1} answer`).toBe(true);
+          expect(res.table?.values.length ?? 0, `task ${i + 1} rows`).toBeGreaterThanOrEqual(1);
+        });
+      }
+    });
+  }
+
+  it("the welcome lesson has no Try it box", async () => {
+    const r = (await getLesson("00-welcome", "en"))!;
+    expect(r.source).not.toContain("```tryit");
   });
 });

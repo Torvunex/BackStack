@@ -164,6 +164,34 @@ def read_book(book_id: int):
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: sql
+title: "Ask the library"
+intro: "A small database is ready, with the books and orders tables from this lesson. Write a SELECT for each task."
+setup: |
+  CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, author TEXT, year INTEGER);
+  INSERT INTO books VALUES (1, 'Pather Panchali', 'Bibhutibhushan Bandyopadhyay', 1929);
+  INSERT INTO books VALUES (2, 'Gitanjali', 'Rabindranath Tagore', 1910);
+  INSERT INTO books VALUES (3, 'Lajja', 'Taslima Nasrin', 1993);
+  CREATE TABLE orders (id INTEGER PRIMARY KEY, book_id INTEGER, customer TEXT);
+  INSERT INTO orders VALUES (1, 2, 'Nusrat');
+  INSERT INTO orders VALUES (2, 1, 'Arif');
+  INSERT INTO orders VALUES (3, 2, 'Tania');
+tasks:
+  - task: "List the title of every book published before 1950."
+    answer: "SELECT title FROM books WHERE year < 1950;"
+    hint: "Read with SELECT, and filter the rows with WHERE."
+  - task: "List the customers who ordered Gitanjali."
+    answer: |-
+      SELECT orders.customer
+      FROM orders
+      JOIN books ON books.id = orders.book_id
+      WHERE books.title = 'Gitanjali';
+    hint: "The title lives in books and the customer in orders. Join them, then filter with WHERE."
+```
+
 ## Check yourself
 
 1. What does the primary key do?

@@ -108,6 +108,35 @@ if __name__ == "__main__":  # run directly: start the server on PORT
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: pick
+title: "Secret, setting or code?"
+questions:
+  - q: "The password for the production database."
+    options:
+      - "Code, saved in the repository"
+      - "A setting in the code, the same everywhere"
+      - "A secret, kept in the platform's secret store"
+    answer: 2
+    why: "Secrets must never be committed. Anyone who can read the code could read them."
+  - q: "The address of the database. It is different on your laptop and in production."
+    options:
+      - "A secret, saved in the repository"
+      - "A setting, passed in as an environment variable"
+      - "Code, with the address written into it"
+    answer: 1
+    why: "The same code must run in every environment with different settings. Settings come in as environment variables."
+  - q: "The check that answers 400 when a new book has no title. It is the same in every environment."
+    options:
+      - "Code, in the repository"
+      - "A secret, in the secret store"
+      - "A setting, as an environment variable"
+    answer: 0
+    why: "Logic that never changes between environments is just code. Only what differs, or must stay private, moves out of it."
+```
+
 ## Check yourself
 
 1. Why are secrets kept in environment variables or a secret store instead of the code?
