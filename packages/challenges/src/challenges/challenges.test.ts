@@ -7,13 +7,16 @@ import { challenges, getChallenge } from "./index.ts";
 
 const tracks = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "content", "tracks");
 
-describe("challenges 01 to 04", () => {
+describe("challenges 01 to 07", () => {
   it("lists them in order with the expected help levels", () => {
     expect(challenges.map((c) => [c.slug, c.help])).toEqual([
       ["01-health-check", "starter"],
       ["02-echo-json", "starter"],
       ["03-validate-input", "hints"],
       ["04-todo-crud", "hints"],
+      ["05-persist-notes", "hints"],
+      ["06-protected-notes", "own"],
+      ["07-admin-and-paging", "own"],
     ]);
   });
 
@@ -37,9 +40,22 @@ describe("challenges 01 to 04", () => {
         expect(text).toContain(`slug: "${c.lesson.slug}"`);
         expect(text).toContain(`en: "${c.lesson.title}"`);
       });
-      it("needs no database", () => {
-        expect(c.needsDatabase).toBe(false);
+      it("needs a database exactly for 05 to 07", () => {
+        expect(c.needsDatabase).toBe(Number(c.slug.slice(0, 2)) >= 5);
       });
+    });
+  }
+});
+
+describe("database challenges 05 to 07", () => {
+  for (const slug of ["05-persist-notes", "06-protected-notes", "07-admin-and-paging"]) {
+    it(`${slug} proves the server writes to the Lab database before anything else counts`, () => {
+      const steps = getChallenge(slug)!.steps;
+      const guard = steps.findIndex((s) => s.kind === "sql");
+      expect(guard).toBeGreaterThan(0);
+      const step = steps[guard]!;
+      expect(step.kind === "sql" && step.expectRows).toBe(1);
+      expect(step.kind === "sql" && step.failMessage).toContain("different database than LAB_DATABASE_URL");
     });
   }
 });

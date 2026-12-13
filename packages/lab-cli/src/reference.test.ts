@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { getChallenge, runChallenge } from "@backstack/challenges";
 import { freePort, startServer } from "./server.ts";
 import { httpTransport } from "./httpTransport.ts";
+import { prepareLabDb, sqlTransport } from "./labDb.ts";
+import { ensureLocalDb } from "./testDb.ts";
 
 const challengesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "challenges");
 const solution = (slug: string, lang: "node" | "python") => path.join(challengesDir, "solutions", slug, lang);
@@ -29,9 +31,18 @@ const pythonSkipNote = "(skipped: no Python with fastapi and uvicorn on this mac
 async function check(slug: string, cmd: string, cwd: string, env: Record<string, string> = {}) {
   const challenge = getChallenge(slug);
   if (!challenge) throw new Error(`no challenge ${slug}`);
-  const server = await startServer(cmd, { cwd, env, port: await freePort() });
+  // Like the command does: a database challenge gets a freshly prepared Lab database, and the server is told its address.
+  let sql: ReturnType<typeof sqlTransport> | undefined;
+  const serverEnv = { ...env };
+  if (challenge.needsDatabase) {
+    const url = await ensureLocalDb("backstack_lab_test");
+    await prepareLabDb(url, challenge.setupSql!);
+    sql = sqlTransport(url);
+    serverEnv.DATABASE_URL = url;
+  }
+  const server = await startServer(cmd, { cwd, env: serverEnv, port: await freePort() });
   try {
-    return await runChallenge(challenge, { http: httpTransport(server.baseUrl) });
+    return await runChallenge(challenge, { http: httpTransport(server.baseUrl), ...(sql ? { sql } : {}) });
   } finally {
     await server.stop();
   }
@@ -40,7 +51,15 @@ async function check(slug: string, cmd: string, cwd: string, env: Record<string,
 const failing = (r: Awaited<ReturnType<typeof check>>) => r.checks.find((c) => !c.ok);
 
 describe("reference solutions pass", () => {
-  for (const slug of ["01-health-check", "02-echo-json", "03-validate-input", "04-todo-crud"]) {
+  for (const slug of [
+    "01-health-check",
+    "02-echo-json",
+    "03-validate-input",
+    "04-todo-crud",
+    "05-persist-notes",
+    "06-protected-notes",
+    "07-admin-and-paging",
+  ]) {
     it(`${slug} (Node)`, async () => {
       const r = await check(slug, "npx tsx server.ts", solution(slug, "node"));
       expect(failing(r)).toBeUndefined();
@@ -105,4 +124,42 @@ describe("broken servers fail on the right check", () => {
       message: "POST /todos should answer 409, got 201",
     });
   });
+});
+
+describe("database challenges fail on the right check", () => {
+  const GUARD =
+    "Your server is saving to a different database than LAB_DATABASE_URL. Check for load_dotenv(override=True) or a database address written in the code.";
+  const app = broken("db-notes-app.mjs");
+
+  it("05 with a server that saves to another database stops at the first database check", async () => {
+    const other = await ensureLocalDb("backstack_lab_other");
+    await prepareLabDb(other, getChallenge("05-persist-notes")!.setupSql!);
+    const r = await check("05-persist-notes", `node ${broken("05-other-database.mjs")}`, challengesDir, { OTHER_DATABASE_URL: other });
+    expect(r.passed).toBe(false);
+    expect(failing(r)).toMatchObject({ name: "Your server saves to the Lab database", message: GUARD });
+    expect(r.checks.slice(2).every((c) => c.message.startsWith("skipped"))).toBe(true);
+  }, 60000);
+
+  it("06 answering another user's note fails at the 404 check", async () => {
+    const r = await check("06-protected-notes", `node ${app}`, challengesDir, { LEAK: "1" });
+    expect(failing(r)).toMatchObject({ name: "Another user's note answers 404", message: expect.stringContaining("should answer 404, got 200") });
+  }, 60000);
+
+  it("06 passes with the same server when it keeps users apart", async () => {
+    const r = await check("06-protected-notes", `node ${app}`, challengesDir);
+    expect(failing(r)).toBeUndefined();
+  }, 60000);
+
+  it("07 with a second page that repeats n2 fails the paging check", async () => {
+    const r = await check("07-admin-and-paging", `node ${app}`, challengesDir, { PAGED: "1", REPEAT: "1" });
+    expect(failing(r)).toMatchObject({
+      name: "The next cursor answers the second page",
+      message: expect.stringContaining('["n3","n4"], got ["n2","n3"]'),
+    });
+  }, 60000);
+
+  it("07 passes with the same server when the pages do not repeat", async () => {
+    const r = await check("07-admin-and-paging", `node ${app}`, challengesDir, { PAGED: "1" });
+    expect(failing(r)).toBeUndefined();
+  }, 60000);
 });

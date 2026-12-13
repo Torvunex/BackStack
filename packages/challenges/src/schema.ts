@@ -36,6 +36,7 @@ const sqlStepSchema = z
     sql: z.string().min(1),
     params: z.array(z.string()).optional(),
     expectRows: z.number().int().min(0).optional(),
+    failMessage: z.string().min(1).optional(),
   })
   .strict();
 

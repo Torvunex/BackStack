@@ -171,6 +171,13 @@ describe("runChallenge", () => {
     expect(bad.checks[1]!.ok).toBe(false);
   });
 
+  it("a sql step with failMessage reports that message when the row count is wrong", async () => {
+    const t: Transport = { http: async () => ({ status: 200, headers: {}, text: "{}" }), sql: async () => ({ rows: [] }) };
+    const step: Step = { kind: "sql", name: "guard", sql: "select 1", expectRows: 1, failMessage: "saved elsewhere" };
+    const r = await runChallenge(challenge([step]), t);
+    expect(r.checks[0]).toEqual({ name: "guard", ok: false, message: "saved elsewhere" });
+  });
+
   it("a sql step without a sql transport fails", async () => {
     const r = await runChallenge(challenge([{ kind: "sql", name: "q", sql: "select 1" }]), fake([]).t);
     expect(r.passed).toBe(false);

@@ -140,7 +140,7 @@ async function runSql(step: Extract<Step, { kind: "sql" }>, t: Transport, vars: 
     const params = (step.params ?? []).map((p) => fillString(p, vars));
     const { rows } = await t.sql(step.sql, params);
     if (step.expectRows !== undefined && rows.length !== step.expectRows) {
-      return { ok: false, message: `${step.name}: the database should have ${step.expectRows} matching row(s), got ${rows.length}` };
+      return { ok: false, message: step.failMessage ?? `${step.name}: the database should have ${step.expectRows} matching row(s), got ${rows.length}` };
     }
     return { ok: true, message: `${step.name}: found ${rows.length} row(s)` };
   } catch (err) {
