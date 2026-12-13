@@ -139,7 +139,7 @@ def add_book(new: NewBook):
 ```tryit
 kind: request
 title: "Write a request"
-task: "Write the request that reads book 7 from library.example and asks for JSON."
+task: "Write the request that reads book 7 from library.example, like the one at the top of this lesson, asking for JSON."
 method: GET
 path: /books/7
 methodHint: "Which method means read?"
@@ -150,7 +150,7 @@ headers:
     hint: "One header says which site the request is for."
   - name: Accept
     contains: application/json
-    hint: "One header says which kinds of response the client can handle."
+    hint: "Content-Type describes a body you send, and this request has no body. Look at the lesson's first request for the header that asks for JSON."
 ```
 
 ## Check yourself
