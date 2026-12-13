@@ -15,8 +15,10 @@ export function httpTransport(baseUrl: string): Transport["http"] {
     });
     const headers: Record<string, string> = {};
     res.headers.forEach((value, name) => {
-      headers[name.toLowerCase()] = value;
+      if (name.toLowerCase() !== "set-cookie") headers[name.toLowerCase()] = value;
     });
+    const cookies = res.headers.getSetCookie();
+    if (cookies.length) headers["set-cookie"] = cookies.join(", ");
     return { status: res.status, headers, text: await res.text() };
   };
 }

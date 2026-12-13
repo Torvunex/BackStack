@@ -67,7 +67,7 @@ describe("startServer", () => {
   it("starts, answers and stops, freeing the port", async () => {
     const port = await freePort();
     const server = await startServer(run("ok-server"), { cwd: fixtures, env: {}, port });
-    const res = await httpTransport(`http://127.0.0.1:${port}`)({ method: "GET", path: "/health", headers: {} });
+    const res = await httpTransport(server.baseUrl)({ method: "GET", path: "/health", headers: {} });
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("application/json");
     expect(JSON.parse(res.text)).toEqual({ status: "ok" });
@@ -102,6 +102,35 @@ describe("startServer", () => {
     await startServer(run("ok-server"), { cwd: fixtures, env: {}, port, signal: ac.signal });
     expect(await portIsFree(port)).toBe(false);
     ac.abort();
+    expect(await waitFree(port, 2000)).toBe(true);
+  });
+});
+
+describe("startServer addresses", () => {
+  const ipv6 = new Promise<boolean>((resolve) => {
+    const s = net.createServer();
+    s.once("error", () => resolve(false));
+    s.listen(0, "::1", () => s.close(() => resolve(true)));
+  });
+  for (const host of ["127.0.0.1", "::1"]) {
+    it(`reaches a server bound only to ${host} through baseUrl`, async (ctx) => {
+      if (host === "::1" && !(await ipv6)) ctx.skip();
+      const port = await freePort();
+      const server = await startServer(run("host-server"), { cwd: fixtures, env: { HOST: host }, port });
+      try {
+        const res = await httpTransport(server.baseUrl)({ method: "GET", path: "/health", headers: {} });
+        expect(res.status).toBe(200);
+      } finally {
+        await server.stop();
+      }
+    });
+  }
+
+  it("stops the whole tree of an npm start run", async () => {
+    const port = await freePort();
+    const server = await startServer("npm start", { cwd: fixture("npm-start-server"), env: {}, port });
+    expect(await portIsFree(port)).toBe(false);
+    await server.stop();
     expect(await waitFree(port, 2000)).toBe(true);
   });
 });

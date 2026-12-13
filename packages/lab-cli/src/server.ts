@@ -3,7 +3,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
-export type RunningServer = { stop(): Promise<void>; output(): string[] };
+export type RunningServer = { baseUrl: string; stop(): Promise<void>; output(): string[] };
 
 export class ServerStartError extends Error {
   constructor(
@@ -77,7 +77,8 @@ const LINES_KEPT = 20;
 
 async function answers(port: number): Promise<boolean> {
   try {
-    await fetch(`http://localhost:${port}/health`, { redirect: "manual", signal: AbortSignal.timeout(1000) });
+    const res = await fetch(`http://localhost:${port}/health`, { redirect: "manual", signal: AbortSignal.timeout(1000) });
+    await res.body?.cancel();
     return true;
   } catch {
     return false;
@@ -128,7 +129,11 @@ export async function startServer(
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const pid = child.pid!;
+  const pid = child.pid;
+  if (pid === undefined) {
+    await new Promise((r) => child.once("error", r));
+    throw new ServerStartError("exited", ["could not start: " + cmd]);
+  }
 
   const lines: string[] = [];
   const partial = { out: "", err: "" };
@@ -180,5 +185,5 @@ export async function startServer(
     throw err;
   }
 
-  return { stop, output: tail };
+  return { baseUrl: `http://localhost:${opts.port}`, stop, output: tail };
 }
