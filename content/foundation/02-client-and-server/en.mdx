@@ -93,6 +93,34 @@ server.shutdown()
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: pick
+title: "Client or server?"
+questions:
+  - q: "A weather app asks a weather server for Dhaka's forecast. Which one is the client?"
+    options:
+      - "The app"
+      - "The weather server"
+      - "The database behind the server"
+    answer: 0
+    why: "The client asks and the server answers. The app speaks first, so the app is the client."
+  - q: "A rule says nobody can read someone else's messages. Where must the rule be enforced?"
+    options:
+      - "In the frontend, on the user's device"
+      - "In the backend, on the server"
+    answer: 1
+    why: "Code on the user's device can be seen and changed by the user. The server is under your control."
+  - q: "One computer runs a web server and a database. What does the port number in a request say?"
+    options:
+      - "Which program the request is for"
+      - "Who the user is"
+      - "How fast the connection is"
+    answer: 0
+    why: "A port picks the program. In localhost:4000, it means this computer, and the program listening on port 4000."
+```
+
 ## Check yourself
 
 1. Which side always sends the first message, the client or the server?

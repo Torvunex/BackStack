@@ -63,3 +63,17 @@ describe("buildSearchIndex", () => {
     ]);
   });
 });
+
+describe("toWords and Try it blocks", () => {
+  it("drops the words inside a tryit fence so answers are not indexed", () => {
+    const words = toWords("intro\n```tryit\nkind: sql\nanswer: SELECT secretword\n```\nafter");
+    expect(words).not.toContain("secretword");
+    expect(words).toContain("intro");
+    expect(words).toContain("after");
+  });
+  it("drops a tryit fence in CRLF source too", () => {
+    const words = toWords("intro\r\n```tryit\r\nkind: sql\r\nanswer: SELECT secretword\r\n```\r\nafter");
+    expect(words).not.toContain("secretword");
+    expect(words).toContain("after");
+  });
+});

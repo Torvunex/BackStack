@@ -21,6 +21,11 @@ function stripTags(text: string): string {
     .join("\n");
 }
 
+/** Removes ```tryit fences whole, so exercise answers are never searchable. */
+function dropTryIt(text: string): string {
+  return text.replace(/^[ \t]*(```|~~~)tryit\b[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*\r?$/gm, "");
+}
+
 /**
  * Unique, lowercased, sorted words of 2+ characters. JSX/HTML tags go outside code
  * fences (the text between them stays), and every non-letter, non-digit is a separator,
@@ -28,7 +33,7 @@ function stripTags(text: string): string {
  */
 export function toWords(text: string): string[] {
   const words = new Set<string>();
-  for (const w of stripTags(text).toLowerCase().split(NON_WORD)) {
+  for (const w of stripTags(dropTryIt(text)).toLowerCase().split(NON_WORD)) {
     if (w.length >= 2) words.add(w);
   }
   return [...words].sort();

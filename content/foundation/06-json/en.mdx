@@ -132,6 +132,24 @@ async def add_book(request: Request):
 </Code>
 </RealCode>
 
+## Try it
+
+```tryit
+kind: json
+title: "Fix the JSON"
+task: "This text should describe one book, but it isn't valid JSON. Fix it. Keep the title, author and year as they are."
+start: |-
+  {
+    title: "Lajja",
+    "author": 'Taslima Nasrin',
+    "year": 1993,
+  }
+expect:
+  title: Lajja
+  author: Taslima Nasrin
+  year: 1993
+```
+
 ## Check yourself
 
 1. Is `{"price": 9.99, "tags": []}` valid JSON?
