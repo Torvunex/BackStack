@@ -19,9 +19,10 @@ import { PAGE_NAV } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
 import { Code } from "@/components/lesson/Code";
 import { RealCode } from "@/components/lesson/RealCode";
+import { LessonPre } from "@/components/tryit/LessonPre";
 
 /** Components lesson MDX may use. */
-const lessonComponents = { RealCode, Code, CommunityNote };
+const lessonComponents = { RealCode, Code, CommunityNote, pre: LessonPre };
 
 export default async function LessonPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
