@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import type { Feedback } from "@/lib/tryit/check";
 import type { PickSpec } from "@/lib/tryit/schema";
 import { Card, FeedbackLine, lang } from "./Shared";
+import { optionState } from "./tryState";
 
 /** Short questions, one at a time. Picking is the whole interaction: nothing is typed. */
 export function TryPick({ spec }: { spec: PickSpec }) {
@@ -44,15 +45,13 @@ export function TryPick({ spec }: { spec: PickSpec }) {
             key={i}
             type="button"
             role="radio"
-            aria-checked={right === i || bad === i}
+            aria-checked={optionState(right, bad, i).checked}
             onClick={() => pick(i)}
             className={
               "ring-focus rounded-[10px] border bg-bg px-3 py-2.5 text-left text-sm motion-safe:transition-colors motion-safe:duration-(--dur-fast) " +
-              (right === i
-                ? "border-accent"
-                : bad === i
-                  ? "border-red-600 dark:border-red-400"
-                  : "border-border hover:border-subtle")
+              { right: "border-accent", wrong: "border-red-600 dark:border-red-400", idle: "border-border hover:border-subtle" }[
+                optionState(right, bad, i).tone
+              ]
             }
           >
             {option}

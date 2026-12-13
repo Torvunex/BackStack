@@ -23,7 +23,7 @@ function stripTags(text: string): string {
 
 /** Removes ```tryit fences whole, so exercise answers are never searchable. */
 function dropTryIt(text: string): string {
-  return text.replace(/^[ \t]*(```|~~~)tryit\b[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "");
+  return text.replace(/^[ \t]*(```|~~~)tryit\b[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*\r?$/gm, "");
 }
 
 /**

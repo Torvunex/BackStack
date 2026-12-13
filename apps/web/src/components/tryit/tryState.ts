@@ -9,3 +9,9 @@ export function afterCheck(s: TryState, f: Feedback): TryState {
 }
 
 export const canShowAnswer = (s: TryState) => s.wrong >= 2;
+
+/** How a pick option looks and is announced. Only the right answer is "checked"; a rejected one is styled, not selected. */
+export function optionState(right: number | null, bad: number | null, i: number): { checked: boolean; tone: "right" | "wrong" | "idle" } {
+  if (right === i) return { checked: true, tone: "right" };
+  return { checked: false, tone: bad === i ? "wrong" : "idle" };
+}

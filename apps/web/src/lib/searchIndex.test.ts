@@ -71,4 +71,9 @@ describe("toWords and Try it blocks", () => {
     expect(words).toContain("intro");
     expect(words).toContain("after");
   });
+  it("drops a tryit fence in CRLF source too", () => {
+    const words = toWords("intro\r\n```tryit\r\nkind: sql\r\nanswer: SELECT secretword\r\n```\r\nafter");
+    expect(words).not.toContain("secretword");
+    expect(words).toContain("after");
+  });
 });

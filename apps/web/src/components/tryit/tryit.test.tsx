@@ -2,9 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseTryIt } from "@/lib/tryit/schema";
 import { LessonPre } from "./LessonPre";
+import { TryPick } from "./TryPick";
 import { TryText } from "./TryText";
 import { TrySql } from "./TrySql";
-import { afterCheck, canShowAnswer, type TryState } from "./tryState";
+import { afterCheck, canShowAnswer, optionState, type TryState } from "./tryState";
 
 const pickYaml = `
 kind: pick
@@ -101,5 +102,18 @@ describe("Try it inputs", () => {
     expect(html.toLowerCase()).toContain('spellcheck="false"');
     expect(html.toLowerCase()).toContain('autocapitalize="off"');
     expect(html).toContain("Start over");
+  });
+});
+
+describe("optionState", () => {
+  it("never announces a rejected option as checked", () => {
+    expect(optionState(null, 0, 0)).toEqual({ checked: false, tone: "wrong" });
+    expect(optionState(null, 0, 1)).toEqual({ checked: false, tone: "idle" });
+    expect(optionState(1, null, 1)).toEqual({ checked: true, tone: "right" });
+  });
+  it("renders no option checked before anything is picked", () => {
+    const html = renderToStaticMarkup(<TryPick spec={parseTryIt(pickYaml) as never} />);
+    expect(html).not.toContain('aria-checked="true"');
+    expect(html).toContain('aria-checked="false"');
   });
 });
