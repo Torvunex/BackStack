@@ -17,6 +17,23 @@ describe("sameDatabase", () => {
   });
 });
 
+describe("sameDatabase fails closed", () => {
+  it("treats Neon pooled and direct hosts as one database", () => {
+    expect(
+      sameDatabase("postgres://u:p@ep-cool-1234-pooler.us-east-2.aws.neon.tech/neondb", "postgres://u:p@ep-cool-1234.us-east-2.aws.neon.tech/neondb"),
+    ).toBe(true);
+  });
+  it("treats the loopback spellings as one host", () => {
+    for (const host of ["localhost", "127.0.0.1", "[::1]", ""]) {
+      expect(sameDatabase("postgres://u@localhost/db", `postgres://u@${host}/db`)).toBe(true);
+    }
+  });
+  it("refuses (says same) when either address cannot be read", () => {
+    expect(sameDatabase("not a url", "postgres://u@host/db")).toBe(true);
+    expect(sameDatabase("postgres://u@host/db", "")).toBe(true);
+  });
+});
+
 describe("describeDb", () => {
   it("names the database and host without the password", () => {
     expect(describeDb("postgres://u:secret@Db.Example.com:5432/notes?x=1")).toBe("notes on db.example.com");
@@ -27,11 +44,19 @@ describe("readLabDatabaseUrl", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-env-"));
   it("prefers the environment, then reads the .env file", () => {
     fs.writeFileSync(path.join(dir, ".env"), '# c\nDATABASE_URL="postgres://a/main"\nexport LAB_DATABASE_URL=postgres://a/lab\n');
-    expect(readLabDatabaseUrl(dir, {})).toEqual({ main: "postgres://a/main", lab: "postgres://a/lab" });
-    expect(readLabDatabaseUrl(dir, { LAB_DATABASE_URL: "postgres://env/lab" })).toEqual({ main: "postgres://a/main", lab: "postgres://env/lab" });
+    expect(readLabDatabaseUrl(dir, {})).toEqual({ main: "postgres://a/main", lab: "postgres://a/lab", mains: ["postgres://a/main"] });
+    expect(readLabDatabaseUrl(dir, { LAB_DATABASE_URL: "postgres://env/lab" })).toEqual({ main: "postgres://a/main", lab: "postgres://env/lab", mains: ["postgres://a/main"] });
+  });
+  it("returns the DATABASE_URL of both the environment and .env in mains", () => {
+    fs.writeFileSync(path.join(dir, ".env"), "DATABASE_URL=postgres://a/main\n");
+    expect(readLabDatabaseUrl(dir, { DATABASE_URL: "postgres://env/main" }).mains).toEqual(["postgres://env/main", "postgres://a/main"]);
+  });
+  it("strips inline comments from unquoted values and unwraps quotes", () => {
+    fs.writeFileSync(path.join(dir, ".env"), "LAB_DATABASE_URL=postgres://a/lab # mine\nDATABASE_URL='postgres://a/main # kept'\n");
+    expect(readLabDatabaseUrl(dir, {})).toMatchObject({ lab: "postgres://a/lab", main: "postgres://a/main # kept" });
   });
   it("returns nothing when there is neither", () => {
-    expect(readLabDatabaseUrl(path.join(dir, "missing"), {})).toEqual({});
+    expect(readLabDatabaseUrl(path.join(dir, "missing"), {})).toEqual({ mains: [] });
   });
 });
 

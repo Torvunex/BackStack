@@ -5,11 +5,21 @@ import type { Transport } from "@backstack/challenges";
 
 type Parts = { host: string; port: string; database: string };
 
+const LOOPBACK = new Set(["", "localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/** One spelling per machine: loopback names collapse, and a Neon pooled host becomes its direct host. */
+function canonicalHost(hostname: string): string {
+  const host = hostname.toLowerCase();
+  if (LOOPBACK.has(host)) return "localhost";
+  if (host.endsWith(".neon.tech")) return host.replace(/^([^.]+?)-pooler(?=\.)/, "$1");
+  return host;
+}
+
 function parts(url: string): Parts | undefined {
   try {
     const u = new URL(url);
     return {
-      host: u.hostname.toLowerCase(),
+      host: canonicalHost(u.hostname),
       port: u.port || "5432",
       database: decodeURIComponent(u.pathname.replace(/^\/+/, "")),
     };
@@ -18,11 +28,11 @@ function parts(url: string): Parts | undefined {
   }
 }
 
-/** Same host, port (default 5432) and database name. Credentials and query are ignored. */
+/** Same host, port (default 5432) and database name. Credentials and query are ignored. An address that cannot be read counts as the same, so the caller refuses. */
 export function sameDatabase(a: string, b: string): boolean {
   const x = parts(a);
   const y = parts(b);
-  if (!x || !y) return a.trim() === b.trim();
+  if (!x || !y) return true;
   return x.host === y.host && x.port === y.port && x.database === y.database;
 }
 
@@ -66,14 +76,19 @@ function parseEnvFile(text: string): Record<string, string> {
     const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
     if (!m) continue;
     let value = m[2]!.trim();
-    if (/^(["']).*\1$/.test(value) && value.length >= 2) value = value.slice(1, -1);
+    const quoted = /^(["'])(.*)\1/.exec(value);
+    if (quoted) value = quoted[2]!;
+    else value = value.replace(/\s+#.*$/, "");
     out[m[1]!] = value;
   }
   return out;
 }
 
 /** Reads LAB_DATABASE_URL and DATABASE_URL from env first, then from dir/.env. The values are never printed. */
-export function readLabDatabaseUrl(dir: string, env: Record<string, string | undefined>): { lab?: string; main?: string } {
+export function readLabDatabaseUrl(
+  dir: string,
+  env: Record<string, string | undefined>,
+): { lab?: string; main?: string; mains: string[] } {
   let file: Record<string, string> = {};
   try {
     file = parseEnvFile(fs.readFileSync(path.join(dir, ".env"), "utf8"));
@@ -83,5 +98,6 @@ export function readLabDatabaseUrl(dir: string, env: Record<string, string | und
   const pick = (key: string) => env[key] || file[key] || undefined;
   const lab = pick("LAB_DATABASE_URL");
   const main = pick("DATABASE_URL");
-  return { ...(lab ? { lab } : {}), ...(main ? { main } : {}) };
+  const mains = [...new Set([env.DATABASE_URL, file.DATABASE_URL].filter((v): v is string => !!v))];
+  return { ...(lab ? { lab } : {}), ...(main ? { main } : {}), mains };
 }
