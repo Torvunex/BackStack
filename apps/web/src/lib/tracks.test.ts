@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { defaultContentRoot } from "./content";
-import { findCodePairProblems, getTrackLesson, listTrackLessons } from "./tracks";
+import { findCodePairProblems, getTrackLesson, listTrackLessons, listTrackLessonsOrEmpty } from "./tracks";
+import en from "../messages/en.json";
 
 let root: string;
 
@@ -58,6 +59,24 @@ describe("listTrackLessons", () => {
   it("fails when a lesson has no en.mdx", async () => {
     await mkdir(path.join(root, "tracks", "empty"), { recursive: true });
     await expect(listTrackLessons(root)).rejects.toThrow(/empty/);
+  });
+});
+
+describe("listTrackLessonsOrEmpty", () => {
+  it("returns the lessons when the content is valid", async () => {
+    await lesson("01-one", meta("01-one", 1));
+    expect((await listTrackLessonsOrEmpty(root)).map((l) => l.slug)).toEqual(["01-one"]);
+  });
+
+  it("logs and returns no lessons instead of throwing on a broken lesson", async () => {
+    await lesson("01-broken", { ...meta("01-broken", 1), quiz: [] });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await listTrackLessonsOrEmpty(root)).toEqual([]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("track lessons"), expect.any(Error));
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 
@@ -127,5 +146,37 @@ describe("repository content", () => {
       expect(findCodePairProblems(r.source), l.slug).toEqual([]);
       expect(r.source, l.slug).toMatch(/<Code node>/);
     }
+  });
+});
+
+describe("honest copy: the Lab and the exam are coming soon", () => {
+  const tracksDir = path.join(defaultContentRoot(), "tracks");
+  const skip = !existsSync(tracksDir) || !readdirSync(tracksDir, { withFileTypes: true }).some((e) => e.isDirectory());
+  const builtAsToday = [
+    /^#{1,4}\s*Your (first )?challenges?\b/im,
+    /\bOpen `[^`]+` in the Lab\b/,
+    /\bdo the \*\*\d\d-[a-z-]+\*\* challenge\b/i,
+    /\b64 KB\b/,
+    /\bThe track ends with an exam\b/,
+    /Foundation course/,
+  ];
+
+  it.skipIf(skip)("track lessons don't describe the Lab or exam as built", async () => {
+    for (const l of await listTrackLessons()) {
+      const r = await getTrackLesson(l.slug);
+      if (!r) throw new Error(`missing lesson ${l.slug}`);
+      for (const re of builtAsToday) expect(r.source, `${l.slug} ${re}`).not.toMatch(re);
+    }
+  });
+
+  it("home copy says the tracks are live and the Lab is coming soon", () => {
+    expect(en["home.topic3Body"]).not.toMatch(/coming soon|once the tracks open/i);
+    expect(en["home.feat3Body"]).not.toMatch(/coming soon|once the tracks open/i);
+    expect(en["home.topic4Body"]).toContain("Coming soon: the Lab");
+  });
+
+  it("the welcome lesson does not call the tracks coming soon", () => {
+    const welcome = readFileSync(path.join(defaultContentRoot(), "foundation", "00-welcome", "en.mdx"), "utf8");
+    expect(welcome).not.toMatch(/tracks?[^.]*coming soon/i);
   });
 });

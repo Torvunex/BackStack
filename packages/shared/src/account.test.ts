@@ -36,6 +36,11 @@ describe("skipsPutSchema", () => {
   it("accepts valid slugs", () => {
     expect(skipsPutSchema.safeParse({ slugs: ["t1-hello", "abc"] }).success).toBe(true);
   });
+  it("defaults scope to foundation and accepts track", () => {
+    expect(skipsPutSchema.parse({ slugs: [] }).scope).toBe("foundation");
+    expect(skipsPutSchema.safeParse({ scope: "track", slugs: [] }).success).toBe(true);
+    expect(skipsPutSchema.safeParse({ scope: "other", slugs: [] }).success).toBe(false);
+  });
   it("rejects a path-like slug", () => {
     expect(skipsPutSchema.safeParse({ slugs: ["../x"] }).success).toBe(false);
   });

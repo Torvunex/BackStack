@@ -1,4 +1,5 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, like, notLike } from "drizzle-orm";
+import { TRACK_PREFIX } from "@backstack/shared";
 import type { Db } from "../db/index.js";
 import { dailyActivity, lessonProgress, lessonSkips } from "../db/schema.js";
 import { computeStreak, localDay } from "./streak.js";
@@ -39,10 +40,15 @@ export async function getProgress(db: Db, user: Learner, now = new Date()) {
   };
 }
 
-/** Replaces the user's skipped set. Completed lessons are never stored as skipped. Returns the stored set. */
-export async function setSkips(db: Db, userId: string, slugs: string[]): Promise<string[]> {
+/**
+ * Replaces the user's skipped set for one list (Foundations or the track); the other list's skips are untouched.
+ * Completed lessons are never stored as skipped. Returns the stored set.
+ */
+export async function setSkips(db: Db, userId: string, slugs: string[], scope: "foundation" | "track"): Promise<string[]> {
+  const pattern = `${TRACK_PREFIX}%`;
+  const inScope = scope === "track" ? like(lessonSkips.lessonSlug, pattern) : notLike(lessonSkips.lessonSlug, pattern);
   return db.transaction(async (tx) => {
-    await tx.delete(lessonSkips).where(eq(lessonSkips.userId, userId));
+    await tx.delete(lessonSkips).where(and(eq(lessonSkips.userId, userId), inScope));
     const done = new Set(
       (await tx.select({ slug: lessonProgress.lessonSlug }).from(lessonProgress).where(eq(lessonProgress.userId, userId))).map((r) => r.slug),
     );

@@ -1,0 +1,109 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { MDXRemote } from "next-mdx-remote/rsc";
+import { mdxOptions } from "@/lib/mdx";
+import { getTrackLesson, listTrackLessons } from "@/lib/tracks";
+import { nextInOrder } from "@/lib/course";
+import { trackHref, trackKey, trackMinutes } from "@/lib/trackCourse";
+import { getPrefs } from "@/lib/prefsServer";
+import { getProgress, getSession, getTrack } from "@/lib/session";
+import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
+import { t } from "@/lib/i18n";
+import { communityUrl } from "@/lib/community";
+import { CommunityLink } from "@/components/community/CommunityLink";
+import { CompleteControl } from "@/components/CompleteControl";
+import { WakingUp } from "@/components/WakingUp";
+import { PAGE_NAV } from "@/components/ui/Button";
+import { Icon } from "@/components/sidebar/parts";
+import { trackComponents, trackForPage } from "@/components/track/trackMdx";
+import { TrackChooser } from "@/components/track/TrackChooser";
+import { ChallengeNote } from "@/components/track/ChallengeNote";
+import { PracticeQuiz } from "@/components/track/PracticeQuiz";
+
+export default async function TrackLessonPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const session = await getSession();
+  const here = `/learn/track/${slug}`;
+
+  // Gate before touching lesson content so track text never reaches a signed-out response.
+  const gate = lessonGate(session, trackKey(slug));
+  if (gate === "login") redirect(loginHref(here));
+  if (gate === "waking") return <WakingUp lang={(await getPrefs()).lang} />;
+  const welcome = welcomeRedirect(session, here);
+  if (welcome) redirect(welcome);
+
+  const lesson = await getTrackLesson(slug);
+  if (!lesson) notFound();
+  const { meta, source } = lesson;
+
+  const [{ lang }, track, progress, lessons] = await Promise.all([getPrefs(), getTrack(), getProgress(), listTrackLessons()]);
+  const shown = trackForPage(track);
+  const title = meta.title.en;
+
+  const back = (
+    <Link href="/learn#track" transitionTypes={[PAGE_NAV]} className="ring-focus inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-fg">
+      <Icon name="arrow" className="size-3.5 rotate-180" />
+      {t(lang, "lesson.back")}
+    </Link>
+  );
+
+  if (!shown) {
+    return (
+      <article className="mx-auto max-w-[68ch]">
+        {back}
+        <header className="mt-5">
+          <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
+        </header>
+        <TrackChooser
+          lang={lang}
+          current={null}
+          unavailable={track === "unavailable"}
+          variant="prompt"
+          signedIn={session.status === "signedIn"}
+          lessonCount={lessons.length}
+          hours={Math.round(trackMinutes(lessons) / 60)}
+        />
+      </article>
+    );
+  }
+
+  const position = lessons.findIndex((l) => l.slug === meta.slug) + 1;
+  const next = nextInOrder(lessons, meta.slug);
+  const key = trackKey(meta.slug);
+  return (
+    <article className="mx-auto max-w-[68ch]">
+      {back}
+      <header className="mt-5 mb-6">
+        <p className="text-xs font-medium text-subtle">
+          {t(lang, "track.position", { s: meta.section, n: position, total: lessons.length })} · {t(lang, "learn.minutes", { n: meta.estimatedMinutes })}
+        </p>
+        <h1 className="mt-1.5 text-3xl font-bold tracking-tight">{title}</h1>
+      </header>
+      <div className="lesson">
+        <MDXRemote source={source} options={mdxOptions} components={trackComponents(shown)} />
+      </div>
+      <ChallengeNote lang={lang} slugs={meta.challenges ?? []} />
+      <PracticeQuiz lang={lang} questions={meta.quiz} />
+      <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6">
+        <CompleteControl
+          lang={lang}
+          progressSlug={key}
+          pagePath={here}
+          signedIn={session.status === "signedIn"}
+          completed={!!progress?.completed.includes(key)}
+        />
+        {next ? (
+          <Link
+            href={trackHref(next.slug)}
+            transitionTypes={[PAGE_NAV]}
+            className="ring-focus inline-flex items-center gap-1.5 text-sm font-medium text-fg underline-offset-4 hover:underline"
+          >
+            {t(lang, "lesson.next", { title: next.title.en })}
+            <Icon name="arrow" className="size-3.5" />
+          </Link>
+        ) : null}
+      </div>
+      <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
+    </article>
+  );
+}

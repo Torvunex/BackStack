@@ -1,5 +1,3 @@
-import type { LessonMeta } from "@backstack/shared";
-
 /** One lesson in the public search file: headings plus bare word lists, never sentences. */
 export type SearchDoc = { slug: string; sections: { heading: string; words: string[] }[] };
 
@@ -55,6 +53,6 @@ function sectionsOf(source: string): SearchDoc["sections"] {
 }
 
 /** The search file: each lesson's sections as word lists, so lesson text is searchable without being published. */
-export function buildSearchIndex(lessons: { meta: LessonMeta; source: string }[]): SearchDoc[] {
+export function buildSearchIndex(lessons: { meta: { slug: string }; source: string }[]): SearchDoc[] {
   return lessons.map((l) => ({ slug: l.meta.slug, sections: sectionsOf(l.source) }));
 }

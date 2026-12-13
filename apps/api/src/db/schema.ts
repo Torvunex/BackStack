@@ -81,3 +81,13 @@ export const passwordResets = pgTable(
   },
   (t) => [index("password_resets_user_id_created_at_idx").on(t.userId, t.createdAt)],
 );
+
+export const userTracks = pgTable(
+  "user_tracks",
+  {
+    userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+    track: text("track").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("user_tracks_track_check", sql`${t.track} in ('node','python')`)],
+);

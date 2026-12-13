@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LessonMeta } from "@backstack/shared";
+import type { LessonMeta, TrackLessonMeta } from "@backstack/shared";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }) }));
 
 import { LessonRow } from "./LessonRow";
-import { SkipMode } from "./SkipMode";
+import { SkipMode, skipBody } from "./SkipMode";
+import { TrackSections } from "../track/TrackSections";
+import { asTrackProgress, foundationDone } from "../../lib/trackCourse";
 
 const lesson = (slug: string, order: number): LessonMeta =>
   ({ slug, order, title: { en: `Title ${slug}` }, summary: `About ${slug}`, estimatedMinutes: 5 }) as LessonMeta;
@@ -72,22 +74,68 @@ describe("LessonRow", () => {
 
 describe("SkipMode", () => {
   it("renders completed rows as disabled, ticked checkboxes", () => {
-    const html = renderToStaticMarkup(<SkipMode lang="en" lessons={lessons} completed={["a"]} skipped={[]} />);
+    const html = renderToStaticMarkup(<SkipMode lang="en" lessons={lessons} completed={["a"]} skipped={[]} scope="foundation" backHref="/learn" />);
     const first = html.split("<input")[1].split(">")[0];
     expect(first).toContain("disabled");
     expect(first).toContain("checked");
     expect(html).toContain("0 selected");
   });
   it("pre-ticks current skips and counts them", () => {
-    const html = renderToStaticMarkup(<SkipMode lang="en" lessons={lessons} completed={[]} skipped={["b", "c"]} />);
+    const html = renderToStaticMarkup(<SkipMode lang="en" lessons={lessons} completed={[]} skipped={["b", "c"]} scope="foundation" backHref="/learn" />);
     expect(html).toContain("2 selected");
     expect(html.match(/checked/g)?.length).toBe(2);
   });
   it("ignores stale skips for lessons that no longer exist or are completed", () => {
     const html = renderToStaticMarkup(
-      <SkipMode lang="en" lessons={lessons} completed={["a"]} skipped={["a", "b", "gone"]} />,
+      <SkipMode lang="en" lessons={lessons} completed={["a"]} skipped={["a", "b", "gone"]} scope="foundation" backHref="/learn" />,
     );
     // Only "b" counts; saving must not send the unknown "gone" slug back.
     expect(html).toContain("1 selected");
+  });
+});
+
+const trackLesson = (slug: string, order: number, section: TrackLessonMeta["section"]): TrackLessonMeta =>
+  ({ slug, order, section, title: { en: `Track ${slug}` }, summary: `About ${slug}`, estimatedMinutes: 7, quiz: [] }) as unknown as TrackLessonMeta;
+
+const trackLessons = [trackLesson("t1", 0, 1), trackLesson("t2", 1, 1), trackLesson("t3", 2, 2)];
+
+describe("TrackSections", () => {
+  const html = renderToStaticMarkup(
+    <TrackSections lang="en" lessons={trackLessons} progress={{ completed: ["track-t1"], skipped: [], streak: 0 }} />,
+  );
+  it("labels each section in order", () => {
+    expect(html).toContain("Section 1 · Getting started");
+    expect(html).toContain("Section 2 · Building an API");
+    expect(html.indexOf("Section 1")).toBeLessThan(html.indexOf("Section 2"));
+  });
+  it("marks done and next rows and links to the track lesson pages", () => {
+    expect(html).toContain("Review");
+    expect(html).toContain("Next up");
+    for (const s of ["t1", "t2", "t3"]) expect(html).toContain(`href="/learn/track/${s}"`);
+  });
+  it("shows only status tags, never the free-preview tag", () => {
+    expect(html).not.toContain("Open to everyone");
+  });
+});
+
+describe("SkipMode for a track", () => {
+  it("renders only the lessons it is given", () => {
+    const html = renderToStaticMarkup(
+      <SkipMode lang="en" lessons={asTrackProgress(trackLessons)} completed={[]} skipped={["track-t2", "a"]} scope="track" backHref="/learn#track" />,
+    );
+    expect(html).toContain("Track t1");
+    expect(html).not.toContain("Title a");
+    expect(html).toContain("1 selected");
+  });
+  it("builds a body for its own scope", () => {
+    expect(skipBody("track", new Set(["track-t1"]))).toEqual({ scope: "track", slugs: ["track-t1"] });
+    expect(skipBody("foundation", ["a"])).toEqual({ scope: "foundation", slugs: ["a"] });
+  });
+});
+
+describe("foundationDone", () => {
+  it("ignores track lessons", () => {
+    const progress = { completed: ["01-x", "track-t1"], skipped: [], streak: 0 };
+    expect(foundationDone(progress, [{ slug: "01-x" }, { slug: "02-y" }])).toBe(1);
   });
 });

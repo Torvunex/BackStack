@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
+import { cache } from "react";
 import { trackLessonMetaSchema, type TrackLessonMeta } from "@backstack/shared";
 import { SLUG_RE, assertUniqueOrder, defaultContentRoot, parseFrontmatter, readIfExists } from "./content";
 
@@ -8,7 +9,7 @@ const fileFor = (root: string, slug: string) => path.join(tracksDir(root), slug,
 const parseMeta = (file: string, raw: string, dirSlug: string) =>
   parseFrontmatter(trackLessonMetaSchema, file, raw, dirSlug);
 
-export async function listTrackLessons(root = defaultContentRoot()): Promise<TrackLessonMeta[]> {
+async function readTrackLessons(root: string): Promise<TrackLessonMeta[]> {
   const entries = await readdir(tracksDir(root), { withFileTypes: true });
   const lessons: TrackLessonMeta[] = [];
   for (const entry of entries.filter((e) => e.isDirectory())) {
@@ -19,6 +20,22 @@ export async function listTrackLessons(root = defaultContentRoot()): Promise<Tra
   }
   assertUniqueOrder(lessons);
   return lessons.sort((a, b) => a.order - b.order);
+}
+
+/** All track lessons in order; cached per request like `listLessons`. */
+export const listTrackLessons = cache((root?: string) => readTrackLessons(root ?? defaultContentRoot()));
+
+/**
+ * For the always-rendered layout (search): a broken track lesson file must not take every page
+ * down, so log it and return none. The track pages still use listTrackLessons and fail loudly.
+ */
+export async function listTrackLessonsOrEmpty(root?: string): Promise<TrackLessonMeta[]> {
+  try {
+    return await listTrackLessons(root);
+  } catch (err) {
+    console.error("Could not list track lessons for search:", err);
+    return [];
+  }
 }
 
 export async function getTrackLesson(

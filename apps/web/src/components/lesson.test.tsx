@@ -21,20 +21,20 @@ import { submitReset } from "@/app/reset-password/ResetForm";
 describe("CompleteControl", () => {
   it("invites signed-out users to sign up, returning to the lesson", () => {
     const html = renderToStaticMarkup(
-      <CompleteControl lang="en" slug="00-welcome" signedIn={false} completed={false} />,
+      <CompleteControl lang="en" progressSlug="00-welcome" pagePath="/learn/00-welcome" signedIn={false} completed={false} />,
     );
     expect(html).toContain('href="/register?next=%2Flearn%2F00-welcome"');
     expect(html).toContain("Sign up free to save your progress");
     expect(html).not.toContain("<button");
   });
   it("is enabled for signed-in users who have not completed it", () => {
-    const html = renderToStaticMarkup(<CompleteControl lang="en" slug="l1" signedIn completed={false} />);
+    const html = renderToStaticMarkup(<CompleteControl lang="en" progressSlug="l1" pagePath="/learn/l1" signedIn completed={false} />);
     expect(html).toContain("<button");
     expect(html).not.toMatch(/<button[^>]*\sdisabled(?:=|>|\s)/);
     expect(html).not.toContain("/login");
   });
   it("shows a completed state instead of a button once done", () => {
-    const html = renderToStaticMarkup(<CompleteControl lang="en" slug="l1" signedIn completed />);
+    const html = renderToStaticMarkup(<CompleteControl lang="en" progressSlug="l1" pagePath="/learn/l1" signedIn completed />);
     expect(html).not.toContain("<button");
     expect(html).toContain("Completed");
   });

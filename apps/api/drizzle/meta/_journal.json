@@ -15,6 +15,13 @@
       "when": 1796508229297,
       "tag": "0001_onboarding_skips_resets",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796887356098,
+      "tag": "0002_user_tracks",
+      "breakpoints": true
     }
   ]
 }

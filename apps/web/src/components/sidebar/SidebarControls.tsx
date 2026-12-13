@@ -7,8 +7,18 @@ import { authLinks } from "@/lib/access";
 import { t, type Lang } from "@/lib/i18n";
 import { Icon, itemClass, stagger } from "./parts";
 
-const isActive = (pathname: string, href: string) =>
-  href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+const TRACK_PAGES = "/learn/track/";
+
+/**
+ * Whether `href` is the current nav item. Track lesson pages belong to "Your track" (/learn#track),
+ * not to Foundations (/learn), even though they sit under /learn.
+ */
+export function isActive(pathname: string, href: string): boolean {
+  if (href === "/") return pathname === "/";
+  if (href === "/learn#track") return pathname.startsWith(TRACK_PAGES);
+  if (pathname.startsWith(TRACK_PAGES)) return false;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 /**
  * Top-level nav row; the current section gets a 2px emerald bar on its left edge.

@@ -5,7 +5,7 @@ import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 import { Button } from "./ui/Button";
 
-export function CompleteButton({ lang, slug }: { lang: Lang; slug: string }) {
+export function CompleteButton({ lang, progressSlug }: { lang: Lang; progressSlug: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -13,7 +13,7 @@ export function CompleteButton({ lang, slug }: { lang: Lang; slug: string }) {
   async function onClick() {
     setBusy(true);
     setError(false);
-    const res = await apiRequest<{ newlyCompleted: boolean; streak: number }>(`/api/v1/progress/lessons/${encodeURIComponent(slug)}/complete`, {
+    const res = await apiRequest<{ newlyCompleted: boolean; streak: number }>(`/api/v1/progress/lessons/${encodeURIComponent(progressSlug)}/complete`, {
       method: "POST",
     }).catch(() => null);
     setBusy(false);

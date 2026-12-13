@@ -6,7 +6,7 @@ import { dailyActivity, lessonProgress, lessonSkips } from "../db/schema.js";
 import { computeStreak, localDay } from "./streak.js";
 import { completeLesson } from "./service.js";
 
-const lessonSlugs = new Set(["what-is-a-server", "l1", "a", "b"]);
+const lessonSlugs = new Set(["what-is-a-server", "l1", "a", "b", "track-t1", "track-t2"]);
 const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000, lessonSlugs });
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
 
@@ -130,6 +130,33 @@ describe("progress", () => {
       expect((await get(cookie)).skipped).toEqual(["a"]);
     });
 
+    const putScoped = (cookie: string, scope: string, slugs: unknown) =>
+      request(app).put("/api/v1/progress/skips").set("Cookie", cookie).send({ scope, slugs });
+
+    it("track skips leave foundation skips alone", async () => {
+      const { cookie } = await signUp();
+      await put(cookie, ["a"]);
+      expect((await putScoped(cookie, "track", ["track-t2"])).body).toEqual({ skipped: ["track-t2"] });
+      expect((await get(cookie)).skipped).toEqual(["a", "track-t2"]);
+      await putScoped(cookie, "track", []);
+      expect((await get(cookie)).skipped).toEqual(["a"]);
+    });
+
+    it("foundation skips leave track skips alone", async () => {
+      const { cookie } = await signUp();
+      await putScoped(cookie, "track", ["track-t2"]);
+      await put(cookie, ["a"]);
+      expect((await get(cookie)).skipped).toEqual(["a", "track-t2"]);
+      await put(cookie, []);
+      expect((await get(cookie)).skipped).toEqual(["track-t2"]);
+    });
+
+    it("a slug from the other list is 400", async () => {
+      const { cookie } = await signUp();
+      expect((await putScoped(cookie, "track", ["a"])).status).toBe(400);
+      expect((await put(cookie, ["track-t1"])).status).toBe(400);
+    });
+
     it("requires auth and a valid body", async () => {
       expect((await request(app).put("/api/v1/progress/skips").send({ slugs: [] })).status).toBe(401);
       const { cookie } = await signUp();
@@ -152,6 +179,20 @@ describe("progress", () => {
       await db.insert(lessonSkips).values([{ userId: id, lessonSlug: "a" }, { userId: id, lessonSlug: "b" }]);
       expect(await get(cookie)).toMatchObject({ completed: ["a"], skipped: ["b"] });
     });
+  });
+
+  it("completing a track lesson records it", async () => {
+    const { cookie } = await signUp();
+    const res = await request(app).post("/api/v1/progress/lessons/track-t1/complete").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    const p = await request(app).get("/api/v1/progress").set("Cookie", cookie);
+    expect(p.body.completed).toContain("track-t1");
+  });
+
+  it("unknown track slug is 404", async () => {
+    const { cookie } = await signUp();
+    const res = await request(app).post("/api/v1/progress/lessons/track-nope/complete").set("Cookie", cookie);
+    expect(res.status).toBe(404);
   });
 
   it("GET /progress returns completed slugs and the streak", async () => {

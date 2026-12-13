@@ -1,9 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { lessonLink } from "@/lib/access";
 import { t, type Lang } from "@/lib/i18n";
-import { searchLessons, type SearchItem } from "@/lib/search";
+import { searchHref, searchLessons, type SearchItem } from "@/lib/search";
 import type { SearchDoc } from "@/lib/searchIndex";
 import { Icon } from "../sidebar/parts";
 
@@ -83,7 +82,7 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
 
   const choose = (item: SearchItem) => {
     close();
-    router.push(lessonLink(item.slug, signedOut));
+    router.push(searchHref(item, signedOut));
   };
 
   const onInputKey = (e: KeyboardEvent<HTMLInputElement>) => {
