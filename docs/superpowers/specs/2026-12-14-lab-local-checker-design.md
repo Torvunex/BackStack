@@ -15,7 +15,7 @@ The track lessons already promise seven challenges that grow one project: 01-hea
 ## Goals
 
 - A learner opens a challenge on the Lab page, copies one command and runs it in their project folder. They see each check pass or fail in plain words.
-- A full pass is saved to their account, shows on the Lab page and earns XP.
+- A full pass is saved to their account and shows on the Lab page. XP was removed from the product earlier, so a pass earns no points.
 - The challenges are written once, in a form that part 2's server checker will run unchanged, so a challenge gives the same verdict wherever it runs.
 - It works for the Node track and the Python track. The checker only starts the server and sends HTTP requests; it doesn't care what language the server is written in.
 
@@ -67,10 +67,11 @@ The track lessons already promise seven challenges that grow one project: 01-hea
 npx backstack-lab check 01-health-check
 ```
 
-1. It finds how to start the server:
-   - the `start` script in `package.json` (Node);
-   - otherwise `main.py` (`python main.py`), or `--start "<command>"` to say it outright.
-   - It prints the command it chose.
+1. It finds how to start the server the way the lessons do, and prints the command it chose. *(My call: the lessons never add a `start` script, so the checker follows the lessons rather than changing them.)*
+   - `--start "<command>"` always wins.
+   - Node: the `start` script in `package.json` if there is one; otherwise `npx tsx server.ts`, with `--env-file=.env` added when a `.env` file exists (lessons 04 and 08).
+   - Python: `main.py`, run with the project's `.venv` Python if the folder has one (`.venv\Scripts\python.exe` on Windows, `.venv/bin/python` elsewhere). Otherwise it uses `py` on Windows or `python3` elsewhere, falling back to `python`.
+   - If none of these fits, it says what it looked for and shows a `--start` example.
 2. It picks a free port, sets `PORT` (and `DATABASE_URL` for 05–07), starts the server and waits until it answers, for up to 20 seconds.
    - If it doesn't answer in time, the checker says so, tells the learner to check that the port comes from `PORT`, and shows the last lines the server printed.
 3. It runs the challenge's checks in order and prints one line for each, passed or failed, with what was expected and what came back.
@@ -91,10 +92,24 @@ Lesson 08 has the learner make a free Neon database and put its address in `.env
   - The challenge statement explains how to make one: a second database in the same Neon project, about one minute's work.
   - If `LAB_DATABASE_URL` is missing, the checker stops before starting anything and says what to do.
 - The checker clears that database and sets up the challenge's tables before the run. Each statement says exactly what it creates. 05 makes the simple `notes` table, as lesson 09 already promises.
+- **Safety checks** *(my call)*:
+  - The checker refuses if `LAB_DATABASE_URL` points at the same database as `DATABASE_URL`.
+  - It gives the server `LAB_DATABASE_URL` as `DATABASE_URL` in its environment. Both ways the lessons read `.env` keep an existing environment value (`--env-file` and `load_dotenv()`), so the server uses the Lab database.
+  - The first check of 05–07 confirms this: it creates one note through the server and looks for it in the Lab database. If the note isn't there, the checker stops with "Your server is saving to a different database than LAB_DATABASE_URL" and the likely cause, `load_dotenv(override=True)` or a hard-coded address.
+- **The tables are exactly the ones the lessons teach** *(my call)*:
+  - 05: the simple `notes` table from lessons 08–09.
+  - 06: `users`, `sessions` and `notes` with `user_id` (lessons 09–11).
+  - 07: adds `created_at` and `users.role` (lessons 14, 15 and 17).
+  - The checker creates them, so the learner's server must not need to. Each statement shows the SQL.
+- **The admin user for 07:** the checker signs up a user through the server, then makes it an admin with one SQL update on the Lab database, as lesson 15 does by hand. The checker is a Postgres client for this setup work only.
 - The first time a database is used, the checker asks once for confirmation, by name: "This will erase everything in database `<name>` on `<host>`. Type yes." It remembers the answer for that database only.
 
 ## How the checks are written
 
+- **The lessons are the contract** *(my call)*:
+  - Routes, body keys, statuses and query names are copied from the lesson code each challenge follows: lessons 04, 07, 08, 11, 14, 15 and 17.
+  - Where a lesson leaves a detail open, the check accepts every reasonable answer.
+  - Lesson text is edited only to remove a real ambiguity, and the plan lists each edit.
 - One file per challenge in `packages/challenges/` (new workspace), written as data:
   - each check is a request (method, path, headers, body);
   - plus the expectations: status, body checks such as "has key", "equals", "array length" or "matches the earlier response", and headers;
@@ -106,7 +121,7 @@ Lesson 08 has the learner make a free Neon database and put its address in `.env
 ## Website and API changes
 
 - **API:**
-  - New table `lab_passes` (user, challenge slug, first passed at, where: `local`), which needs a migration.
+  - New table `lab_passes` (user, challenge slug, challenge version, first passed at, where: `local`), which needs a migration. *(My call: each challenge file has a version number. A pass is kept if the checks are tightened later, and the version is recorded so part 2 can tell.)*
   - New table `lab_devices` (user, token hash, created, last used) for the linked computers.
   - Endpoints:
     - start a link (returns a code);
@@ -115,7 +130,20 @@ Lesson 08 has the learner make a free Neon database and put its address in `.env
     - record a pass (token);
     - list my passes (signed in).
   - XP for a challenge's first pass only. Tokens are stored hashed, the same way sessions are.
+- **Linking a computer** *(my call)*:
+  - The code is 8 characters, works once and expires after 10 minutes.
+  - The command checks every 2 seconds whether the link was confirmed.
+  - At most 5 codes can be waiting per account.
+  - One account can link several computers.
+  - The Lab page lists linked computers, each with a "Remove" button that revokes it.
+  - Tokens are 32 random bytes, stored hashed like sessions.
 - **Web:** the `/lab` page, each challenge's page, `/lab/link`, the sidebar link, and the updated lesson sections.
+
+## The command's package *(my call)*
+
+- `packages/lab-cli` in this monorepo. It bundles the challenge files, so the published package doesn't depend on the monorepo.
+- It talks to the live API by default. `BACKSTACK_API_URL` points it at `http://localhost:4000` for development and tests.
+- It needs Node 20 or newer, since learners may have an older Node than the track's Node 24.
 
 ## Constraints
 
