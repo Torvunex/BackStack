@@ -82,7 +82,7 @@ app.post("/books", (req, res) => {
   if (typeof title !== "string") {
     return res.status(400).json({ error: "title is required" });
   }
-  const book = { id: Math.max(...books.keys()) + 1, title };
+  const book = { id: Math.max(0, ...books.keys()) + 1, title };
   books.set(book.id, book);
   // 201 Created, with a Location header
   res.status(201).location(`/books/${book.id}`).json(book);
@@ -113,7 +113,7 @@ def read_book(book_id: int):
 
 @app.post("/books", status_code=201)
 def add_book(new: NewBook, response: Response):
-    book = {"id": max(books) + 1, "title": new.title}
+    book = {"id": max(books, default=0) + 1, "title": new.title}
     books[book["id"]] = book
     response.headers["Location"] = f"/books/{book['id']}"
     return book  # 201 Created, with a Location header

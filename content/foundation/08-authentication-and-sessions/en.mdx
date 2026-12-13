@@ -4,7 +4,7 @@ order: 8
 title:
   en: "Authentication and sessions"
 summary: "How a backend knows who you are, even though HTTP forgets everything between requests."
-estimatedMinutes: 9
+estimatedMinutes: 10
 ---
 
 **Goal:** describe how sign-in works, from storing a password safely to staying signed in.
@@ -22,6 +22,8 @@ Never store the password itself. If your database leaks, every user's password l
 
 When someone signs in, the backend hashes what they typed and compares it with the stored hash. For passwords, use a hash designed to be slow, such as **argon2** or **bcrypt**, so an attacker who steals the hashes can only try guesses very slowly. A plain fast hash is not enough for passwords.
 
+So **signing up** is short: the backend checks the email isn't already registered, hashes the password, and saves the email with the hash. The password itself is never written down anywhere. Signing in, below, is the other half.
+
 ## Staying signed in
 
 Remember that HTTP is stateless: the server forgets you after every request. Typing your password into every click would be unbearable. So after a successful sign-in, the server creates a **session**:
@@ -34,6 +36,8 @@ Remember that HTTP is stateless: the server forgets you after every request. Typ
 
 **Signing out** simply deletes the session on the server, so the old cookie stops working immediately. That is a big advantage of keeping sessions on the server side.
 
+> **Sessions vs JWT.** Many tutorials use a **JWT** (JSON Web Token) instead. With a JWT, the server writes who you are into the token itself and signs it, so it can check the token later without looking anything up. The cost is that the server can't easily cancel a JWT before it expires, which makes signing out or blocking a user harder. For a website talking to its own backend, sessions in a cookie are the simpler and safer default. JWTs make more sense when several separate services all need to check the same sign-in.
+
 ## Making cookies safer
 
 Three settings on the session cookie matter:
@@ -41,6 +45,8 @@ Three settings on the session cookie matter:
 - `HttpOnly`: page scripts can't read the cookie, which limits damage if the site has a script-injection bug.
 - `Secure`: the browser only sends it over HTTPS.
 - `SameSite`: controls when it is sent on requests that start from other sites, which helps against forged requests.
+
+One catch with `Secure` while you're developing: some browsers, Safari for example, won't save a `Secure` cookie from plain `http://localhost`. Sign-in looks like it worked, but the next request arrives without the cookie. Real projects turn `Secure` off on their own computer only, never on the live site.
 
 A careful server also stores only a hash of the token, not the token itself, so that a database leak doesn't hand out working sign-ins.
 

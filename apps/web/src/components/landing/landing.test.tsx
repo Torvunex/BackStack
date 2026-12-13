@@ -40,7 +40,7 @@ const signedIn: Session = { status: "signedIn", user };
 describe("LandingView", () => {
   it("signed out: trust line from content, sign-up button, Curious links via lessonLink, all lessons, no XP", () => {
     const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} community={null} />);
-    expect(html).toContain("Free · 11 short lessons · about 80 minutes");
+    expect(html).toContain("Free · 10 short lessons · about 80 minutes of reading");
     expect(html).toContain("Learn how the backend really works.");
     expect(html).toContain("Get started, it&#x27;s free");
     expect(html).toContain('href="/login?next=%2Flearn%2F06-json"'); // a locked Curious link
@@ -55,7 +55,7 @@ describe("LandingView", () => {
       <LandingView lang="en" session={signedIn} progress={{ completed: ["00-welcome"], skipped: [], streak: 1 }} lessons={realishLessons} community={null} />,
     );
     expect(html).toContain("Continue: How the internet works");
-    expect(html).toContain("Welcome back, Rafi. You&#x27;re 1 of 11 lessons in.");
+    expect(html).toContain("Welcome back, Rafi. You&#x27;ve finished 1 of 11 Foundations pages.");
   });
   it("signed out: the note under the buttons, the free first lesson and the Lab placeholder", () => {
     const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} community={null} />);
@@ -70,13 +70,13 @@ describe("LandingView", () => {
       expect(html).not.toContain(gone);
     }
     expect(html).toContain('id="lessons"');
-    expect(html).toContain("11 short lessons, all free with an account. The first one is open to everyone.");
+    expect(html).toContain("A short welcome, then 10 lessons. All free with an account, and the welcome is open to everyone.");
     expect(html).not.toContain("<iframe");
   });
   it("signed in without progress: the short welcome; unknown session: Start learning and no note", () => {
     const short = renderToStaticMarkup(<LandingView lang="en" session={signedIn} progress={null} lessons={realishLessons} community={null} />);
     expect(short).toContain("Welcome back, Rafi.");
-    expect(short).not.toContain("lessons in.");
+    expect(short).not.toContain("Foundations pages.");
     const unknown = renderToStaticMarkup(<LandingView lang="en" session={{ status: "unknown" }} progress={null} lessons={realishLessons} community={null} />);
     expect(unknown).toContain("Start learning");
     expect(unknown).not.toContain("Welcome back");

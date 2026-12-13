@@ -4,7 +4,7 @@ order: 7
 title:
   en: "Databases and SQL basics"
 summary: "Where a backend keeps its data, and the four commands that read and change it."
-estimatedMinutes: 9
+estimatedMinutes: 10
 ---
 
 **Goal:** explain what a database is and read basic SQL that reads and changes rows.
@@ -64,6 +64,28 @@ Look at the `WHERE` in the last two. **Without it, the command applies to every 
 ## Connecting tables
 
 Data about different things lives in different tables, linked by keys. An `orders` table can have a `book_id` column that holds a book's `id`. That column is a **foreign key**: it points at a row in another table, so you store each book once and refer to it many times.
+
+| id | book_id | customer |
+| --- | --- | --- |
+| 1 | 2 | Nusrat |
+| 2 | 1 | Arif |
+| 3 | 2 | Tania |
+
+On its own, this table only says "someone ordered book 2". To see the titles, you **join** the two tables: for each order, find the book whose `id` matches the order's `book_id`.
+
+```sql
+SELECT orders.id, orders.customer, books.title
+FROM orders
+JOIN books ON books.id = orders.book_id;
+```
+
+| id | customer | title |
+| --- | --- | --- |
+| 1 | Nusrat | Gitanjali |
+| 2 | Arif | Pather Panchali |
+| 3 | Tania | Gitanjali |
+
+`ON` says which columns must match. Writing `orders.` and `books.` before a column name says which table it comes from, because both tables have an `id`. Gitanjali appears twice because it was ordered twice, but its title is still stored only once, in `books`. That's what the foreign key buys you.
 
 ## A warning about user input
 
@@ -147,6 +169,7 @@ def read_book(book_id: int):
 1. What does the primary key do?
 2. What does `UPDATE books SET year = 2000;` do, and what is wrong with it?
 3. Why shouldn't you paste user input directly into an SQL string?
+4. In the `JOIN` above, what would the result show if you left out `books.title`?
 
 <details>
 <summary>Answers</summary>
@@ -154,5 +177,6 @@ def read_book(book_id: int):
 1. It uniquely identifies each row so you can refer to exactly one.
 2. It sets the year of every book to 2000. It has no `WHERE`, so it changes all rows.
 3. A user can include SQL in their input and make the database run it (SQL injection). Use parameterised queries instead.
+4. Only each order's id and customer, with no way to tell which book they bought. The title lives in `books`, so you need the join to bring it in.
 
 </details>

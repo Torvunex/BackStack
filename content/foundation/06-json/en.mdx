@@ -95,12 +95,12 @@ app.post("/books", asText, (req, res) => {
   if (typeof data?.title !== "string") {
     return res.status(400).json({ error: "title is required" });
   }
-  const book = { id: Math.max(...books.keys()) + 1, title: data.title };
+  const id = Math.max(0, ...books.keys()) + 1; // 0: works with no books
+  const book = { id, title: data.title };
   books.set(book.id, book);
   // object -> JSON text, sent with Content-Type: application/json
   res.status(201).json(book);
 });
-
 app.listen(4000);
 ```
 </Code>
@@ -124,7 +124,7 @@ async def add_book(request: Request):
     title = data.get("title") if isinstance(data, dict) else None
     if not isinstance(title, str):
         raise HTTPException(status_code=400, detail="title is required")
-    book = {"id": max(books) + 1, "title": title}
+    book = {"id": max(books, default=0) + 1, "title": title}
     books[book["id"]] = book
     # dict -> JSON text, sent with Content-Type: application/json
     return book

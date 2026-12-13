@@ -5,7 +5,7 @@ import { Icon } from "@/components/sidebar/parts";
 import { CommunityLink } from "@/components/community/CommunityLink";
 import { LessonRow } from "@/components/course/LessonRow";
 import { isFree, lessonLink, type Session } from "@/lib/access";
-import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
+import { courseMinutes, numberedCount, roundedMinutes, rowStates } from "@/lib/course";
 import { CURIOUS, heroAction } from "@/lib/landing";
 import { t, type Lang } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
@@ -53,7 +53,7 @@ export function LandingView({ lang, session, progress, lessons, community }: Pro
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted">
             <i className="size-1.5 rounded-full bg-accent" />
-            {t(lang, "home.trust", { n: lessons.length, min: roundedMinutes(courseMinutes(lessons)) })}
+            {t(lang, "home.trust", { n: numberedCount(lessons), min: roundedMinutes(courseMinutes(lessons)) })}
           </span>
           <h1 className="mt-[18px] text-[clamp(2.25rem,5vw,3.5rem)] font-bold leading-[1.04] tracking-[-0.035em] text-fg">
             {t(lang, "home.title")}
@@ -136,7 +136,7 @@ export function LandingView({ lang, session, progress, lessons, community }: Pro
       <section id="lessons" className={section}>
         <p className={kicker}>{t(lang, "home.lessonsKicker")}</p>
         <h2 className={heading}>{t(lang, "home.lessonsTitle")}</h2>
-        <p className={lead}>{t(lang, "home.lessonsLead", { n: lessons.length })}</p>
+        <p className={lead}>{t(lang, "home.lessonsLead", { n: numberedCount(lessons) })}</p>
         <Reveal>
           <ol className="mt-8 border-t border-border">
             {lessons.map((l, i) => (

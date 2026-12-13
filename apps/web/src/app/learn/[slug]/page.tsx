@@ -4,7 +4,7 @@ import { MDXRemote } from "next-mdx-remote/rsc";
 import { mdxOptions } from "@/lib/mdx";
 import { loadLesson } from "@/lib/lessonPage";
 import { listLessons } from "@/lib/content";
-import { nextInOrder } from "@/lib/course";
+import { nextInOrder, numberedCount } from "@/lib/course";
 import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession } from "@/lib/session";
 import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
@@ -42,7 +42,6 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
     listLessons(),
   ]);
   const title = meta.title.en;
-  const position = [...lessons].sort((a, b) => a.order - b.order).findIndex((l) => l.slug === meta.slug) + 1;
   const next = nextInOrder(lessons, meta.slug);
   const nextTitle = next ? next.title.en : null;
   return (
@@ -52,11 +51,10 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
         {t(lang, "lesson.back")}
       </Link>
       <header className="mt-5 mb-6">
-        {position > 0 ? (
-          <p className="text-xs font-medium text-subtle">
-            {t(lang, "lesson.position", { n: position, total: lessons.length })} · {t(lang, "learn.minutes", { n: meta.estimatedMinutes })}
-          </p>
-        ) : null}
+        <p className="text-xs font-medium text-subtle">
+          {/* The welcome is "Start here"; lessons 1 to 10 match the numbers in their slugs and on the map. */}
+          {meta.order === 0 ? t(lang, "lesson.startHere") : t(lang, "lesson.position", { n: meta.order, total: numberedCount(lessons) })} · {t(lang, "learn.minutes", { n: meta.estimatedMinutes })}
+        </p>
         <h1 className="mt-1.5 text-3xl font-bold tracking-tight">{title}</h1>
       </header>
       <VideoPlayer lang={lang} title={title} videoId={meta.videoId} />
