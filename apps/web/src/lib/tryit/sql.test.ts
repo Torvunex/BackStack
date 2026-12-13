@@ -109,4 +109,10 @@ describe("served wasm", () => {
     const installed = readFileSync(require.resolve("sql.js/dist/sql-wasm.wasm"));
     expect(pub.equals(installed)).toBe(true);
   });
+
+  it("browser build wasm is byte-identical to the served one", () => {
+    const pub = readFileSync(fileURLToPath(new URL("../../../public/sql/sql-wasm.wasm", import.meta.url)));
+    const browser = readFileSync(require.resolve("sql.js/dist/sql-wasm-browser.wasm"));
+    expect(pub.equals(browser)).toBe(true);
+  });
 });
