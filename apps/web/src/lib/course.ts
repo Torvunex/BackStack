@@ -5,6 +5,9 @@ type Ordered = { slug: string; order: number };
 
 export const courseMinutes = (lessons: LessonMeta[]) => lessons.reduce((sum, l) => sum + l.estimatedMinutes, 0);
 
+/** Lessons that get a number: the welcome (order 0) is "Start here", the rest are 1 to 10. */
+export const numberedCount = (lessons: Ordered[]) => lessons.filter((l) => l.order > 0).length;
+
 /** Round to the nearest 10 minutes (79 -> 80). */
 export const roundedMinutes = (n: number) => Math.round(n / 10) * 10;
 

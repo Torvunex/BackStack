@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonMeta } from "@backstack/shared";
-import { courseMinutes, nextInOrder, nextUp, roundedMinutes, rowStates } from "./course";
+import { courseMinutes, nextInOrder, nextUp, numberedCount, roundedMinutes, rowStates } from "./course";
 
 const lesson = (slug: string, order: number, estimatedMinutes = 10) =>
   ({ slug, order, title: { en: slug }, summary: "", estimatedMinutes }) as LessonMeta;
@@ -8,6 +8,10 @@ const lessons = [lesson("a", 1, 5), lesson("b", 2, 20), lesson("c", 3, 54)];
 
 describe("course", () => {
   it("sums minutes", () => expect(courseMinutes(lessons)).toBe(79));
+  it("numberedCount leaves out the welcome (order 0)", () => {
+    expect(numberedCount([lesson("w", 0), ...lessons])).toBe(3);
+    expect(numberedCount(lessons)).toBe(3);
+  });
   it("rounds to the nearest 10", () => {
     expect(roundedMinutes(79)).toBe(80);
     expect(roundedMinutes(74)).toBe(70);

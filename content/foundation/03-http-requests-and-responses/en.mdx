@@ -43,6 +43,8 @@ Content-Type: application/json
 {"id": 7, "title": "Pather Panchali"}
 ```
 
+> **JSON in one minute.** The body above is written in **JSON**, the most common format for data sent between programs. Curly braces hold named values: `"title"` is the name, `"Pather Panchali"` is the value. Text goes in double quotes, numbers don't. That's enough to read the next few lessons; lesson 6 covers JSON properly.
+
 ## Worked example: adding a book
 
 The client wants to add a book, so it sends data in the body:
@@ -72,7 +74,7 @@ Each request stands alone. The server does not remember the one before it. If it
 
 ## In real code
 
-Here are the two exchanges above as a small server, using Express for Node.js or FastAPI for Python. Notice that the method and path pick which function runs, the JSON body arrives already read, and what the function returns becomes the response.
+Here are the two exchanges above as a small server. It uses **Express** for Node.js or **FastAPI** for Python. These are libraries that do the repetitive HTTP work for you, such as reading the raw request and writing the response, so you only write your own logic. Notice that the method and path pick which function runs, the JSON body arrives already read, and what the function returns becomes the response.
 
 <RealCode>
 <Code node>
@@ -94,7 +96,7 @@ app.get("/books/:id", (req, res) => {
 // {"title": "Lajja", "author": "Taslima Nasrin"}
 app.post("/books", (req, res) => {
   const { title, author } = req.body;
-  const book = { id: Math.max(...books.keys()) + 1, title, author };
+  const book = { id: Math.max(0, ...books.keys()) + 1, title, author };
   books.set(book.id, book);
   res.status(201).json(book);
 });
@@ -125,7 +127,7 @@ def read_book(book_id: int):
 
 @app.post("/books", status_code=201)  # POST /books with a JSON body
 def add_book(new: NewBook):
-    book = {"id": max(books) + 1, **new.model_dump()}
+    book = {"id": max(books, default=0) + 1, **new.model_dump()}
     books[book["id"]] = book
     return book
 ```
