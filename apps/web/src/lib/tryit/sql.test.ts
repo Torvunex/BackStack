@@ -61,8 +61,24 @@ describe("checkSql", () => {
   });
   it("fails an extra column", () => {
     const r = checkSql(spec, 0, "SELECT title, year FROM books WHERE year < 1950", engine);
+    expect(r).toMatchObject({ ok: false, key: "try.sql.columns", params: { got: 2, want: 1 } });
+  });
+  it("reports a column count mismatch with the counts", () => {
+    const r = checkSql(spec, 0, "SELECT * FROM books WHERE year < 1950", engine);
+    expect(r).toMatchObject({ ok: false, key: "try.sql.columns", params: { got: 3, want: 1 } });
+    expect(r.table).toBeDefined();
+  });
+  it("stops reading a runaway recursive query", () => {
+    const q = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n";
+    const r = checkSql(spec, 0, q, engine);
     expect(r.ok).toBe(false);
-    expect(r.key).toBe("try.wrong");
+    expect(r.table!.values.length).toBeLessThanOrEqual(1000);
+  });
+  it("reports a broken model answer instead of throwing", () => {
+    const bad: SqlSpec = { ...spec, tasks: [{ task: "x", answer: "SELEC nope", hint: "h" }] };
+    const r = checkSql(bad, 0, "SELECT title FROM books", engine);
+    expect(r).toMatchObject({ ok: false, key: "try.sql.error" });
+    expect(r.error).toBeTruthy();
   });
   it("reports row count mismatch", () => {
     const r = checkSql(spec, 0, "SELECT title FROM books", engine);

@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { t } from "@/lib/i18n";
 import { checkSql, type ResultTable, type SqlEngine } from "@/lib/tryit/sql";
@@ -47,6 +47,11 @@ export function TrySql({ spec }: { spec: SqlSpec }) {
   const [table, setTable] = useState<ResultTable | null>(null);
   const [error, setError] = useState<string | undefined>();
   const solved = state.feedback?.ok === true;
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (phase === "ready") box.current?.focus();
+  }, [phase]);
 
   async function start() {
     setPhase("loading");
@@ -84,7 +89,7 @@ export function TrySql({ spec }: { spec: SqlSpec }) {
       <Card title={spec.title} kind="type">
         <div className="flex flex-col items-start gap-2">
           <p className="font-semibold">{spec.intro}</p>
-          <Button variant="primary" size="sm" loading={phase === "loading"} onClick={start}>
+          <Button variant="primary" size="sm" disabled={phase === "loading"} onClick={start}>
             {t(lang, phase === "failed" ? "try.sql.failed" : phase === "loading" ? "try.sql.loading" : "try.sql.start")}
           </Button>
           <span className="text-[12.5px] text-subtle">{t(lang, "try.sql.size")}</span>
@@ -98,6 +103,7 @@ export function TrySql({ spec }: { spec: SqlSpec }) {
     <Card title={spec.title} kind="type">
       <p id={`${id}-task`} className="font-semibold">{spec.tasks[i].task}</p>
       <textarea
+        ref={box}
         aria-labelledby={`${id}-task`}
         rows={3}
         value={query}

@@ -20,7 +20,8 @@ export function TryText({ spec }: { spec: TextSpec }) {
 
   const check = () => setState((s) => afterCheck(s, checkText(spec, i, value)));
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    // One-line fields check on plain Enter; the textarea keeps Ctrl/Cmd+Enter so Enter stays a newline.
+    if (e.key === "Enter" && (oneLine || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       check();
     }

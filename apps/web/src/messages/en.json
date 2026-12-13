@@ -258,6 +258,7 @@
   "try.sql.selectOnly": "Only SELECT queries here.",
   "try.sql.error": "The database couldn't run that.",
   "try.sql.ok": "Right: those are exactly the rows asked for.",
+  "try.sql.columns": "You got {got} columns; the task asks for {want}.",
   "try.sql.count": "Not quite: you got {got} rows, expected {want}.",
   "try.sql.noRows": "No rows.",
   "try.cookie.name": "Start with the cookie's name and value, like {name}=…",
@@ -266,6 +267,7 @@
   "try.cookie.hint.secure": "This cookie could still travel over plain HTTP.",
   "try.cookie.hint.sameSite": "Forms on other sites could still send this cookie.",
   "try.cookie.hint.sameSiteValue": "SameSite needs Lax or Strict here.",
+  "try.cookie.hint.quotes": "Write the value without quotes, like SameSite=Lax.",
   "waking.title": "Waking up the server…",
   "waking.retry": "Retry",
   "waking.stillTrying": "Still trying. Press Retry."

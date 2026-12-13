@@ -91,8 +91,11 @@ function normalizePath(target: string): string {
     } catch {
       // use as typed
     }
-  } else if (!target.startsWith("/") && target.includes("/")) {
-    path = target.slice(target.indexOf("/"));
+  } else if (target !== "" && !target.startsWith("/")) {
+    const slash = target.indexOf("/");
+    const first = slash === -1 ? target : target.slice(0, slash);
+    const isHost = /[.:]/.test(first) || first.toLowerCase() === "localhost";
+    path = isHost ? (slash === -1 ? "/" : target.slice(slash)) : `/${target}`;
   }
   path = path.replace(/[?#].*$/, "");
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
@@ -123,7 +126,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
 
 function jsonHintKey(input: string): string {
   if (/[“”‘’]/.test(input)) return "try.json.hint.curlyQuotes";
-  if (/^\s*[A-Za-z_$][\w$]*\s*:/m.test(input)) return "try.json.hint.quoteNames";
+  if (/(^|[{,])\s*[A-Za-z_$][\w$]*\s*:/m.test(input)) return "try.json.hint.quoteNames";
   if (input.includes("'")) return "try.json.hint.singleQuotes";
   if (/,\s*[}\]]/.test(input)) return "try.json.hint.trailingComma";
   return "try.json.hint.generic";
@@ -159,7 +162,9 @@ function checkCookie(spec: CookieSpec, input: string): Feedback {
   if (!found.has("httponly")) return wrong("try.cookie.hint.httpOnly");
   if (!found.has("secure")) return wrong("try.cookie.hint.secure");
   if (!found.has("samesite")) return wrong("try.cookie.hint.sameSite");
-  const sameSite = found.get("samesite")!.toLowerCase();
+  const raw = found.get("samesite")!;
+  if (/^".*"$/.test(raw)) return wrong("try.cookie.hint.quotes");
+  const sameSite = raw.toLowerCase();
   if (!spec.sameSite.some((s) => s.toLowerCase() === sameSite)) return wrong("try.cookie.hint.sameSiteValue");
   return { ok: true, key: "try.cookie.ok" };
 }

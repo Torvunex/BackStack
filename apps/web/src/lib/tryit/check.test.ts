@@ -194,6 +194,13 @@ describe("route", () => {
     expect(checkText(route, 0, "DELETE localhost:3000/books/3").ok).toBe(true);
     expect(checkText(route, 0, "DELETE library.example/books/3").ok).toBe(true);
   });
+  it("treats a host-less path without a leading slash as a path", () => {
+    expect(checkText(route, 0, "DELETE books/3").ok).toBe(true);
+    const list: RouteSpec = { kind: "route", title: "t", tasks: [{ task: "x", methods: ["GET"], path: "/books", hint: "h" }] };
+    expect(checkText(list, 0, "GET books").ok).toBe(true);
+    expect(checkText(list, 0, "GET books/").ok).toBe(true);
+    expect(checkText(request, 0, "GET books/7 HTTP/1.1\nHost: library.example\nAccept: application/json").ok).toBe(true);
+  });
   it("still rejects a wrong path behind a host", () => {
     expect(checkText(route, 0, "DELETE localhost:3000/books/4").ok).toBe(false);
   });
@@ -258,6 +265,10 @@ describe("json", () => {
   it("flags curly quotes first", () => {
     expect(checkText(json, 0, "{“title”: “Lajja”}")).toMatchObject({ ok: false, key: "try.json.invalid", hintKey: "try.json.hint.curlyQuotes" });
   });
+  it("flags unquoted names on one line", () => {
+    expect(checkText(json, 0, '{title: "Lajja"}')).toMatchObject({ ok: false, key: "try.json.invalid", hintKey: "try.json.hint.quoteNames" });
+    expect(checkText(json, 0, '{"a": 1, title: 2}')).toMatchObject({ hintKey: "try.json.hint.quoteNames" });
+  });
   it("falls back to the generic hint", () => {
     expect(checkText(json, 0, '{"title": "Lajja"')).toMatchObject({ ok: false, key: "try.json.invalid", hintKey: "try.json.hint.generic" });
   });
@@ -288,6 +299,10 @@ describe("cookie", () => {
   });
   it("flags a SameSite value that is not allowed", () => {
     expect(checkText(cookie, 0, "session=x; HttpOnly; Secure; SameSite=None")).toMatchObject({ ok: false, key: "try.wrong", hintKey: "try.cookie.hint.sameSiteValue" });
+  });
+  it("gives a quotes hint for a quoted SameSite value, but does not accept it", () => {
+    expect(checkText(cookie, 0, 'session=x; HttpOnly; Secure; SameSite="lax"')).toMatchObject({ ok: false, key: "try.wrong", hintKey: "try.cookie.hint.quotes" });
+    expect(checkText(cookie, 0, "session=x; HttpOnly; Secure; SameSite=“Lax”")).toMatchObject({ ok: false, hintKey: "try.cookie.hint.quotes" });
   });
   it("flags the wrong cookie name with the name as a param", () => {
     expect(checkText(cookie, 0, "token=x; HttpOnly; Secure; SameSite=Lax")).toEqual({ ok: false, key: "try.cookie.name", params: { name: "session" } });

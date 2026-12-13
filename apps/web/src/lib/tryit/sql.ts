@@ -7,6 +7,9 @@ export type ResultTable = { columns: string[]; values: unknown[][] };
 /** `run` builds a fresh database from `setup` per call; throws Error(message) on SQL errors. */
 export type SqlEngine = { run(setup: string, query: string): ResultTable | null };
 
+/** Rows read per query; a runaway recursive query must not freeze the tab. */
+const MAX_ROWS = 1000;
+
 export function makeEngine(SQL: SqlJsStatic): SqlEngine {
   return {
     run(setup, query) {
@@ -18,7 +21,7 @@ export function makeEngine(SQL: SqlJsStatic): SqlEngine {
           const columns = stmt.getColumnNames();
           if (columns.length === 0) return null;
           const values: unknown[][] = [];
-          while (stmt.step()) values.push(stmt.get());
+          while (values.length < MAX_ROWS && stmt.step()) values.push(stmt.get());
           return { columns, values };
         } finally {
           stmt.free();
@@ -72,10 +75,17 @@ export function checkSql(
   if (!got) return { ok: false, key: "try.sql.selectOnly" };
 
   const task = spec.tasks[i];
-  const want = engine.run(spec.setup, task.answer) ?? { columns: [], values: [] };
+  let want: ResultTable;
+  try {
+    want = engine.run(spec.setup, task.answer) ?? { columns: [], values: [] };
+  } catch (e) {
+    return { ok: false, key: "try.sql.error", error: e instanceof Error ? e.message : String(e), table: got };
+  }
   const wrong = { ok: false as const, key: "try.wrong", hint: task.hint, table: got };
 
-  if (got.columns.length !== want.columns.length) return wrong;
+  if (got.columns.length !== want.columns.length) {
+    return { ok: false, key: "try.sql.columns", params: { got: got.columns.length, want: want.columns.length }, table: got };
+  }
   const a = got.values.map(rowKey);
   const b = want.values.map(rowKey);
   if (!task.ordered) {
