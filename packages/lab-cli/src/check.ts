@@ -1,5 +1,5 @@
 import { challenges, getChallenge, runChallenge, type Challenge } from "@backstack/challenges";
-import { isYes, type Ask } from "./confirm.ts";
+import { Interrupted, isYes, type Ask } from "./confirm.ts";
 import { readConfig, tokenFor, update } from "./config.ts";
 import { httpTransport } from "./httpTransport.ts";
 import { databaseKey, describeDb, prepareLabDb, readLabDatabaseUrl, sameDatabase, sqlTransport } from "./labDb.ts";
@@ -18,6 +18,8 @@ export type CheckDeps = {
   webBase: string;
   deviceName: string;
   color: boolean;
+  /** False when stdin is not a terminal: nobody can answer questions or open the link page. */
+  interactive: boolean;
   signal?: AbortSignal;
   /** Replaced in tests. */
   startServer?: typeof startServer;
@@ -40,8 +42,20 @@ export function listChallenges(out: (line: string) => void): void {
   for (const c of challenges) out(`${c.slug.padEnd(22)} ${c.title}`);
 }
 
-async function savePass(ch: Challenge, deps: CheckDeps, signal: AbortSignal | undefined): Promise<void> {
-  const { out, configDir, apiBase } = deps;
+async function savePassSafely(ch: Challenge, deps: CheckDeps): Promise<void> {
+  try {
+    await savePass(ch, deps);
+  } catch (e) {
+    deps.out(e instanceof Interrupted || deps.signal?.aborted ? "Not saved." : `Not saved: ${e instanceof Error ? e.message : "unknown error"}`);
+  }
+}
+
+async function savePass(ch: Challenge, deps: CheckDeps): Promise<void> {
+  const { out, configDir, apiBase, signal } = deps;
+  if (!deps.interactive && !tokenFor(readConfig(configDir), apiBase)) {
+    out("Run this in a terminal to save the pass to your account.");
+    return;
+  }
   let token = tokenFor(readConfig(configDir), apiBase);
   if (!token) {
     const answer = await deps.ask("Save this pass to your BackStack account? (Y/n) ");
@@ -67,7 +81,7 @@ async function savePass(ch: Challenge, deps: CheckDeps, signal: AbortSignal | un
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ challenge: ch.slug, version: ch.version }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]),
     });
     if (res.status === 201) out("First pass! Saved to your account.");
     else if (res.status === 200) out("Saved to your account.");
@@ -76,7 +90,7 @@ async function savePass(ch: Challenge, deps: CheckDeps, signal: AbortSignal | un
       out("Not saved: this computer is no longer linked to your account. Run the command again to link it.");
     } else out(`Not saved: the BackStack server answered ${res.status}.`);
   } catch {
-    out(`Not saved: could not reach ${apiBase}. Your pass is real; run the command again when you are online.`);
+    out(signal?.aborted ? "Not saved." : `Not saved: could not reach ${apiBase}. Your pass is real; run the command again when you are online.`);
   }
 }
 
@@ -111,8 +125,15 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
     }
     const key = databaseKey(lab);
     if (!readConfig(deps.configDir).erasedOk.includes(key)) {
-      const answer = await deps.ask(`This will erase everything in database ${describeDb(lab)}. Type yes to continue: `);
-      if (answer.trim().toLowerCase() !== "yes") {
+      let answer: string | null;
+      try {
+        answer = await deps.ask(`This will erase everything in database ${describeDb(lab)}. Type yes to continue: `);
+      } catch (e) {
+        if (!(e instanceof Interrupted)) throw e;
+        out("Stopped. Nothing was changed.");
+        return EXIT_INTERRUPTED;
+      }
+      if (answer?.trim().toLowerCase() !== "yes") {
         out("Nothing was changed. Run the command again when you are ready.");
         return EXIT_SETUP;
       }
@@ -160,7 +181,9 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
   let passed = false;
   try {
     const result = await runChallenge(ch, { http: httpTransport(server.baseUrl), ...(sql ? { sql } : {}) }, { ...(signal ? { signal } : {}) });
+    const ran = result.checks.filter((c) => !c.message.startsWith("stopped before this check ran"));
     if (signal?.aborted) {
+      for (const c of ran) out(formatCheck(c, deps.color));
       out("Stopped.");
       return EXIT_INTERRUPTED;
     }
@@ -171,7 +194,7 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
     await server.stop();
   }
 
-  if (passed && !args.noSave) await savePass(ch, deps, signal);
+  if (passed && !args.noSave) await savePassSafely(ch, deps);
   return passed ? EXIT_OK : EXIT_FAILED;
 }
 

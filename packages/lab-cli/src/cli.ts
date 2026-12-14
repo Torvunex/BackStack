@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { listChallenges, logout, runCheck, EXIT_INTERRUPTED, EXIT_SETUP } from "./check.ts";
+import { listChallenges, logout, runCheck, EXIT_SETUP } from "./check.ts";
 import { askOnTerminal } from "./confirm.ts";
 import { defaultConfigDir } from "./config.ts";
 import { useColor } from "./output.ts";
@@ -17,7 +17,7 @@ Usage:
 Run "check" inside your project folder. It starts your server on a free port, runs the
 challenge's checks, and stops the server. A full pass can be saved to your BackStack account.
 
-Exit codes: 0 all checks passed, 1 a check failed, 2 a setup problem.`;
+Exit codes: 0 all checks passed, 1 a check failed, 2 a setup problem, 130 stopped with Ctrl+C.`;
 
 async function main(): Promise<number> {
   const out = (line: string) => console.log(line);
@@ -76,11 +76,12 @@ async function main(): Promise<number> {
       apiBase,
       webBase,
       deviceName: os.hostname(),
+      interactive: Boolean(process.stdin.isTTY),
       color: useColor(process.env, process.stdout.isTTY),
       signal: controller.signal,
     },
   );
-  return controller.signal.aborted ? EXIT_INTERRUPTED : code;
+  return code;
 }
 
 main().then(

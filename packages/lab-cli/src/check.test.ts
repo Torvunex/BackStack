@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Interrupted } from "./confirm.ts";
 import { runCheck, type CheckDeps } from "./check.ts";
 import { readConfig, writeConfig } from "./config.ts";
 import { fakeApi } from "./fakeApi.ts";
@@ -58,6 +59,7 @@ function setup(over: Partial<CheckDeps> & { token?: boolean; answers?: string[] 
     webBase: "http://web.test",
     deviceName: "test-pc",
     color: false,
+    interactive: true,
     sleep: async () => {},
     ...over,
   };
@@ -99,6 +101,41 @@ describe("check, no database", () => {
     const { deps } = setup({ answers: ["n"] });
     expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
     expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("end of input at the save question means no: nothing is linked or saved", async () => {
+    api = await fakeApi();
+    const { deps } = setup({ ask: async () => null });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("Ctrl+C at the save question prints Not saved and keeps exit 0", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup({
+      ask: async () => {
+        throw new Interrupted();
+      },
+    });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(lines).toContain("Not saved.");
+    expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("with no terminal and no token it skips the question and says why", async () => {
+    api = await fakeApi();
+    const { deps, lines, questions } = setup({ interactive: false });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(questions).toEqual([]);
+    expect(lines).toContain("Run this in a terminal to save the pass to your account.");
+    expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("a save that cannot reach the API prints Not saved and keeps exit 0", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup({ token: true, apiBase: "http://127.0.0.1:1" });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(lines.some((l) => l.startsWith("Not saved: "))).toBe(true);
   }, 60000);
 
   it("--no-save does not call the API or ask", async () => {
@@ -226,6 +263,30 @@ describe("check, database challenges", () => {
     expect(await canary(false)).toBe("canary");
     expect(spawned).toBe(0);
     expect(readConfig(configDir).erasedOk).toEqual([]);
+  });
+
+  it("Ctrl+C at the erase prompt stops with 130 and leaves the database untouched", async () => {
+    api = await fakeApi();
+    spawned = 0;
+    await canary(true);
+    const { deps } = setup({
+      startServer: countingStart,
+      env: { LAB_DATABASE_URL: labUrl },
+      ask: async () => {
+        throw new Interrupted();
+      },
+    });
+    expect(await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, deps)).toBe(130);
+    expect(await canary(false)).toBe("canary");
+    expect(spawned).toBe(0);
+  });
+
+  it("end of input at the erase prompt declines", async () => {
+    api = await fakeApi();
+    await canary(true);
+    const { deps } = setup({ startServer: countingStart, env: { LAB_DATABASE_URL: labUrl }, ask: async () => null });
+    expect(await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, deps)).toBe(2);
+    expect(await canary(false)).toBe("canary");
   });
 
   it("typing yes erases once, remembers that database, and does not ask again", async () => {
