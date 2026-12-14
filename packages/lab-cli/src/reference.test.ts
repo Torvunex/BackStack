@@ -89,7 +89,7 @@ describe("broken servers fail on the right check", () => {
     expect(r.passed).toBe(false);
     expect(failing(r)).toMatchObject({
       name: "An empty title is refused with an error message",
-      message: "POST /todos should answer 400 or 422, got 201",
+      message: expect.stringContaining('POST /todos should answer 400 or 422, got 201 (sent {"title":""})'),
     });
   });
 
@@ -113,7 +113,7 @@ describe("broken servers fail on the right check", () => {
     expect(r.passed).toBe(false);
     expect(failing(r)).toMatchObject({
       name: "POST /todos creates a todo with 201",
-      message: "POST /todos should answer 201, got 200",
+      message: expect.stringContaining('POST /todos should answer 201, got 200 (sent {"title":"Buy milk"})'),
     });
   });
 
@@ -121,7 +121,7 @@ describe("broken servers fail on the right check", () => {
     const r = await check("04-todo-crud", `node ${broken("04-loose-todos.mjs")}`, challengesDir, { CREATE_STATUS: "201" });
     expect(failing(r)).toMatchObject({
       name: "The same title in other letters answers 409",
-      message: "POST /todos should answer 409, got 201",
+      message: expect.stringContaining('POST /todos should answer 409, got 201 (sent {"title":"buy MILK"})'),
     });
   });
 });
