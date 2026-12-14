@@ -1,15 +1,17 @@
 import { challenges } from "@backstack/challenges";
 import { communityUrl } from "@/lib/community";
-import { courseStats } from "@/lib/courseStats";
 import { listLessons } from "@/lib/content";
+import { courseStats } from "@/lib/courseStats";
 import { t } from "@/lib/i18n";
 import { heroAction } from "@/lib/landing";
 import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession } from "@/lib/session";
 import { taskDemo } from "@/lib/taskDemo";
+import { FinalCta } from "@/components/landing/FinalCta";
 import { Hero } from "@/components/landing/Hero";
+import { HomeFooter } from "@/components/landing/HomeFooter";
 import { HomeNav } from "@/components/landing/HomeNav";
-import { LandingView } from "@/components/landing/LandingView";
+import { ReviewLane } from "@/components/landing/ReviewLane";
 import { RollingWindows } from "@/components/landing/RollingWindows";
 import { ScenarioWindow } from "@/components/landing/ScenarioWindow";
 import { TaskCards } from "@/components/landing/TaskCards";
@@ -34,11 +36,10 @@ export default async function Home() {
         <RollingWindows stats={stats} />
         <TaskCards tasks={tasks} />
         <ScenarioWindow solve={solve} />
-        {/* The older sections stay until their new versions are built (see the landing v2 design). */}
-        <div className="mx-auto max-w-5xl px-4 md:px-8">
-          <LandingView lang={lang} session={session} progress={progress} lessons={lessons} community={communityUrl()} showHero={false} />
-        </div>
+        <ReviewLane />
+        <FinalCta action={action} actionLabel={actionLabel} />
       </main>
+      <HomeFooter community={communityUrl()} />
     </>
   );
 }

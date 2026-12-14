@@ -31,7 +31,7 @@ export function ScenarioWindow({ solve }: { solve: { slug: string; checks: strin
     if (!el) return;
     const io = new IntersectionObserver(([e]) => {
       if (e.isIntersecting) { setStarted(true); io.disconnect(); }
-    }, { threshold: 0.4 });
+    }, { threshold: 0.25 });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -53,7 +53,7 @@ export function ScenarioWindow({ solve }: { solve: { slug: string; checks: strin
   const done = tab !== "review" && ticked >= 3;
 
   return (
-    <section aria-labelledby="scen-h" className="mx-auto max-w-6xl px-5 pt-28 md:pt-32">
+    <section id="intro" aria-labelledby="scen-h" className="mx-auto max-w-6xl px-5 pt-28 md:pt-32">
       <h2 id="scen-h" className="text-[clamp(1.9rem,4vw,2.8rem)] font-semibold leading-[1.04] tracking-[-0.045em] text-fg">
         Read it, try it, prove it
       </h2>
