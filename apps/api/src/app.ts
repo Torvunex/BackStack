@@ -9,6 +9,7 @@ import type { Mailer } from "./auth/mailer.js";
 import { onboardingRouter } from "./onboarding/routes.js";
 import { progressRouter } from "./progress/routes.js";
 import { tracksRouter } from "./tracks/routes.js";
+import { labRouter } from "./lab/routes.js";
 
 export interface AppDeps {
   pingDb: () => Promise<string>;
@@ -27,6 +28,14 @@ export interface AppDeps {
   mailer?: Mailer | null;
   /** Forgot-password requests allowed per visitor per hour. */
   forgotLimit?: number;
+  /** Lab link codes allowed per visitor per hour. */
+  labLinkStartLimit?: number;
+  /** Lab link token polls allowed per visitor per minute. */
+  labLinkTokenLimit?: number;
+  /** Lab pass saves allowed per visitor per minute. */
+  labPassLimit?: number;
+  /** Lab link confirmations allowed per signed-in user per 10 minutes. */
+  labLinkConfirmLimit?: number;
 }
 
 export function createApp(deps: AppDeps) {
@@ -63,6 +72,16 @@ export function createApp(deps: AppDeps) {
     app.use("/api/v1/onboarding", onboardingRouter(deps.db));
     app.use("/api/v1/progress", progressRouter(deps.db, deps.lessonSlugs));
     app.use("/api/v1/tracks", tracksRouter(deps.db));
+    app.use(
+      "/api/v1/lab",
+      labRouter(deps.db, {
+        proxySecret: deps.proxySecret,
+        startLimit: deps.labLinkStartLimit ?? 10,
+        tokenLimit: deps.labLinkTokenLimit ?? 60,
+        passLimit: deps.labPassLimit ?? 60,
+        confirmLimit: deps.labLinkConfirmLimit ?? 20,
+      }),
+    );
   }
 
   // Keep every response JSON; Express's defaults are HTML pages.

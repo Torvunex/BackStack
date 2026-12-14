@@ -65,11 +65,13 @@ describe("ChallengeNote", () => {
   it("renders nothing without challenges", () => {
     expect(renderToStaticMarkup(<ChallengeNote lang="en" slugs={[]} />)).toBe("");
   });
-  it("names the coming challenge without linking anywhere", () => {
-    const html = renderToStaticMarkup(<ChallengeNote lang="en" slugs={["01-health-check"]} />);
-    expect(html).toContain("Lab challenge: coming soon");
+  it("links each challenge to its Lab page under a Lab challenge heading", () => {
+    const html = renderToStaticMarkup(<ChallengeNote lang="en" slugs={["01-health-check", "02-echo-json"]} />);
+    expect(html).toContain("Lab challenge");
+    expect(html).not.toContain("coming soon");
+    expect(html).toContain('href="/lab/01-health-check"');
+    expect(html).toContain('href="/lab/02-echo-json"');
     expect(html).toContain("Health check");
-    expect(html).not.toContain("href");
   });
   it("turns a slug into a readable title", () => {
     expect(challengeTitle("01-health-check")).toBe("Health check");

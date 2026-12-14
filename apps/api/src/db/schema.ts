@@ -91,3 +91,34 @@ export const userTracks = pgTable(
   },
   (t) => [check("user_tracks_track_check", sql`${t.track} in ('node','python')`)],
 );
+
+/** One-time codes that link a learner's computer to their account. */
+export const labLinkCodes = pgTable("lab_link_codes", {
+  deviceCodeHash: text("device_code_hash").primaryKey(),
+  userCode: text("user_code").notNull().unique(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+  deviceName: text("device_name").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const labDevices = pgTable("lab_devices", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+});
+
+export const labPasses = pgTable(
+  "lab_passes",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    challenge: text("challenge").notNull(),
+    version: integer("version").notNull(),
+    passedAt: timestamp("passed_at", { withTimezone: true }).notNull().defaultNow(),
+    source: text("source").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.challenge] }), check("lab_passes_source_check", sql`${t.source} in ('local')`)],
+);

@@ -1,0 +1,28 @@
+{
+  "name": "backstack-lab",
+  "version": "0.1.0",
+  "description": "Check your BackStack challenge solutions against your own running server.",
+  "type": "module",
+  "bin": {
+    "backstack-lab": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.3"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepublishOnly": "npm run build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@backstack/challenges": "*",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2"
+  }
+}

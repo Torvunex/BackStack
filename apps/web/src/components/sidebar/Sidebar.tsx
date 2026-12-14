@@ -35,7 +35,7 @@ export function Sidebar({ lang, session, progress, lessons, track, trackLessons,
         <NavLink href="/learn#track" index={2} icon={<Icon name="play" />}>{t(lang, "nav.track")}</NavLink>
         <NavLink href="/#intro" index={3} icon={<Icon name="intro" />}>{t(lang, "nav.intro")}</NavLink>
         <SoonLink index={4} icon="guides" label={t(lang, "nav.guides")} soon={t(lang, "nav.soon")} />
-        <SoonLink index={5} icon="lab" label={t(lang, "nav.lab")} soon={t(lang, "nav.soon")} />
+        <NavLink href="/lab" index={5} icon={<Icon name="lab" />}>{t(lang, "nav.lab")}</NavLink>
       </nav>
 
       <div className="flex-1" />

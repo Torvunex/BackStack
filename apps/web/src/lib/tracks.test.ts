@@ -169,10 +169,11 @@ describe("honest copy: the Lab and the exam are coming soon", () => {
     }
   });
 
-  it("home copy says the tracks are live and the Lab is coming soon", () => {
+  it("home copy says the tracks and the Lab are live and the exam is coming soon", () => {
     expect(en["home.topic3Body"]).not.toMatch(/coming soon|once the tracks open/i);
     expect(en["home.feat3Body"]).not.toMatch(/coming soon|once the tracks open/i);
-    expect(en["home.topic4Body"]).toContain("Coming soon: the Lab");
+    expect(en["home.topic4Body"]).toContain("The Lab is open.");
+    expect(en["home.topic4Body"]).toContain("Coming soon: a final project exam");
   });
 
   it("the welcome lesson does not call the tracks coming soon", () => {

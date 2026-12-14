@@ -1,0 +1,121 @@
+import { randomBytes, randomInt } from "node:crypto";
+import { and, count, desc, eq, gt, isNull, lt } from "drizzle-orm";
+import type { Db } from "../db/index.js";
+import { labDevices, labLinkCodes, labPasses } from "../db/schema.js";
+import { hashToken } from "../auth/service.js";
+
+const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const LINK_CODE_TTL_MS = 10 * 60_000;
+export const LINK_POLL_INTERVAL_SECONDS = 2;
+export const MAX_LINKS_PER_HOUR = 5;
+
+/** Uppercase, with spaces and dashes removed, so `abcd efgh` matches `ABCD-EFGH`. */
+export const normalizeUserCode = (s: string) => s.replace(/[\s-]/g, "").toUpperCase();
+
+const newUserCode = () => Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
+const formatUserCode = (c: string) => `${c.slice(0, 4)}-${c.slice(4)}`;
+
+export async function startLink(db: Db, deviceName: string) {
+  // Codes are short-lived; drop stale ones as we go so the table stays small.
+  await db.delete(labLinkCodes).where(lt(labLinkCodes.expiresAt, new Date(Date.now() - 60 * 60_000)));
+  const deviceCode = randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const userCode = newUserCode();
+    const inserted = await db
+      .insert(labLinkCodes)
+      .values({ deviceCodeHash: hashToken(deviceCode), userCode, deviceName, expiresAt })
+      .onConflictDoNothing({ target: labLinkCodes.userCode })
+      .returning({ userCode: labLinkCodes.userCode });
+    if (inserted.length > 0) {
+      return { deviceCode, userCode: formatUserCode(userCode), expiresAt: expiresAt.toISOString(), interval: LINK_POLL_INTERVAL_SECONDS };
+    }
+  }
+  throw new Error("Could not allocate a link code");
+}
+
+export type ConfirmResult =
+  | { ok: true; deviceName: string }
+  | { ok: false; reason: "not_found" | "expired" | "used" | "too_many" };
+
+export async function confirmLink(db: Db, userId: string, rawCode: string): Promise<ConfirmResult> {
+  const userCode = normalizeUserCode(rawCode);
+  const [row] = await db.select().from(labLinkCodes).where(eq(labLinkCodes.userCode, userCode)).limit(1);
+  if (!row) return { ok: false, reason: "not_found" };
+  if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: "expired" };
+  if (row.userId) return { ok: false, reason: "used" };
+
+  const hourAgo = new Date(Date.now() - 60 * 60_000);
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(labDevices)
+    .where(and(eq(labDevices.userId, userId), gt(labDevices.createdAt, hourAgo)));
+  if (n >= MAX_LINKS_PER_HOUR) return { ok: false, reason: "too_many" };
+
+  // Only one confirmation can win if two arrive together.
+  const claimed = await db
+    .update(labLinkCodes)
+    .set({ userId })
+    .where(and(eq(labLinkCodes.deviceCodeHash, row.deviceCodeHash), isNull(labLinkCodes.userId), gt(labLinkCodes.expiresAt, new Date())))
+    .returning({ deviceName: labLinkCodes.deviceName });
+  if (claimed.length === 0) return { ok: false, reason: "used" };
+  return { ok: true, deviceName: claimed[0]!.deviceName };
+}
+
+export type TokenResult = { status: "pending" } | { status: "gone" } | { status: "ok"; token: string };
+
+export async function exchangeDeviceCode(db: Db, deviceCode: string): Promise<TokenResult> {
+  const hash = hashToken(deviceCode);
+  const [row] = await db.select().from(labLinkCodes).where(eq(labLinkCodes.deviceCodeHash, hash)).limit(1);
+  if (!row || row.expiresAt.getTime() <= Date.now()) return { status: "gone" };
+  if (!row.userId) return { status: "pending" };
+
+  const token = randomBytes(32).toString("hex");
+  return db.transaction(async (tx) => {
+    // Deleting first makes the exchange work once, even if two polls race.
+    const removed = await tx.delete(labLinkCodes).where(eq(labLinkCodes.deviceCodeHash, hash)).returning({ userId: labLinkCodes.userId });
+    if (removed.length === 0 || !removed[0]!.userId) return { status: "gone" } as const;
+    await tx.insert(labDevices).values({ userId: removed[0]!.userId, tokenHash: hashToken(token), name: row.deviceName });
+    return { status: "ok", token } as const;
+  });
+}
+
+export async function listDevices(db: Db, userId: string) {
+  const rows = await db.select().from(labDevices).where(eq(labDevices.userId, userId)).orderBy(desc(labDevices.createdAt));
+  return rows.map((d) => ({ id: d.id, name: d.name, createdAt: d.createdAt.toISOString(), lastUsedAt: d.lastUsedAt?.toISOString() ?? null }));
+}
+
+export async function deleteDevice(db: Db, userId: string, id: string) {
+  const removed = await db.delete(labDevices).where(and(eq(labDevices.id, id), eq(labDevices.userId, userId))).returning({ id: labDevices.id });
+  return removed.length > 0;
+}
+
+/** The account a device token belongs to; marks the computer as just used. Null when unlinked. */
+export async function userForDeviceToken(db: Db, token: string): Promise<string | null> {
+  const [row] = await db
+    .update(labDevices)
+    .set({ lastUsedAt: new Date() })
+    .where(eq(labDevices.tokenHash, hashToken(token)))
+    .returning({ userId: labDevices.userId });
+  return row?.userId ?? null;
+}
+
+/** Saves a pass. `first` is true only the first time this account passes this challenge. */
+export async function savePass(db: Db, userId: string, challenge: string, version: number) {
+  const inserted = await db
+    .insert(labPasses)
+    .values({ userId, challenge, version, source: "local" })
+    .onConflictDoNothing()
+    .returning({ challenge: labPasses.challenge });
+  if (inserted.length > 0) return { first: true };
+  await db
+    .update(labPasses)
+    .set({ version }) // passed_at stays the date of the first pass
+    .where(and(eq(labPasses.userId, userId), eq(labPasses.challenge, challenge), lt(labPasses.version, version)));
+  return { first: false };
+}
+
+export async function listPasses(db: Db, userId: string) {
+  const rows = await db.select().from(labPasses).where(eq(labPasses.userId, userId)).orderBy(labPasses.challenge);
+  return rows.map((p) => ({ challenge: p.challenge, version: p.version, passedAt: p.passedAt.toISOString() }));
+}
