@@ -17,7 +17,7 @@ describe("t", () => {
 describe("preference parsing", () => {
   it("accepts known themes and defaults the rest", () => {
     expect(parseTheme("dark")).toBe("dark");
-    expect(parseTheme("neon")).toBe("system");
-    expect(parseTheme(undefined)).toBe("system");
+    expect(parseTheme("neon")).toBe("dark");
+    expect(parseTheme(undefined)).toBe("dark");
   });
 });

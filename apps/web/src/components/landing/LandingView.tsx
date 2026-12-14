@@ -19,6 +19,8 @@ interface Props {
   progress: Progress | null;
   lessons: LessonMeta[];
   community: string | null;
+  /** False on the new home page, which has its own hero (landing v2, being rebuilt section by section). */
+  showHero?: boolean;
 }
 
 const TOPICS = [1, 2, 3, 4] as const;
@@ -39,7 +41,7 @@ function heroNote(lang: Lang, session: Session, progress: Progress | null, lesso
   return t(lang, "home.noteIn", { name, done, total: lessons.length });
 }
 
-export function LandingView({ lang, session, progress, lessons, community }: Props) {
+export function LandingView({ lang, session, progress, lessons, community, showHero = true }: Props) {
   const signedOut = session.status === "signedOut";
   const action = heroAction(session, progress, lessons);
   const note = heroNote(lang, session, progress, lessons);
@@ -49,6 +51,7 @@ export function LandingView({ lang, session, progress, lessons, community }: Pro
   return (
     <>
       {/* Hero. 8.5rem = the 3.5rem top bar + <main>'s 2.5rem top and bottom padding. */}
+      {showHero ? (
       <div className="relative grid min-h-[calc(100svh-8.5rem)] content-center gap-12 pb-20 lg:grid-cols-[1.05fr_1fr] lg:items-center">
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted">
@@ -75,6 +78,7 @@ export function LandingView({ lang, session, progress, lessons, community }: Pro
           {t(lang, "home.scroll")}
         </a>
       </div>
+      ) : null}
 
       {/* Introduction */}
       <section id="intro" className={section}>
