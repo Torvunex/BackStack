@@ -91,3 +91,18 @@ Settings to check on Render before the merge:
 - **Nothing new on Vercel.** No new env vars, no new build settings.
 
 Before the first release after this change, check on a local API that `npm run build -w @backstack/api` and then `node -e 'import("./dist/app.js").then(() => console.log("ok"))'` from `apps/api` prints `ok`.
+
+## Deploying the Lab (challenges and the `backstack-lab` command)
+
+Do these in order. Merging to `main` triggers both deploys, so step 1 must happen before the merge. The build does not run the migration or publish the package; the owner does both.
+
+1. **Run migration `0003_lab` on Neon before merging to `main`.** The file is `apps/api/drizzle/0003_lab.sql`. It adds three tables: `lab_link_codes`, `lab_devices` and `lab_passes`. Run it with the Neon **direct** (unpooled) URL, as in step 3 above (`npm run db:migrate --workspace=@backstack/api`). The new API reads these tables, so deploying it first would make every `/api/v1/lab/*` route fail.
+2. **After the Render deploy, check the new routes are live.** Send `POST https://backstack.onrender.com/api/v1/lab/link/token` with the body `{}`. It must answer **400 with a JSON error**, not a 404 page. A 400 proves the new API is serving and validating.
+3. **Publish `backstack-lab`** from `packages/lab-cli` with `npm publish`, signed in to the owner's npm account. `npm run build` runs first (the `prepublishOnly` script bundles the command into `dist`). The package declares `"engines": { "node": ">=20" }`. Bump `version` in `packages/lab-cli/package.json` for every new release, because npm refuses to publish the same version twice.
+4. **Smoke test** from any folder: `npx backstack-lab@latest list`. It must print the seven challenges.
+
+Notes:
+
+- **Nothing new on Render or Vercel.** No new env vars and no new build settings. The command talks to `https://back-stack.vercel.app` by default, and the proxy forwards `/api/*` to Render as usual.
+- **`BACKSTACK_API_URL` and `BACKSTACK_WEB_URL`** are only for development, to point the command at a local API and web app. Learners never set them.
+- **Order matters:** migrate, then merge, then publish. The published command saves passes to the live API, so publish it only after step 2 passes.
