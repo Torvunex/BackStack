@@ -223,6 +223,13 @@ body {
 ::view-transition {
   pointer-events: none;
 }
+/* Theme switch (lib/themeSwitch.ts): the new theme grows as a circle from the button,
+   so turn off the default crossfade, but only while a theme switch runs. */
+:root[data-theme-switching]::view-transition-old(root),
+:root[data-theme-switching]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
 ::view-transition-old(.page) {
   animation: vt-fade var(--dur) var(--ease-out) both reverse;
 }
