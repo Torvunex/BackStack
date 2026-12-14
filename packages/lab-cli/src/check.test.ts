@@ -1,0 +1,244 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { runCheck, type CheckDeps } from "./check.ts";
+import { readConfig, writeConfig } from "./config.ts";
+import { fakeApi } from "./fakeApi.ts";
+import { databaseKey } from "./labDb.ts";
+import { ServerStartError } from "./server.ts";
+import { ensureLocalDb } from "./testDb.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const reference01 = path.join(here, "..", "..", "challenges", "solutions", "01-health-check", "node");
+// Inside the package so the copied server still finds express in the repo's node_modules.
+const scratch = path.join(here, "..", ".tmp-tests");
+
+let api: Awaited<ReturnType<typeof fakeApi>>;
+let n = 0;
+const folder = () => {
+  const d = path.join(scratch, `t${++n}`);
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+};
+const projectWithReference = () => {
+  const d = folder();
+  for (const f of ["server.ts", "package.json"]) fs.copyFileSync(path.join(reference01, f), path.join(d, f));
+  return d;
+};
+const brokenProject = () => {
+  const d = folder();
+  fs.writeFileSync(
+    path.join(d, "server.mjs"),
+    'import http from "node:http";\nhttp.createServer((q,r)=>{r.setHeader("content-type","application/json");r.end(\'{"status":"down"}\')}).listen(Number(process.env.PORT));\n',
+  );
+  return d;
+};
+
+afterEach(async () => {
+  await api?.close();
+});
+beforeAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
+
+function setup(over: Partial<CheckDeps> & { token?: boolean; answers?: string[] } = {}) {
+  const lines: string[] = [];
+  const questions: string[] = [];
+  const answers = [...(over.answers ?? [])];
+  const configDir = folder();
+  if (over.token) writeConfig(configDir, { token: "stored-token", apiUrl: api.url, erasedOk: [] });
+  const deps: CheckDeps = {
+    out: (l) => lines.push(l),
+    ask: async (q) => (questions.push(q), answers.shift() ?? ""),
+    configDir,
+    env: {},
+    apiBase: api.url,
+    webBase: "http://web.test",
+    deviceName: "test-pc",
+    color: false,
+    sleep: async () => {},
+    ...over,
+  };
+  return { deps, lines, questions, configDir };
+}
+
+describe("check, no database", () => {
+  it("a full pass with a linked computer exits 0 and saves once", async () => {
+    api = await fakeApi({ passStatus: 201 });
+    const { deps, lines } = setup({ token: true });
+    const code = await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps);
+    expect(code).toBe(0);
+    expect(lines.some((l) => l.startsWith("Starting your server: npx tsx server.ts"))).toBe(true);
+    expect(lines.some((l) => /^\d+ of \d+ checks passed$/.test(l))).toBe(true);
+    expect(lines).toContain("First pass! Saved to your account.");
+    expect(api.passes()).toHaveLength(1);
+    expect(api.passes()[0]).toMatchObject({ auth: "Bearer stored-token", body: { challenge: "01-health-check", version: 1 } });
+  }, 60000);
+
+  it("a repeat pass says Saved to your account.", async () => {
+    api = await fakeApi({ passStatus: 200 });
+    const { deps, lines } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(lines).toContain("Saved to your account.");
+  }, 60000);
+
+  it("without a token it offers to link, then saves", async () => {
+    api = await fakeApi({ tokenAnswers: [202, 200], passStatus: 201 });
+    const { deps, lines, questions, configDir } = setup({ answers: ["y"] });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(questions).toEqual(["Save this pass to your BackStack account? (Y/n) "]);
+    expect(lines).toContain("Open http://web.test/lab/link and enter the code ABCD-2345");
+    expect(readConfig(configDir)).toMatchObject({ token: "tok-123", apiUrl: api.url });
+    expect(api.passes()[0]!.auth).toBe("Bearer tok-123");
+  }, 60000);
+
+  it("declining the save question calls nothing", async () => {
+    api = await fakeApi();
+    const { deps } = setup({ answers: ["n"] });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("--no-save does not call the API or ask", async () => {
+    api = await fakeApi();
+    const { deps, questions } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: true, dir: projectWithReference() }, deps)).toBe(0);
+    expect(api.seen).toHaveLength(0);
+    expect(questions).toEqual([]);
+  }, 60000);
+
+  it("a 401 deletes the stored token but keeps exit 0", async () => {
+    api = await fakeApi({ passStatus: 401 });
+    const { deps, lines, configDir } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(lines.some((l) => l.includes("no longer linked"))).toBe(true);
+    expect(readConfig(configDir).token).toBeUndefined();
+  }, 60000);
+
+  it("ignores a token issued by a different API address", async () => {
+    api = await fakeApi();
+    const { deps, questions, configDir } = setup({ answers: ["n"] });
+    writeConfig(configDir, { token: "other", apiUrl: "http://elsewhere.test", erasedOk: [] });
+    await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps);
+    expect(questions).toHaveLength(1);
+    expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("a broken server exits 1, shows the failure and does not save", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup({ token: true });
+    const code = await runCheck({ slug: "01-health-check", start: "node server.mjs", noSave: false, dir: brokenProject() }, deps);
+    expect(code).toBe(1);
+    expect(lines.some((l) => l.startsWith("FAIL "))).toBe(true);
+    expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("an unknown slug exits 2 and lists the valid ones", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup();
+    expect(await runCheck({ slug: "nope", noSave: false, dir: folder() }, deps)).toBe(2);
+    expect(lines.some((l) => l.includes("01-health-check"))).toBe(true);
+    expect(lines.some((l) => l.includes("07-admin-and-paging"))).toBe(true);
+  });
+
+  it("no start command exits 2", async () => {
+    api = await fakeApi();
+    const { deps } = setup();
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: folder() }, deps)).toBe(2);
+  });
+
+  it("a server that exits at once exits 2 with its last output", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup();
+    const code = await runCheck(
+      { slug: "01-health-check", start: 'node -e "console.error(\'boom: missing module\');process.exit(1)"', noSave: false, dir: folder() },
+      deps,
+    );
+    expect(code).toBe(2);
+    expect(lines).toContain("Your server stopped before it answered.");
+    expect(lines.some((l) => l.includes("boom: missing module"))).toBe(true);
+  }, 30000);
+
+  it("a timeout reminds about PORT and shows the output", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup({
+      startServer: async () => {
+        throw new ServerStartError("timeout", ["listening on 3000"]);
+      },
+    });
+    expect(await runCheck({ slug: "01-health-check", start: "x", noSave: false, dir: folder() }, deps)).toBe(2);
+    expect(lines.some((l) => l.includes("within 20 seconds"))).toBe(true);
+    expect(lines.some((l) => l.includes("PORT"))).toBe(true);
+    expect(lines).toContain("  listening on 3000");
+  });
+});
+
+describe("check, database challenges", () => {
+  let labUrl: string;
+  const never = async () => {
+    throw new Error("no process should have been started");
+  };
+  let spawned = 0;
+  const countingStart: CheckDeps["startServer"] = async () => {
+    spawned++;
+    throw new ServerStartError("exited", ["stopped"]);
+  };
+  beforeAll(async () => {
+    labUrl = await ensureLocalDb("backstack_lab_test");
+  });
+  const canary = async (create: boolean) => {
+    const c = new pg.Client({ connectionString: labUrl });
+    await c.connect();
+    try {
+      if (create) await c.query("create table if not exists canary (id int)");
+      return (await c.query("select to_regclass('public.canary') as t")).rows[0].t as string | null;
+    } finally {
+      await c.end();
+    }
+  };
+
+  it("missing LAB_DATABASE_URL exits 2 before starting anything", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup({ startServer: never as CheckDeps["startServer"], env: {} });
+    expect(await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, deps)).toBe(2);
+    expect(lines.some((l) => l.includes("LAB_DATABASE_URL"))).toBe(true);
+  });
+
+  it("LAB_DATABASE_URL equal to DATABASE_URL exits 2 and never prints the address", async () => {
+    api = await fakeApi();
+    spawned = 0;
+    const { deps, lines } = setup({ startServer: countingStart, env: { LAB_DATABASE_URL: labUrl, DATABASE_URL: labUrl } });
+    expect(await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, deps)).toBe(2);
+    expect(spawned).toBe(0);
+    expect(lines.some((l) => l.includes("same database as DATABASE_URL"))).toBe(true);
+    expect(lines.join("\n")).not.toContain("backstack_dev_password");
+  });
+
+  it("declining the erase prompt exits 2 and leaves the database untouched", async () => {
+    api = await fakeApi();
+    spawned = 0;
+    await canary(true);
+    const { deps, questions, configDir } = setup({ startServer: countingStart, env: { LAB_DATABASE_URL: labUrl }, answers: ["no"] });
+    expect(await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, deps)).toBe(2);
+    expect(questions[0]).toMatch(/^This will erase everything in database backstack_lab_test on localhost\. Type yes to continue: $/);
+    expect(await canary(false)).toBe("canary");
+    expect(spawned).toBe(0);
+    expect(readConfig(configDir).erasedOk).toEqual([]);
+  });
+
+  it("typing yes erases once, remembers that database, and does not ask again", async () => {
+    api = await fakeApi();
+    await canary(true);
+    const first = setup({ startServer: countingStart, env: { LAB_DATABASE_URL: labUrl }, answers: ["yes"] });
+    expect(await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, first.deps)).toBe(2); // the fake server "exits"
+    expect(await canary(false)).toBeNull();
+    expect(readConfig(first.configDir).erasedOk).toEqual([databaseKey(labUrl)]);
+
+    const second = setup({ startServer: countingStart, env: { LAB_DATABASE_URL: labUrl } });
+    writeConfig(second.configDir, { erasedOk: [databaseKey(labUrl)] });
+    await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, second.deps);
+    expect(second.questions).toEqual([]);
+  });
+});

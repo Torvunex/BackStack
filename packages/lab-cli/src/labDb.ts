@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
@@ -100,4 +101,10 @@ export function readLabDatabaseUrl(
   const main = pick("DATABASE_URL");
   const mains = [...new Set([env.DATABASE_URL, file.DATABASE_URL].filter((v): v is string => !!v))];
   return { ...(lab ? { lab } : {}), ...(main ? { main } : {}), mains };
+}
+
+/** A stable key for "this database" (host, port, name), safe to store: it is a hash and never holds credentials. */
+export function databaseKey(url: string): string {
+  const p = parts(url);
+  return createHash("sha256").update(p ? `${p.host}/${p.port}/${p.database}` : url).digest("hex");
 }
