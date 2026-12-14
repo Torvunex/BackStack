@@ -94,15 +94,19 @@ Before the first release after this change, check on a local API that `npm run b
 
 ## Deploying the Lab (challenges and the `backstack-lab` command)
 
-Do these in order. Merging to `main` triggers both deploys, so step 1 must happen before the merge. The build does not run the migration or publish the package; the owner does both.
+Do these in order: **migrate, publish, merge.** Merging to `main` triggers both deploys, and the site then tells learners to run `npx backstack-lab`, so the package name must already be yours and the tables must already exist. The build does not run the migration or publish the package; the owner does both.
 
-1. **Run migration `0003_lab` on Neon before merging to `main`.** The file is `apps/api/drizzle/0003_lab.sql`. It adds three tables: `lab_link_codes`, `lab_devices` and `lab_passes`. Run it with the Neon **direct** (unpooled) URL, as in step 3 above (`npm run db:migrate --workspace=@backstack/api`). The new API reads these tables, so deploying it first would make every `/api/v1/lab/*` route fail.
-2. **After the Render deploy, check the new routes are live.** Send `POST https://backstack.onrender.com/api/v1/lab/link/token` with the body `{}`. It must answer **400 with a JSON error**, not a 404 page. A 400 proves the new API is serving and validating.
-3. **Publish `backstack-lab`** from `packages/lab-cli` with `npm publish`, signed in to the owner's npm account. `npm run build` runs first (the `prepublishOnly` script bundles the command into `dist`). The package declares `"engines": { "node": ">=20" }`. Bump `version` in `packages/lab-cli/package.json` for every new release, because npm refuses to publish the same version twice.
-4. **Smoke test** from any folder: `npx backstack-lab@latest list`. It must print the seven challenges.
+1. **Run migration `0003_lab` on Neon before anything else.** The file is `apps/api/drizzle/0003_lab.sql`. It adds three tables: `lab_link_codes`, `lab_devices` and `lab_passes`. The new API reads these tables, so deploying it first would make every `/api/v1/lab/*` route fail.
+   - **First set `$env:DATABASE_URL` in the terminal to the Neon direct (unpooled) URL.** `drizzle.config.ts` silently falls back to the local database when `DATABASE_URL` is unset, and the run then looks like a success while Neon is untouched. Check the variable is set before you run the migration.
+   - Run `npm run db:migrate --workspace=@backstack/api`, as in step 3 above.
+   - **Check afterwards that the three tables exist on Neon**, for example in the Neon SQL editor: `select table_name from information_schema.tables where table_schema = 'public' and table_name like 'lab_%' order by 1;` It must return `lab_devices`, `lab_link_codes` and `lab_passes`.
+2. **Publish `backstack-lab`** from `packages/lab-cli` with `npm publish`, signed in to the owner's npm account. This claims the name before any learner is told to use it. `npm run build` runs first (the `prepublishOnly` script bundles the command into `dist`). The package declares `"engines": { "node": ">=20.3" }`. Bump `version` in `packages/lab-cli/package.json` for every new release, because npm refuses to publish the same version twice. Until step 3 is live, the command works but cannot save a pass (it says "Not saved").
+3. **Merge to `main`.** This deploys the API to Render and the site to Vercel.
+4. **After the Render deploy, check the new routes are live.** Send `POST https://backstack.onrender.com/api/v1/lab/link/token` with the body `{}`. It must answer **400 with a JSON error**, not a 404 page. A 400 proves the new API is serving and validating.
+5. **Smoke test** from any folder: `npx backstack-lab@latest list`. It must print the seven challenges.
 
 Notes:
 
 - **Nothing new on Render or Vercel.** No new env vars and no new build settings. The command talks to `https://back-stack.vercel.app` by default, and the proxy forwards `/api/*` to Render as usual.
 - **`BACKSTACK_API_URL` and `BACKSTACK_WEB_URL`** are only for development, to point the command at a local API and web app. Learners never set them.
-- **Order matters:** migrate, then merge, then publish. The published command saves passes to the live API, so publish it only after step 2 passes.
+- **Order matters:** migrate, then publish, then merge. A published command that runs before the new API is live only fails to save passes, and says so; a site that points learners at an unpublished name would send them to someone else's package.
