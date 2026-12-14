@@ -38,8 +38,8 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 | Var | Value | Notes |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | `https://back-stack.vercel.app` | The web app's own URL, so browser calls go through the proxy. Inlined at build time, so redeploy after changing it. Vercel builds fail if it's unset |
-| `API_URL` | `https://backstack.onrender.com` | Where the proxy and server-side rendering send API requests |
+| `NEXT_PUBLIC_API_URL` | `https://back-stack.vercel.app` | The web app's own URL, so browser calls go through the proxy. Inlined at build time, so redeploy after changing it. Production builds fail if it's unset. Preview builds may leave it unset: the browser then calls `/api/*` on the preview's own address |
+| `API_URL` | `https://backstack.onrender.com` | Where the proxy and server-side rendering send API requests. Set it for Preview too, or previews can't reach the API |
 | `PROXY_SECRET` | same value as the API's | Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `NEXT_PUBLIC_VIDEO_EMBED_BASE` | optional | Video host is still undecided |
 | `NEXT_PUBLIC_DISCORD_URL` | optional | An `https://` invite link. Unset hides every community link. Inlined at build time, so redeploy after changing it |
