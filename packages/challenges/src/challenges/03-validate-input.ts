@@ -7,12 +7,12 @@ export const validateInput: Challenge = {
   lesson: { slug: "07-status-codes-and-errors", title: "Status codes and errors done right" },
   help: "hints",
   summary:
-    'POST /todos takes a JSON body with a title. A good title like "Buy milk" is accepted and comes back with a numeric id. An empty title, a missing title, a title that is too long and a body that is not valid JSON are all answered with 400 and a JSON error. The empty title must come back as {"error": "..."}.',
+    'POST /todos takes a JSON body with a title. A good title like "Buy milk" is accepted and comes back with a numeric id. An empty title, a missing title, a title that is too long and a body that is not valid JSON are all answered with 400 (or 422) and a JSON error. The empty title must come back as {"error": "..."}.',
   needsDatabase: false,
   hints: [
     "Lesson 06 checks the body with a schema (zod in Node, a pydantic model in Python). If the check fails, answer 400 and do not create anything.",
     'Set a minimum length on the title, so "" is refused, and a maximum of 200 characters, so a very long title is refused too.',
-    'A body that is not valid JSON must also answer 400. In Express the JSON parser throws a SyntaxError, so catch it in your error handler. In FastAPI, add a handler for RequestValidationError (lesson 07) that answers 400 with {"error": "..."}.',
+    'A body that is not valid JSON must also answer 400. In Express the JSON parser throws a SyntaxError, so catch it in your error handler. In FastAPI, add a handler for RequestValidationError (lesson 06) that answers 400 with {"error": "..."}.',
   ],
   steps: [
     {

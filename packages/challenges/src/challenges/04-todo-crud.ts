@@ -7,7 +7,7 @@ export const todoCrud: Challenge = {
   lesson: { slug: "07-status-codes-and-errors", title: "Status codes and errors done right" },
   help: "hints",
   summary:
-    "Build the todo API from lesson 07. Create answers 201, delete answers 204 with an empty body, a todo that does not exist answers 404, and a title that another todo already has (ignoring upper and lower case) answers 409. GET /todos can be filtered with ?done=true, and an unknown path answers 404.",
+    "Build the todo API from lesson 07, and start with an empty list, as in lessons 06 and 07. Create answers 201, delete answers 204 with an empty body, a todo that does not exist answers 404, and a title that another todo already has (ignoring upper and lower case) answers 409. GET /todos can be filtered with ?done=true, and an unknown path answers 404.",
   needsDatabase: false,
   hints: [
     "Keep the todos in an array and give each new one the next id. Return { id, title, done: false } from POST /todos with status 201.",
