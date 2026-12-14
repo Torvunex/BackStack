@@ -288,6 +288,8 @@ describe("repository content: Lab challenges in the track", () => {
       const r = (await getTrackLesson(l.slug))!;
       expect(r.source, l.slug).not.toContain("Coming soon");
       expect(r.source, l.slug).not.toContain("When the Lab opens");
+      // The exam can still be coming soon; the Lab is open.
+      expect(r.source, l.slug).not.toMatch(/\blab\b[^.\n]*coming soon|coming soon[^.\n]*\blab\b/i);
     }
   });
   it("every challenge a lesson names exists, and each Lab link points at a real challenge", async () => {
