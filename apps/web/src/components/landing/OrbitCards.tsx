@@ -7,6 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { savePrefs } from "@/lib/prefs";
 import { nextTheme } from "@/lib/theme";
+import { revealOrigin, switchTheme } from "@/lib/themeSwitch";
 import { cn } from "@/lib/utils";
 
 /** Card frame: a quiet label on top, content below. */
@@ -82,9 +83,9 @@ export function ThemeCard() {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => mo.disconnect();
   }, []);
-  const toggle = async () => {
+  const toggle = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const next = nextTheme(dark ? "dark" : "light", false);
-    document.documentElement.dataset.theme = next;
+    await switchTheme(next, revealOrigin(e));
     await savePrefs({ theme: next });
     router.refresh();
   };

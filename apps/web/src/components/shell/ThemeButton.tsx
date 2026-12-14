@@ -4,6 +4,7 @@ import { useState } from "react";
 import { t, type Lang, type Theme } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
 import { nextTheme } from "@/lib/theme";
+import { revealOrigin, switchTheme } from "@/lib/themeSwitch";
 import { Icon } from "../sidebar/parts";
 
 /** One round button that flips light and dark. CSS (`dark:`) picks the icon, so the server render never flashes. */
@@ -17,10 +18,12 @@ export function ThemeButton({ lang, theme }: { lang: Lang; theme: Theme }) {
     setCurrent(theme);
   }
 
-  const toggle = async () => {
+  const toggle = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const next = nextTheme(current, window.matchMedia("(prefers-color-scheme: dark)").matches);
     setCurrent(next);
-    document.documentElement.dataset.theme = next; // repaint now; the refresh confirms it
+    // Grow the new theme as a circle from the button. Save and refresh only once it has
+    // finished, so the page refresh can't cut the animation short.
+    await switchTheme(next, revealOrigin(e));
     await savePrefs({ theme: next });
     router.refresh();
   };
