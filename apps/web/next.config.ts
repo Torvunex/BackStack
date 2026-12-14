@@ -3,9 +3,13 @@ import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 
 // NEXT_PUBLIC_API_URL is inlined at build time and falls back to localhost, so a
-// Vercel build without it would deploy a site that can't reach the API. Fail loudly.
-if (process.env.VERCEL && !process.env.NEXT_PUBLIC_API_URL) {
-  throw new Error("NEXT_PUBLIC_API_URL must be set for Vercel builds (see docs/deploy.md).");
+// production build without it would deploy a site that can't reach the API. Fail loudly.
+// Preview builds don't need it: an empty value makes the browser call /api/* on the
+// preview's own address, which src/proxy.ts forwards, the same path production takes.
+const isVercelPreview = process.env.VERCEL_ENV === "preview";
+const apiUrlMissing = !process.env.NEXT_PUBLIC_API_URL;
+if (process.env.VERCEL && apiUrlMissing && !isVercelPreview) {
+  throw new Error("NEXT_PUBLIC_API_URL must be set for Vercel production builds (see docs/deploy.md).");
 }
 
 // Repo root: lessons live in /content there, outside this app.
@@ -23,6 +27,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  ...(isVercelPreview && apiUrlMissing ? { env: { NEXT_PUBLIC_API_URL: "" } } : {}),
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
