@@ -110,7 +110,7 @@ export async function savePass(db: Db, userId: string, challenge: string, versio
   if (inserted.length > 0) return { first: true };
   await db
     .update(labPasses)
-    .set({ version, passedAt: new Date() })
+    .set({ version }) // passed_at stays the date of the first pass
     .where(and(eq(labPasses.userId, userId), eq(labPasses.challenge, challenge), lt(labPasses.version, version)));
   return { first: false };
 }

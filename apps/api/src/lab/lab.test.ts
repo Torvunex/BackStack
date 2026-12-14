@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
-import { normalizeUserCode } from "./service.js";
+import { normalizeUserCode, savePass } from "./service.js";
 
 const app = createApp({
   pingDb: async () => "now",
@@ -12,6 +12,7 @@ const app = createApp({
   labLinkStartLimit: 1000,
   labLinkTokenLimit: 1000,
   labPassLimit: 1000,
+  labLinkConfirmLimit: 1000,
 });
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
 const other = { ...creds, email: "b@x.com", displayName: "Bob" };
@@ -178,6 +179,19 @@ describe("lab", () => {
     });
   });
 
+  describe("confirm rate limit", () => {
+    it("is per signed-in user (20 per 10 minutes by default, 3 here)", async () => {
+      const limited = createApp({ pingDb: async () => "now", db, labLinkConfirmLimit: 3 });
+      const reg = async (c: typeof creds) => (await request(limited).post("/api/v1/auth/register").send(c)).headers["set-cookie"] as unknown as string[];
+      const cookieA = (await reg(creds))[0]!.split(";")[0]!;
+      const cookieB = (await reg(other))[0]!.split(";")[0]!;
+      const confirm = (cookie: string) => request(limited).post("/api/v1/lab/link/confirm").set("Cookie", cookie).send({ userCode: "ABCD-2345" });
+      for (let i = 0; i < 3; i++) expect((await confirm(cookieA)).status).toBe(404);
+      expect((await confirm(cookieA)).status).toBe(429);
+      expect((await confirm(cookieB)).status).toBe(404);
+    });
+  });
+
   describe("passes", () => {
     it("saves a first pass, then reports it as not first", async () => {
       const { cookie } = await signUp();
@@ -201,22 +215,28 @@ describe("lab", () => {
       expect(devices.body.devices[0].lastUsedAt).not.toBeNull();
     });
 
-    it("only a higher version updates the saved pass", async () => {
-      const { cookie } = await signUp();
-      const token = await linkDevice(cookie);
-      const auth = { Authorization: `Bearer ${token}` };
-      await request(app).post("/api/v1/lab/passes").set(auth).send({ challenge: "02-echo-json", version: 2 });
+    it("a higher version updates the saved pass but keeps the date of the first pass", async () => {
+      const { id } = await signUp();
+      expect(await savePass(db, id, "02-echo-json", 2)).toEqual({ first: true });
       await pool.query("update lab_passes set passed_at = '2020-01-01T00:00:00Z'");
 
-      await request(app).post("/api/v1/lab/passes").set(auth).send({ challenge: "02-echo-json", version: 1 });
+      expect(await savePass(db, id, "02-echo-json", 1)).toEqual({ first: false });
       let row = (await pool.query("select version, passed_at from lab_passes")).rows[0];
       expect(row.version).toBe(2);
       expect(new Date(row.passed_at).getUTCFullYear()).toBe(2020);
 
-      await request(app).post("/api/v1/lab/passes").set(auth).send({ challenge: "02-echo-json", version: 3 });
+      await savePass(db, id, "02-echo-json", 3);
       row = (await pool.query("select version, passed_at from lab_passes")).rows[0];
       expect(row.version).toBe(3);
-      expect(new Date(row.passed_at).getUTCFullYear()).toBeGreaterThan(2020);
+      expect(new Date(row.passed_at).getUTCFullYear()).toBe(2020);
+    });
+
+    it("a version above the challenge's current one is a 400 and saves nothing", async () => {
+      const { cookie } = await signUp();
+      const auth = { Authorization: `Bearer ${await linkDevice(cookie)}` };
+      const res = await request(app).post("/api/v1/lab/passes").set(auth).send({ challenge: "01-health-check", version: 99 });
+      expect(res.status).toBe(400);
+      expect((await pool.query("select 1 from lab_passes")).rowCount).toBe(0);
     });
 
     it("rejects an unknown challenge and a bad body with 400", async () => {

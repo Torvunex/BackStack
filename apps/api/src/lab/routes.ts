@@ -15,6 +15,8 @@ export interface LabRouterOpts {
   tokenLimit: number;
   /** Pass saves a visitor may make per minute. */
   passLimit: number;
+  /** Link confirmations a signed-in user may make per 10 minutes. */
+  confirmLimit: number;
 }
 
 const startBody = z.object({ deviceName: z.string().min(1).max(60) });
@@ -22,7 +24,7 @@ const tokenBody = z.object({ deviceCode: z.string().min(1).max(200) });
 const confirmBody = z.object({ userCode: z.string().min(1).max(40) });
 const passBody = z.object({ challenge: z.string().max(100), version: z.number().int().min(1) });
 
-const challengeSlugs = new Set(challenges.map((c) => c.slug));
+const challengeVersions = new Map(challenges.map((c) => [c.slug, c.version]));
 const CODE_EXPIRED = "This code has expired. Run the command again.";
 const NOT_LINKED = "This computer is no longer linked. Run the command again to link it.";
 
@@ -33,6 +35,15 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
   const startLimiter = limiter(60 * 60_000, opts.startLimit, "Too many link requests, try again later");
   const tokenLimiter = limiter(60_000, opts.tokenLimit, "Too many requests, slow down");
   const passLimiter = limiter(60_000, opts.passLimit, "Too many requests, slow down");
+  // Keyed on the signed-in user, so it must run after the `user` middleware.
+  const confirmLimiter = rateLimit({
+    windowMs: 10 * 60_000,
+    limit: opts.confirmLimit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => req.user!.id,
+    message: { error: "Too many attempts, try again in a few minutes" },
+  });
   const source = rateLimitSource(opts.proxySecret);
   const user = requireUser(db);
   const invalid = (res: Response) => res.status(400).json({ error: "Invalid input" });
@@ -60,7 +71,7 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
     }
   });
 
-  r.post("/link/confirm", user, async (req, res, next) => {
+  r.post("/link/confirm", user, confirmLimiter, async (req, res, next) => {
     const parsed = confirmBody.safeParse(req.body);
     if (!parsed.success) return invalid(res);
     try {
@@ -109,7 +120,8 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
       const userId = token ? await userForDeviceToken(db, token) : null;
       if (!userId) return res.status(401).json({ error: NOT_LINKED });
       const parsed = passBody.safeParse(req.body);
-      if (!parsed.success || !challengeSlugs.has(parsed.data.challenge)) return invalid(res);
+      const current = parsed.success ? challengeVersions.get(parsed.data.challenge) : undefined;
+      if (!parsed.success || current === undefined || parsed.data.version > current) return invalid(res);
       const { first } = await savePass(db, userId, parsed.data.challenge, parsed.data.version);
       res.status(first ? 201 : 200).json({ first });
     } catch (e) {

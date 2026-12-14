@@ -34,6 +34,8 @@ export interface AppDeps {
   labLinkTokenLimit?: number;
   /** Lab pass saves allowed per visitor per minute. */
   labPassLimit?: number;
+  /** Lab link confirmations allowed per signed-in user per 10 minutes. */
+  labLinkConfirmLimit?: number;
 }
 
 export function createApp(deps: AppDeps) {
@@ -77,6 +79,7 @@ export function createApp(deps: AppDeps) {
         startLimit: deps.labLinkStartLimit ?? 10,
         tokenLimit: deps.labLinkTokenLimit ?? 60,
         passLimit: deps.labPassLimit ?? 60,
+        confirmLimit: deps.labLinkConfirmLimit ?? 20,
       }),
     );
   }
