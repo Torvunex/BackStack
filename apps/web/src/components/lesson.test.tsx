@@ -16,7 +16,7 @@ import { Code } from "./lesson/Code";
 import { RealCode, choose, getSnapshot } from "./lesson/RealCode";
 import { loadLesson } from "@/lib/lessonPage";
 import { afterAuthPath } from "@/lib/access";
-import { submitReset } from "@/app/reset-password/ResetForm";
+import { submitReset } from "@/app/(site)/reset-password/ResetForm";
 
 describe("CompleteControl", () => {
   it("invites signed-out users to sign up, returning to the lesson", () => {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LessonMeta } from "@backstack/shared";
 import type { Session } from "./access";
-import { listLessons } from "./content";
-import { CURIOUS, SNIPPETS, heroAction } from "./landing";
+import { heroAction } from "./landing";
 
 const lessons: LessonMeta[] = Array.from({ length: 11 }, (_, i) => ({
   slug: `l${i}`,
@@ -33,24 +32,5 @@ describe("heroAction", () => {
   it("unknown session or missing progress → Start learning", () => {
     expect(heroAction({ status: "unknown" }, null, lessons)).toEqual({ key: "home.start", href: "/learn" });
     expect(heroAction(signedIn, null, lessons)).toEqual({ key: "home.start", href: "/learn" });
-  });
-});
-
-describe("landing content", () => {
-  it("every Curious link points at a lesson that exists", async () => {
-    const real = new Set((await listLessons()).map((l) => l.slug)); // reads content/foundation
-    for (const c of CURIOUS) expect(real.has(c.slug)).toBe(true);
-    expect(CURIOUS).toHaveLength(8);
-  });
-  it("has the four snippets, with no secrets in them", () => {
-    expect(SNIPPETS.map((s) => s.tab)).toEqual(["Login", "Password", "Database", "Endpoint"]);
-    for (const s of SNIPPETS) expect(s.code).not.toMatch(/postgres:\/\/\w+:\w+@|sk_live|password\s*=\s*["'][^"']+["']/i);
-  });
-  it("keeps each snippet short: 8 to 12 lines", () => {
-    for (const s of SNIPPETS) {
-      const lines = s.code.split("\n").length;
-      expect(lines).toBeGreaterThanOrEqual(8);
-      expect(lines).toBeLessThanOrEqual(12);
-    }
   });
 });

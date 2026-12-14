@@ -21,14 +21,20 @@
   "dependencies": {
     "@backstack/challenges": "^0.1.0",
     "@backstack/shared": "^0.1.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cn": "^0.5.2",
     "gray-matter": "^4.0.3",
+    "motion": "^15.0.2",
     "next": "^16.5.0",
     "next-mdx-remote": "^6.0.0",
+    "radix-ui": "^1.8.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1",
-    "sql.js": "1.17.0"
+    "sql.js": "1.17.0",
+    "tailwind-merge": "^3.7.3"
   },
   "engines": {
     "node": "24.x"

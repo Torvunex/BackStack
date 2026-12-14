@@ -14,7 +14,8 @@
 }
 
 /* ---------- Design tokens ----------
-   Neutral greys plus one emerald accent. Light is the default; the dark set
+   Neutral greys plus one emerald accent (--accent is the brand colour). These are
+   the light values; dark is the default theme (parseTheme in lib/i18n.ts). The dark set
    applies to [data-theme="dark"], and to "system" when the OS prefers dark.
    Keep the two dark blocks identical. */
 :root {
@@ -29,6 +30,10 @@
   --surface-2: #f0f0f0;
   --accent: #10b981;
   --accent-text: #047857;
+  /* HTTP status colours for terminal and response text: 2xx, 4xx, 5xx. */
+  --ok: #059669;
+  --warn: #b45309;
+  --err: #dc2626;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
   --shadow-md: 0 8px 20px -6px rgb(0 0 0 / 0.12), 0 2px 4px rgb(0 0 0 / 0.04);
 
@@ -54,6 +59,9 @@
   --surface: #171717;
   --surface-2: #1f1f1f;
   --accent-text: #34d399;
+  --ok: #34d399;
+  --warn: #f5b84a;
+  --err: #f87171;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 10px 24px -8px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.03);
 }
@@ -69,6 +77,9 @@
     --surface: #171717;
     --surface-2: #1f1f1f;
     --accent-text: #34d399;
+    --ok: #34d399;
+    --warn: #f5b84a;
+    --err: #f87171;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-md: 0 10px 24px -8px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.03);
   }
@@ -96,6 +107,19 @@
   --shadow-md: var(--shadow-md);
   --ease-out: var(--ease-out);
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Consolas, monospace;
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  /* Names shadcn/ui components use, pointed at the tokens above. Not "muted":
+     ours is a text colour, so shadcn parts that use bg-muted get a className instead. */
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-muted-foreground: var(--muted);
+  --color-input: var(--border);
+  --color-ring: var(--accent);
+  --color-primary: var(--fg);
+  --color-primary-foreground: var(--bg);
 }
 
 html {
