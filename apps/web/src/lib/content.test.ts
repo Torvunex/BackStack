@@ -280,3 +280,28 @@ describe("repository content: Try it", () => {
     expect(r.source).not.toContain("```tryit");
   });
 });
+
+describe("repository content: Lab challenges in the track", () => {
+  it("no track lesson still says the Lab is coming", async () => {
+    const { listTrackLessons, getTrackLesson } = await import("./tracks");
+    for (const l of await listTrackLessons()) {
+      const r = (await getTrackLesson(l.slug))!;
+      expect(r.source, l.slug).not.toContain("Coming soon");
+      expect(r.source, l.slug).not.toContain("When the Lab opens");
+    }
+  });
+  it("every challenge a lesson names exists, and each Lab link points at a real challenge", async () => {
+    const { listTrackLessons, getTrackLesson } = await import("./tracks");
+    const { challenges, getChallenge } = await import("@backstack/challenges");
+    const named = new Set<string>();
+    for (const l of await listTrackLessons()) {
+      for (const slug of l.challenges ?? []) {
+        expect(getChallenge(slug), `${l.slug} names ${slug}`).toBeDefined();
+        named.add(slug);
+      }
+      const r = (await getTrackLesson(l.slug))!;
+      for (const m of r.source.matchAll(/\]\(\/lab\/([^)]+)\)/g)) expect(getChallenge(m[1]), `${l.slug} links /lab/${m[1]}`).toBeDefined();
+    }
+    expect([...named].sort()).toEqual(challenges.map((c) => c.slug).sort());
+  });
+});

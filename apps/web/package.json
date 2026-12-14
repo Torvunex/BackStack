@@ -19,6 +19,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@backstack/challenges": "^0.1.0",
     "@backstack/shared": "^0.1.0",
     "gray-matter": "^4.0.3",
     "next": "^16.5.0",

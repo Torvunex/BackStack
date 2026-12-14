@@ -27,7 +27,7 @@ const nextConfig: NextConfig = {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
   // /api/* is forwarded to the backend by src/proxy.ts (it also adds the visitor IP).
-  transpilePackages: ["@backstack/shared"],
+  transpilePackages: ["@backstack/shared", "@backstack/challenges"],
   // Lessons are read from disk at request time, which file tracing cannot see.
   // Bundle them with every route: the root layout reads them for the sidebar.
   outputFileTracingRoot: repoRoot,

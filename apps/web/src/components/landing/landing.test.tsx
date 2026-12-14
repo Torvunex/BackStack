@@ -57,12 +57,14 @@ describe("LandingView", () => {
     expect(html).toContain("Continue: How the internet works");
     expect(html).toContain("Welcome back, Rafi. You&#x27;ve finished 1 of 11 Foundations pages.");
   });
-  it("signed out: the note under the buttons, the free first lesson and the Lab placeholder", () => {
+  it("signed out: the note under the buttons, the free first lesson and the open Lab", () => {
     const html = renderToStaticMarkup(<LandingView lang="en" session={{ status: "signedOut" }} progress={null} lessons={realishLessons} community={null} />);
     expect(html).toContain("No card, no ads. Your progress is saved to your free account.");
     expect(html).toContain('href="/learn/00-welcome"');
     expect(html).toContain("Open to everyone");
-    expect(html).toContain("Coming soon");
+    expect(html).toContain("The Lab is open.");
+    expect(html).not.toContain("It opens here when it's ready");
+    expect(html).not.toContain("We're building a place");
     expect(html).toContain("Foundations");
     expect(html).toContain("Pick Node.js or Python and switch any time.");
     expect(html).not.toContain(">Introduction<");

@@ -1,0 +1,143 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { challenges, getChallenge, type Challenge } from "@backstack/challenges";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/lab",
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+}));
+
+import { ChallengeList } from "./ChallengeList";
+import { ChallengeStatement } from "./ChallengeStatement";
+import { Devices } from "./Devices";
+import { normalizeUserCode } from "./LinkForm";
+import { stepLine } from "./steps";
+
+const ch = (slug: string): Challenge => {
+  const found = getChallenge(slug);
+  if (!found) throw new Error(`no challenge ${slug}`);
+  return found;
+};
+
+describe("ChallengeList", () => {
+  it("shows the seven challenges in order, each linking to its page", () => {
+    const html = renderToStaticMarkup(<ChallengeList lang="en" passed={[]} />);
+    const hrefs = [...html.matchAll(/href="(\/lab\/[^"]+)"/g)].map((m) => m[1]);
+    expect(hrefs).toEqual(challenges.map((c) => `/lab/${c.slug}`));
+    expect(hrefs).toHaveLength(7);
+    expect(html).toContain("After lesson:");
+    expect(html).toContain('href="/learn/track/04-your-first-server"');
+  });
+  it("marks Passed only on the passed slugs", () => {
+    const html = renderToStaticMarkup(<ChallengeList lang="en" passed={["02-echo-json", "05-persist-notes"]} />);
+    expect(html.match(/>Passed</g)).toHaveLength(2);
+    const rows = html.split("<li").slice(1);
+    const passedRows = rows.filter((r) => r.includes(">Passed<")).map((r) => /href="\/lab\/([^"]+)"/.exec(r)?.[1]);
+    expect(passedRows).toEqual(["02-echo-json", "05-persist-notes"]);
+  });
+  it("shows no Passed at all when nothing is passed", () => {
+    expect(renderToStaticMarkup(<ChallengeList lang="en" passed={[]} />)).not.toContain(">Passed<");
+  });
+});
+
+describe("stepLine", () => {
+  it("writes an http step as method, path, body and the accepted statuses", () => {
+    const steps = ch("01-health-check").steps;
+    expect(stepLine("en", steps[0])).toBe("GET /health → 200");
+    const empty = ch("03-validate-input").steps[1];
+    expect(stepLine("en", empty)).toBe('POST /todos {"title":""} → 400 or 422');
+  });
+  it("shortens long bodies and names placeholders", () => {
+    const long = ch("03-validate-input").steps[3];
+    expect(stepLine("en", long).length).toBeLessThan(80);
+    expect(stepLine("en", ch("01-health-check").steps[1])).not.toContain("{{");
+  });
+  it("writes a sql step as a Lab database check", () => {
+    const sql = ch("05-persist-notes").steps.find((s) => s.kind === "sql")!;
+    expect(stepLine("en", sql)).toBe("BackStack checks the Lab database");
+  });
+});
+
+describe("ChallengeStatement", () => {
+  const render = (slug: string, track: "node" | "python" | null = null, passedAt: string | null = null) =>
+    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={track} passedAt={passedAt} />);
+
+  it("01 shows the steps, the command and starter code, and no Lab database box", () => {
+    const html = render("01-health-check");
+    expect(html).toContain("GET /health → 200");
+    expect(html).toContain("npx backstack-lab check 01-health-check");
+    expect(html).toContain("app.get(");
+    expect(html).toContain("@app.get(");
+    expect(html).not.toContain("Lab database");
+  });
+  it("starter code follows the chosen track, with the other language folded away", () => {
+    const python = render("01-health-check", "python");
+    expect(python.indexOf("@app.get(")).toBeLessThan(python.indexOf("app.get("));
+    const node = render("01-health-check", "node");
+    expect(node.indexOf("app.get(")).toBeLessThan(node.indexOf("@app.get("));
+    expect(node).toContain("<details");
+    // No track chosen: both are open and Node comes first.
+    const none = render("01-health-check", null);
+    expect(none.indexOf("app.get(")).toBeLessThan(none.indexOf("@app.get("));
+    expect(none).not.toContain("<details");
+  });
+  it("03 shows hint buttons and none of the hint text", () => {
+    const c = ch("03-validate-input");
+    const html = render("03-validate-input");
+    expect(html.match(/Show hint/g)).toHaveLength(c.hints!.length);
+    for (const hint of c.hints!) expect(html).not.toContain(hint.slice(0, 30));
+    expect(html).not.toContain("Starter code");
+  });
+  it("shows the Lab database box only for 05 to 07, with the env line, the warning and the setup SQL", () => {
+    for (const c of challenges) {
+      const html = render(c.slug);
+      if (!c.needsDatabase) {
+        expect(html, c.slug).not.toContain("Lab database");
+        continue;
+      }
+      expect(html, c.slug).toContain("Lab database");
+      expect(html, c.slug).toContain("LAB_DATABASE_URL=");
+      expect(html, c.slug).toContain("erases every table");
+      expect(html, c.slug).toContain("create table notes");
+    }
+    expect(render("05-persist-notes")).toContain("BackStack checks the Lab database");
+  });
+  it("06 and 07 give no starter and no hints", () => {
+    for (const slug of ["06-protected-notes", "07-admin-and-paging"]) {
+      const html = render(slug);
+      expect(html).not.toContain("Show hint");
+      expect(html).not.toContain("Starter code");
+    }
+  });
+  it("shows the pass date only when passed", () => {
+    expect(render("02-echo-json")).not.toContain("Passed on");
+    expect(render("02-echo-json", null, "2026-12-14T10:00:00.000Z")).toContain("Passed on 14 Dec 2026");
+  });
+  it("links back to the lesson", () => {
+    expect(render("02-echo-json")).toContain('href="/learn/track/07-status-codes-and-errors"');
+  });
+});
+
+describe("Devices", () => {
+  const devices = [
+    { id: "d1", name: "Rafi laptop", createdAt: "2026-12-10T10:00:00.000Z", lastUsedAt: null },
+    { id: "d2", name: "Desktop", createdAt: "2026-12-11T10:00:00.000Z", lastUsedAt: "2026-12-12T10:00:00.000Z" },
+  ];
+  it("lists each computer with a Remove button", () => {
+    const html = renderToStaticMarkup(<Devices lang="en" devices={devices} />);
+    expect(html).toContain("Rafi laptop");
+    expect(html).toContain("Desktop");
+    expect(html.match(/>Remove</g)).toHaveLength(2);
+    expect(html).toContain("Never used");
+    expect(html).toContain("Last used 12 Dec 2026");
+  });
+});
+
+describe("normalizeUserCode", () => {
+  it("accepts lowercase, spaces and the dash", () => {
+    for (const typed of ["abcd-2345", "ABCD2345", " abcd 2345 ", "ab cd - 23 45"]) expect(normalizeUserCode(typed)).toBe("ABCD-2345");
+  });
+  it("leaves a wrong-length code readable instead of guessing", () => {
+    expect(normalizeUserCode("abc")).toBe("ABC");
+  });
+});

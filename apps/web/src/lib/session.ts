@@ -7,9 +7,9 @@ import type { Session } from "./access";
 
 const SERVER_FETCH_TIMEOUT_MS = 5_000;
 
-type Fetched<T> = { kind: "ok"; data: T } | { kind: "noAuth" } | { kind: "unavailable" };
+export type Fetched<T> = { kind: "ok"; data: T } | { kind: "noAuth" } | { kind: "unavailable" };
 
-async function serverGet<T>(path: string): Promise<Fetched<T>> {
+export async function serverGet<T>(path: string): Promise<Fetched<T>> {
   const token = (await cookies()).get("bs_session")?.value;
   if (!token) return { kind: "noAuth" };
   try {

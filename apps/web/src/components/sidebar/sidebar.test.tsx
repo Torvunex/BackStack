@@ -65,14 +65,15 @@ describe("Sidebar", () => {
     expect(html).not.toContain("rafi@example.com");
   });
 
-  it("shows only the headline links, with Guides and Lab marked Soon and unlinked", () => {
+  it("shows only the headline links, with Guides marked Soon and unlinked and Lab linked", () => {
     const html = render({ status: "signedOut" }, null);
     for (const label of [">Home<", ">Foundations<", ">Your track<", ">How it works<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
     for (const gone of ["Basic topics", ">Introduction<"]) expect(html).not.toContain(gone);
     expect(html).toContain('href="/learn"');
     expect(html).toContain('href="/#intro"');
-    expect(html.match(/aria-disabled="true"/g)?.length).toBe(2);
-    expect(html.match(/>Soon</g)?.length).toBe(2);
+    expect(html).toContain('href="/lab"');
+    expect(html.match(/aria-disabled="true"/g)?.length).toBe(1);
+    expect(html.match(/>Soon</g)?.length).toBe(1);
     expect(html).not.toContain("Lesson 3"); // no lesson list
   });
 

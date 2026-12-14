@@ -265,11 +265,11 @@ python main.py
 
 The server now answers at `http://localhost:4000/health`. On Windows, `$env:PORT` stays set in that terminal until you close it. If you see an error that the port is already in use, an old copy of the server is still running: stop it with Ctrl+C, or choose another port this way.
 
-Why bother? When your backend runs on a hosting service, the one in charge picks the port and sets `PORT`. The BackStack Lab, when it opens, will do the same. Your code just obeys.
+Why bother? When your backend runs on a hosting service, the one in charge picks the port and sets `PORT`. The BackStack Lab does the same. Your code just obeys.
 
-## Coming soon: a Lab challenge
+## Lab challenge
 
-When the Lab opens, its first challenge, **01-health-check**, will check exactly what you built here: `GET /health` answers `200` with `{"status":"ok"}`, and any unknown path answers `404`. Your server must read its port from `PORT`, as above.
+The Lab's first challenge, [**01-health-check**](/lab/01-health-check), checks exactly what you built here: `GET /health` answers `200` with `{"status":"ok"}`, and any unknown path answers `404`. Your server must read its port from `PORT`, as above.
 
 ## Try it
 
@@ -277,4 +277,4 @@ When the Lab opens, its first challenge, **01-health-check**, will check exactly
 2. Add a second route, `GET /hello`, that answers `{"message":"Hello"}`. Restart the server and call it.
 3. Call `/hello` with a path you did not define, like `/hello/there`. What status do you get?
 4. Run the server on port `5000` using `PORT` and call it there.
-5. Keep this server. When the Lab opens, it is your start for the **01-health-check** challenge.
+5. Keep this server. It is your start for the [**01-health-check**](/lab/01-health-check) challenge.
