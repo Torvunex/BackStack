@@ -3,7 +3,7 @@ import http from "node:http";
 export type Seen = { method: string; url: string; auth?: string; body: unknown };
 
 /** A tiny stand-in for the BackStack API, for tests. Never the real one. */
-export async function fakeApi(opts: { tokenAnswers?: number[]; passStatus?: number } = {}) {
+export async function fakeApi(opts: { tokenAnswers?: number[]; passStatus?: number; startStatus?: number } = {}) {
   const seen: Seen[] = [];
   const answers = [...(opts.tokenAnswers ?? [200])];
   const server = http.createServer((req, res) => {
@@ -16,6 +16,7 @@ export async function fakeApi(opts: { tokenAnswers?: number[]; passStatus?: numb
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(json));
       };
+      if (req.url === "/api/v1/lab/link/start" && opts.startStatus && opts.startStatus !== 201) return send(opts.startStatus, { error: "limit" });
       if (req.url === "/api/v1/lab/link/start") return send(201, { deviceCode: "dev-code", userCode: "ABCD2345", expiresAt: "x", interval: 2 });
       if (req.url === "/api/v1/lab/link/token") {
         const status = answers.length > 1 ? answers.shift()! : answers[0]!;

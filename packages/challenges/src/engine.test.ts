@@ -66,13 +66,13 @@ describe("runChallenge", () => {
       expect: { status: 201, body: [{ path: "title", equals: "Buy milk" }] },
     };
     const r = await runChallenge(challenge([step]), t);
-    expect(r.checks[0]!.message).toBe('POST /todos: "title" should be "Buy milk", got "buy milk"');
+    expect(r.checks[0]!.message).toBe('POST /todos: "title" should be "Buy milk", got "buy milk" (sent {"title":"Buy milk"})');
   });
 
   it("non-JSON where JSON is expected", async () => {
     const { t } = fake([{ status: 200, text: "<html>" + "x".repeat(200) }]);
     const r = await runChallenge(challenge([get("/a", { status: 200, body: [{ path: "", type: "object" }] })]), t);
-    expect(r.checks[0]!.message).toBe(`GET /a should answer JSON, got: <html>${"x".repeat(74)}`);
+    expect(r.checks[0]!.message).toBe(`GET /a should answer JSON, got: <html>${"x".repeat(74)}...`);
   });
 
   it("saves and substitutes", async () => {
@@ -197,5 +197,57 @@ describe("runChallenge", () => {
     const r = await runChallenge(challenge([get("/a", { status: 200 })]), t, { signal: ctl.signal });
     expect(sent).toHaveLength(0);
     expect(r.passed).toBe(false);
+  });
+
+  it("a failing status check says what was sent and what came back", async () => {
+    const { t } = fake([{ status: 201, text: '{"id":1,"title":""}' }]);
+    const step: Step = { kind: "http", name: "empty title", request: { method: "POST", path: "/todos", body: { title: "" } }, expect: { status: [400, 422] } };
+    const r = await runChallenge(challenge([step]), t);
+    expect(r.checks[0]!.message).toBe('POST /todos should answer 400 or 422, got 201 (sent {"title":""}) (the server answered: {"id":1,"title":""})');
+  });
+
+  it("a long request body and a long reply are shortened", async () => {
+    const { t } = fake([{ status: 200, text: "y".repeat(300) }]);
+    const step: Step = { kind: "http", name: "long", request: { method: "POST", path: "/t", body: { title: "x".repeat(200) } }, expect: { status: 400 } };
+    const m = (await runChallenge(challenge([step]), t)).checks[0]!.message;
+    expect(m).toContain(`(sent {"title":"${"x".repeat(50)}...)`);
+    expect(m).toContain(`(the server answered: ${"y".repeat(80)}...)`);
+    expect(m.length).toBeLessThan(250);
+  });
+
+  it("a body check failure also says what was sent", async () => {
+    const { t } = fake([{ status: 201, text: '{"title":"buy milk"}' }]);
+    const step: Step = {
+      kind: "http",
+      name: "create",
+      request: { method: "POST", path: "/todos", body: { title: "Buy milk" } },
+      expect: { status: 201, body: [{ path: "title", equals: "Buy milk" }] },
+    };
+    const m = (await runChallenge(challenge([step]), t)).checks[0]!.message;
+    expect(m).toBe('POST /todos: "title" should be "Buy milk", got "buy milk" (sent {"title":"Buy milk"})');
+  });
+
+  it("a 5xx answer is marked as a server fault, a 4xx is not", async () => {
+    const five = await runChallenge(challenge([get("/a", { status: 200 })]), fake([{ status: 500, text: "boom" }]).t);
+    expect(five.checks[0]!.serverFault).toBe(true);
+    const four = await runChallenge(challenge([get("/a", { status: 200 })]), fake([{ status: 404 }]).t);
+    expect(four.checks[0]!.serverFault).toBeUndefined();
+  });
+
+  it("a dropped connection is a server fault; a timeout is not and says the server is still running", async () => {
+    const drop: Transport = { http: async () => { throw new Error("fetch failed"); } };
+    const dropped = await runChallenge(challenge([get("/a", { status: 200 })]), drop);
+    expect(dropped.checks[0]!.serverFault).toBe(true);
+    const slow: Transport = { http: async () => { throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }); } };
+    const timed = await runChallenge(challenge([get("/a", { status: 200 })]), slow);
+    expect(timed.checks[0]!.message).toBe("GET /a: got no answer within 5 s — does the route send a response?");
+    expect(timed.checks[0]!.serverFault).toBeUndefined();
+  });
+
+  it("encodes saved values put into the path", async () => {
+    const { t, sent } = fake([{ status: 200, text: '{"next":"a+b/c=="}' }, { status: 200 }]);
+    const first: Step = get("/notes", { status: 200 }, { save: { next: "next" } });
+    await runChallenge(challenge([first, get("/notes?cursor={{next}}", { status: 200 })]), t);
+    expect(sent[1]!.path).toBe("/notes?cursor=a%2Bb%2Fc%3D%3D");
   });
 });

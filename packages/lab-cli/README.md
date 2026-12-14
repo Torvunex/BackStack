@@ -2,7 +2,7 @@
 
 Check your [BackStack](https://back-stack.vercel.app) challenge solutions against your own running server. You write the server, `backstack-lab` starts it, tries it out like a real client would, and tells you in plain words what worked and what didn't.
 
-You need Node 20 or newer.
+You need Node 20.3 or newer.
 
 ## Check a challenge
 
@@ -18,7 +18,7 @@ Use the challenge's name from its page on BackStack. The command:
 2. runs the challenge's checks,
 3. stops your server again.
 
-Each failed check is one line that says what it sent, what it expected and what came back, like `GET /nope should answer 404, got 200`.
+Each line starts with the name of the check. A failed check says what it sent, what it expected and what came back, like `GET /nope should answer 404, got 200`.
 
 ### Which command starts my server?
 
@@ -51,7 +51,7 @@ npx backstack-lab list
 
 ## Save your passes
 
-When every check passes, the command offers to save the pass to your BackStack account. The first time, it shows a short code like `ABCD-EFGH` and opens a page where you sign in and approve this computer. The code works once and expires after 10 minutes. After that, passes save by themselves.
+When every check passes, the command offers to save the pass to your BackStack account. The first time, it shows a short code like `ABCD-EFGH` and shows a link to a page where you sign in and approve this computer. The code works once and expires after 10 minutes. After that, passes save by themselves.
 
 To forget this computer, run:
 
@@ -74,7 +74,7 @@ Be careful with this one:
 - **Before every run, the command erases everything in that database.** Never point it at data you want to keep.
 - It refuses to run if `LAB_DATABASE_URL` is the same database as your `DATABASE_URL`.
 - The first time it erases a database, it shows the database's name and host and waits for you to type `yes`. It remembers your answer for that database only.
-- Your server has to use `LAB_DATABASE_URL` while it is being checked. If it writes somewhere else, the command stops and tells you.
+- While it checks, the command starts your server with `DATABASE_URL` set to the Lab database, so your server keeps reading `DATABASE_URL` as it always does. Don't read `LAB_DATABASE_URL` in your own code. If your server writes somewhere else, the command stops and tells you.
 
 On Neon, a new branch or a new project works well. Locally, `createdb backstack_lab` is enough.
 

@@ -40,12 +40,21 @@ export function sameDatabase(a: string, b: string): boolean {
 /** "<dbname> on <host>", safe to print: it never includes the password. */
 export function describeDb(url: string): string {
   const p = parts(url);
-  return p ? `${p.database} on ${p.host}` : "an address that could not be read";
+  if (!p) return "an address that could not be read";
+  return p.database ? `${p.database} on ${p.host}` : `the default database on ${p.host}`;
 }
 
-async function withClient<T>(url: string, run: (client: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
+const CONNECT_MS = 10000;
+
+async function withClient<T>(url: string, run: (client: pg.Client) => Promise<T>, connectMs = CONNECT_MS): Promise<T> {
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: connectMs, query_timeout: 30000 });
+  try {
+    await client.connect();
+  } catch (e) {
+    await client.end().catch(() => {});
+    const why = e instanceof Error ? e.message : String(e);
+    throw /timeout/i.test(why) ? new Error(`the database did not answer within ${Math.round(connectMs / 1000)} s. Check the address and your network`) : e;
+  }
   try {
     return await run(client);
   } finally {
@@ -65,8 +74,8 @@ export async function prepareLabDb(url: string, setupSql: string): Promise<void>
 }
 
 /** Runs the engine's sql steps against the Lab database, on a fresh connection each time. */
-export function sqlTransport(url: string): NonNullable<Transport["sql"]> {
-  return (q, params) => withClient(url, async (client) => ({ rows: (await client.query(q, params)).rows }));
+export function sqlTransport(url: string, connectMs = CONNECT_MS): NonNullable<Transport["sql"]> {
+  return (q, params) => withClient(url, async (client) => ({ rows: (await client.query(q, params)).rows }), connectMs);
 }
 
 function parseEnvFile(text: string): Record<string, string> {

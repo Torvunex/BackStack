@@ -2,8 +2,8 @@ import type { Transport } from "@backstack/challenges";
 
 const REQUEST_TIMEOUT_MS = 5000;
 
-/** Sends the engine's requests to the learner's server. Rejects on a refused or reset connection or after 5 s. */
-export function httpTransport(baseUrl: string): Transport["http"] {
+/** Sends the engine's requests to the learner's server. Rejects on a refused or reset connection, and with a TimeoutError after 5 s. */
+export function httpTransport(baseUrl: string, timeoutMs = REQUEST_TIMEOUT_MS): Transport["http"] {
   const base = baseUrl.replace(/\/+$/, "");
   return async (req) => {
     const res = await fetch(base + req.path, {
@@ -11,7 +11,7 @@ export function httpTransport(baseUrl: string): Transport["http"] {
       headers: req.headers,
       ...(req.body !== undefined ? { body: req.body } : {}),
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const headers: Record<string, string> = {};
     res.headers.forEach((value, name) => {

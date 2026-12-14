@@ -1,3 +1,4 @@
+import net from "node:net";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { describeDb, prepareLabDb, readLabDatabaseUrl, sameDatabase, sqlTransport } from "./labDb.ts";
@@ -35,6 +36,10 @@ describe("sameDatabase fails closed", () => {
 });
 
 describe("describeDb", () => {
+  it("says the default database when the address names none", () => {
+    expect(describeDb("postgres://u:secret@db.example.com:5432")).toBe("the default database on db.example.com");
+    expect(describeDb("postgres://u:secret@db.example.com:5432/")).toBe("the default database on db.example.com");
+  });
   it("names the database and host without the password", () => {
     expect(describeDb("postgres://u:secret@Db.Example.com:5432/notes?x=1")).toBe("notes on db.example.com");
   });
@@ -57,6 +62,21 @@ describe("readLabDatabaseUrl", () => {
   });
   it("returns nothing when there is neither", () => {
     expect(readLabDatabaseUrl(path.join(dir, "missing"), {})).toEqual({ mains: [] });
+  });
+});
+
+describe("an unreachable Lab database", () => {
+  it("fails in plain words instead of hanging", async () => {
+    const sockets: net.Socket[] = [];
+    const silent = net.createServer((s) => sockets.push(s)); // accepts, never speaks
+    await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
+    const { port } = silent.address() as net.AddressInfo;
+    try {
+      await expect(sqlTransport(`postgres://u:p@127.0.0.1:${port}/lab`, 300)("select 1", [])).rejects.toThrow(/the database did not answer within/);
+    } finally {
+      sockets.forEach((s) => s.destroy());
+      silent.close();
+    }
   });
 });
 

@@ -9,12 +9,12 @@ export function newRandomToken(): string {
   return out;
 }
 
-/** Replace {{name}} in a string. Throws when nothing saved that name. */
-export function fillString(text: string, vars: Vars): string {
+/** Replace {{name}} in a string. Throws when nothing saved that name. With `encode`, saved values are made safe for a URL (a cursor can hold + or /). */
+export function fillString(text: string, vars: Vars, encode = false): string {
   return text.replace(TOKEN, (_m, name: string) => {
     const v = vars[name];
     if (v === undefined) throw new Error(`nothing saved "${name}" yet`);
-    return v;
+    return encode ? encodeURIComponent(v) : v;
   });
 }
 

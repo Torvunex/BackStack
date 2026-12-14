@@ -36,6 +36,7 @@ export async function linkComputer(deps: LinkDeps): Promise<LinkResult> {
   let start: { deviceCode: string; userCode: string; interval: number };
   try {
     const res = await post("/link/start", { deviceName: deps.deviceName.slice(0, 60) || "my computer" }, deps.signal);
+    if (res.status === 429) return { error: "Too many link requests from this network. Try again in an hour." };
     if (res.status !== 201) return { error: `Could not start linking (the server answered ${res.status}).` };
     start = (await res.json()) as typeof start;
   } catch {

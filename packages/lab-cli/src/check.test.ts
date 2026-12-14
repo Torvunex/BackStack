@@ -154,6 +154,14 @@ describe("check, no database", () => {
     expect(readConfig(configDir).token).toBeUndefined();
   }, 60000);
 
+  it("a 429 on saving says to wait, not 'the server answered 429'", async () => {
+    api = await fakeApi({ passStatus: 429 });
+    const { deps, lines } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(lines.some((l) => l.startsWith("Not saved: too many requests"))).toBe(true);
+    expect(lines.some((l) => l.includes("answered 429"))).toBe(false);
+  }, 60000);
+
   it("ignores a token issued by a different API address", async () => {
     api = await fakeApi();
     const { deps, questions, configDir } = setup({ answers: ["n"] });
@@ -170,6 +178,42 @@ describe("check, no database", () => {
     expect(code).toBe(1);
     expect(lines.some((l) => l.startsWith("FAIL "))).toBe(true);
     expect(api.seen).toHaveLength(0);
+  }, 60000);
+
+  it("a failing check prints its name, what was sent and what came back", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup();
+    const d = folder();
+    fs.writeFileSync(
+      path.join(d, "server.mjs"),
+      'import http from "node:http";\nhttp.createServer((q,r)=>{r.statusCode=404;r.end(\'{"error":"no"}\')}).listen(Number(process.env.PORT));\n',
+    );
+    await runCheck({ slug: "03-validate-input", start: "node server.mjs", noSave: true, dir: d }, deps);
+    const fail = lines.find((l) => l.startsWith("FAIL "))!;
+    expect(fail).toBe('FAIL A good title is accepted — POST /todos should answer 200 or 201, got 404 (sent {"title":"Buy milk"}) (the server answered: {"error":"no"})');
+    expect(lines).toContain("FAIL An empty title is refused with an error message — skipped: an earlier check failed");
+    expect(lines.filter((l) => l.startsWith("FAIL ")).every((l) => l.includes(" — "))).toBe(true);
+  }, 60000);
+
+  it("a 5xx answer shows the server's last output under the failures", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup();
+    const d = folder();
+    fs.writeFileSync(
+      path.join(d, "server.mjs"),
+      'import http from "node:http";\nhttp.createServer((q,r)=>{console.error("TypeError: cannot read x of undefined");r.statusCode=500;r.end("oops")}).listen(Number(process.env.PORT));\n',
+    );
+    expect(await runCheck({ slug: "01-health-check", start: "node server.mjs", noSave: true, dir: d }, deps)).toBe(1);
+    const at = lines.indexOf("Your server printed this just before:");
+    expect(at).toBeGreaterThan(-1);
+    expect(lines.slice(at).some((l) => l.includes("TypeError: cannot read x of undefined"))).toBe(true);
+  }, 60000);
+
+  it("a 4xx failure does not print the server output", async () => {
+    api = await fakeApi();
+    const { deps, lines } = setup();
+    await runCheck({ slug: "01-health-check", start: "node server.mjs", noSave: true, dir: brokenProject() }, deps);
+    expect(lines).not.toContain("Your server printed this just before:");
   }, 60000);
 
   it("an unknown slug exits 2 and lists the valid ones", async () => {

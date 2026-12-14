@@ -22,6 +22,10 @@ describe("linkComputer", () => {
     api = await fakeApi({ tokenAnswers: [202, 410] });
     expect(await run([])).toEqual({ error: "This code has expired. Run the command again." });
   });
+  it("says plainly when the link limit is reached", async () => {
+    api = await fakeApi({ startStatus: 429 });
+    expect(await run([])).toEqual({ error: "Too many link requests from this network. Try again in an hour." });
+  });
   it("stops when Ctrl+C aborts the wait", async () => {
     api = await fakeApi({ tokenAnswers: [202] });
     const controller = new AbortController();

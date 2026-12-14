@@ -85,6 +85,7 @@ async function savePass(ch: Challenge, deps: CheckDeps): Promise<void> {
     });
     if (res.status === 201) out("First pass! Saved to your account.");
     else if (res.status === 200) out("Saved to your account.");
+    else if (res.status === 429) out("Not saved: too many requests right now. Run the command again in a few minutes.");
     else if (res.status === 401) {
       update(deps.configDir, ({ token: _gone, apiUrl: _api, ...rest }) => rest);
       out("Not saved: this computer is no longer linked to your account. Run the command again to link it.");
@@ -188,6 +189,13 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
       return EXIT_INTERRUPTED;
     }
     for (const c of result.checks) out(formatCheck(c, deps.color));
+    if (result.checks.some((c) => c.serverFault)) {
+      const lines = server.output().slice(-10);
+      if (lines.length) {
+        out("Your server printed this just before:");
+        for (const l of lines) out(`  ${l}`);
+      }
+    }
     out(summaryLine(result.checks));
     passed = result.passed;
   } finally {
