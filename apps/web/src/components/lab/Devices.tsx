@@ -6,6 +6,11 @@ import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 import { formatDate } from "./steps";
 
+/** The API's own words when it gave some, otherwise the generic text. */
+export function removeErrorText(data: { error?: unknown } | null | undefined, fallback: string): string {
+  return typeof data?.error === "string" && data.error ? data.error : fallback;
+}
+
 export interface LabDevice {
   id: string;
   name: string;
@@ -18,15 +23,15 @@ export function Devices({ lang, devices }: { lang: Lang; devices: LabDevice[] })
   const router = useRouter();
   const [rows, setRows] = useState(devices);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function remove(id: string) {
     setBusy(id);
-    setError(false);
-    const res = await apiRequest<null>(`/api/v1/lab/devices/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    setError(null);
+    const res = await apiRequest<{ error?: string }>(`/api/v1/lab/devices/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
     setBusy(null);
     // 404 means it is already gone, which is what the learner wanted.
-    if (!res || (!res.ok && res.status !== 404)) return setError(true);
+    if (!res || (!res.ok && res.status !== 404)) return setError(removeErrorText(res?.data, t(lang, "lab.removeFailed")));
     setRows((r) => r.filter((d) => d.id !== id));
     router.refresh();
   }
@@ -57,7 +62,7 @@ export function Devices({ lang, devices }: { lang: Lang; devices: LabDevice[] })
       </ul>
       {error ? (
         <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
-          {t(lang, "lab.removeFailed")}
+          {error}
         </p>
       ) : null}
     </div>

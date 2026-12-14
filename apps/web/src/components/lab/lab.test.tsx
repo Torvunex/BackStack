@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({
 
 import { ChallengeList } from "./ChallengeList";
 import { ChallengeStatement } from "./ChallengeStatement";
-import { Devices } from "./Devices";
+import { Devices, removeErrorText } from "./Devices";
 import { normalizeUserCode } from "./LinkForm";
 import { stepLine } from "./steps";
 
@@ -43,9 +43,9 @@ describe("ChallengeList", () => {
 describe("stepLine", () => {
   it("writes an http step as method, path, body and the accepted statuses", () => {
     const steps = ch("01-health-check").steps;
-    expect(stepLine("en", steps[0])).toBe("GET /health → 200");
+    expect(stepLine("en", steps[0])).toBe('GET /health → 200, "status" is "ok"');
     const empty = ch("03-validate-input").steps[1];
-    expect(stepLine("en", empty)).toBe('POST /todos {"title":""} → 400 or 422');
+    expect(stepLine("en", empty)).toBe('POST /todos {"title":""} → 400 or 422, "error" is a string');
   });
   it("shortens long bodies and names placeholders", () => {
     const long = ch("03-validate-input").steps[3];
@@ -54,7 +54,30 @@ describe("stepLine", () => {
   });
   it("writes a sql step as a Lab database check", () => {
     const sql = ch("05-persist-notes").steps.find((s) => s.kind === "sql")!;
-    expect(stepLine("en", sql)).toBe("BackStack checks the Lab database");
+    expect(stepLine("en", sql)).toBe(sql.name);
+  });
+  it("says each SQL step by its own name, so they do not all read the same", () => {
+    const names = ch("05-persist-notes").steps.filter((s) => s.kind === "sql").map((s) => stepLine("en", s));
+    expect(new Set(names).size).toBe(names.length);
+    const all = challenges.flatMap((c) => c.steps.filter((s) => s.kind === "sql").map((s) => stepLine("en", s)));
+    expect(all).not.toContain("BackStack checks the Lab database");
+  });
+  it("writes body expectations in plain words after the status", () => {
+    const line = (slug: string, i: number) => stepLine("en", ch(slug).steps[i]!);
+    expect(line("04-todo-crud", 0)).toBe('POST /todos {"title":"Buy milk"} → 201, "title" is "Buy milk", "done" is false');
+    expect(line("03-validate-input", 0)).toContain('"id" is a number');
+    expect(line("04-todo-crud", 2)).toContain("the body is a list");
+    expect(stepLine("en", ch("04-todo-crud").steps.find((s) => s.kind === "http" && s.expect.emptyBody)!)).toContain("an empty body");
+    expect(stepLine("en", ch("04-todo-crud").steps.find((s) => s.kind === "http" && s.expect.body?.some((b) => "length" in b))!)).toContain("the body has 1 item");
+    const p7 = ch("07-admin-and-paging").steps.filter((s) => s.kind === "http").map((s) => stepLine("en", s)).join("\n");
+    expect(p7).toContain('"text" of each item in "items": ["n1","n2"]');
+    expect(p7).toContain('"items" has 2 items');
+    expect(p7).toContain('"next" is null');
+    expect(p7).toContain('"next" is a string');
+  });
+  it("names an index path as an item", () => {
+    const step = { kind: "http", name: "n", request: { method: "GET", path: "/x" }, expect: { status: 200, body: [{ path: "1.text", equals: "b" }, { path: "items.0.id", type: "number" }] } } as const;
+    expect(stepLine("en", step as never)).toBe('GET /x → 200, "text" of item 2 is "b", "id" of item 1 in "items" is a number');
   });
 });
 
@@ -100,7 +123,7 @@ describe("ChallengeStatement", () => {
       expect(html, c.slug).toContain("erases every table");
       expect(html, c.slug).toContain("create table notes");
     }
-    expect(render("05-persist-notes")).toContain("BackStack checks the Lab database");
+    expect(render("05-persist-notes")).toContain(ch("05-persist-notes").steps.find((s) => s.kind === "sql")!.name);
   });
   it("06 and 07 give no starter and no hints", () => {
     for (const slug of ["06-protected-notes", "07-admin-and-paging"]) {
@@ -139,5 +162,14 @@ describe("normalizeUserCode", () => {
   });
   it("leaves a wrong-length code readable instead of guessing", () => {
     expect(normalizeUserCode("abc")).toBe("ABC");
+  });
+});
+
+describe("removeErrorText", () => {
+  it("shows the API's message when there is one, else the generic text", () => {
+    expect(removeErrorText({ error: "Not found" }, "Couldn't remove it.")).toBe("Not found");
+    expect(removeErrorText({}, "Couldn't remove it.")).toBe("Couldn't remove it.");
+    expect(removeErrorText(null, "Couldn't remove it.")).toBe("Couldn't remove it.");
+    expect(removeErrorText({ error: "" }, "Couldn't remove it.")).toBe("Couldn't remove it.");
   });
 });
