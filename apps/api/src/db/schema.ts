@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, customType, date, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, customType, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const citext = customType<{ data: string }>({ dataType: () => "citext" });
 
@@ -121,4 +121,26 @@ export const labPasses = pgTable(
     source: text("source").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.challenge] }), check("lab_passes_source_check", sql`${t.source} in ('local')`)],
+);
+
+/** One check inside a Lab run, as the learner's computer reported it. */
+export type RunCheck = { name: string; ok: boolean; message: string };
+
+/** The latest run of each challenge for each learner, shown live on the challenge page. One row, overwritten. */
+export const labRuns = pgTable(
+  "lab_runs",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    challenge: text("challenge").notNull(),
+    deviceId: uuid("device_id").notNull().references(() => labDevices.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    status: text("status").notNull(),
+    checks: jsonb("checks").$type<RunCheck[]>().notNull().default(sql`'[]'::jsonb`),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.challenge] }),
+    check("lab_runs_status_check", sql`${t.status} in ('running','passed','failed','stopped')`),
+  ],
 );

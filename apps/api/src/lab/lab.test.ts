@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
+import { getChallenge } from "@backstack/challenges";
 import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
 import { normalizeUserCode, savePass } from "./service.js";
@@ -13,6 +14,7 @@ const app = createApp({
   labLinkTokenLimit: 1000,
   labPassLimit: 1000,
   labLinkConfirmLimit: 1000,
+  labRunLimit: 1000,
 });
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
 const other = { ...creds, email: "b@x.com", displayName: "Bob" };
@@ -285,6 +287,132 @@ describe("lab", () => {
       const token = await linkDevice(a.cookie);
       await request(app).post("/api/v1/lab/passes").set("Authorization", `Bearer ${token}`).send({ challenge: "01-health-check", version: 1 });
       expect((await request(app).get("/api/v1/lab/passes").set("Cookie", b.cookie)).body.passes).toEqual([]);
+    });
+  });
+  describe("runs", () => {
+    const slug = "01-health-check";
+    const names = getChallenge(slug)!.steps.map((s) => s.name);
+    const check = (i: number, over: Partial<{ ok: boolean; message: string }> = {}) => ({ name: names[i]!, ok: true, message: "", ...over });
+    const put = (token: string | null, body: unknown, challenge = slug) => {
+      const r = request(app).put(`/api/v1/lab/runs/${challenge}`);
+      return (token ? r.set("Authorization", `Bearer ${token}`) : r).send(body as object);
+    };
+    const get = (cookie: string, challenge = slug) => request(app).get(`/api/v1/lab/runs/${challenge}`).set("Cookie", cookie);
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    it("PUT without a valid token is 401", async () => {
+      const body = { version: 1, status: "running", checks: [] };
+      for (const h of [{}, { Authorization: "Bearer nope" }, { Authorization: "Basic abc" }]) {
+        const res = await request(app).put(`/api/v1/lab/runs/${slug}`).set(h).send(body);
+        expect(res.status).toBe(401);
+        expect(res.body.error).toBe(NO_LONGER_LINKED);
+      }
+    });
+
+    it("PUT with a bad body is 400 and saves nothing", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      const bad: [unknown, string?][] = [
+        [{ version: 1, status: "running", checks: [] }, "99-nope"],
+        [{ version: 1, status: "running", checks: [{ ...check(0), name: "Something else" }] }],
+        [{ version: 1, status: "running", checks: [...names.map((_, i) => check(i)), check(0)] }],
+        [{ version: 1, status: "paused", checks: [] }],
+        [{ version: 99, status: "running", checks: [] }],
+        [{ version: 0, status: "running", checks: [] }],
+        [{ status: "running", checks: [] }],
+        [{ version: 1, status: "running" }],
+        [{ version: 1, status: "running", checks: [{ name: names[0], ok: "yes", message: "" }] }],
+      ];
+      for (const [body, challenge] of bad) expect((await put(token, body, challenge)).status).toBe(400);
+      expect((await pool.query("select 1 from lab_runs")).rowCount).toBe(0);
+    });
+
+    it("PUT then GET gives the run to its owner, with the computer's name", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie, "Rafi's laptop");
+      expect((await put(token, { version: 1, status: "running", checks: [check(0)] })).status).toBe(204);
+      const res = await get(cookie);
+      expect(res.status).toBe(200);
+      expect(res.body.run).toMatchObject({ status: "running", deviceName: "Rafi's laptop", checks: [check(0)] });
+      expect(typeof res.body.run.startedAt).toBe("string");
+      expect(typeof res.body.run.updatedAt).toBe("string");
+    });
+
+    it("GET with no run yet is { run: null }", async () => {
+      const { cookie } = await signUp();
+      const res = await get(cookie);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ run: null });
+    });
+
+    it("two PUTs leave one row holding the latest state", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await put(token, { version: 1, status: "running", checks: [] });
+      await put(token, { version: 1, status: "passed", checks: names.map((_, i) => check(i)) });
+      expect((await pool.query("select status from lab_runs")).rows).toEqual([{ status: "passed" }]);
+      expect((await get(cookie)).body.run.checks).toHaveLength(names.length);
+    });
+
+    it("a run starting resets startedAt; later updates keep it", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await put(token, { version: 1, status: "running", checks: [] });
+      const a = (await get(cookie)).body.run;
+      await sleep(25);
+      await put(token, { version: 1, status: "running", checks: [check(0)] });
+      const b = (await get(cookie)).body.run;
+      expect(b.startedAt).toBe(a.startedAt);
+      expect(new Date(b.updatedAt).getTime()).toBeGreaterThan(new Date(a.updatedAt).getTime());
+      await sleep(25);
+      await put(token, { version: 1, status: "running", checks: [] });
+      const c = (await get(cookie)).body.run;
+      expect(new Date(c.startedAt).getTime()).toBeGreaterThan(new Date(a.startedAt).getTime());
+    });
+
+    it("GET is for the owner only", async () => {
+      const a = await signUp();
+      const b = await signUp(other);
+      await put(await linkDevice(a.cookie), { version: 1, status: "running", checks: [] });
+      expect((await get(b.cookie)).body).toEqual({ run: null });
+      expect((await request(app).get(`/api/v1/lab/runs/${slug}`)).status).toBe(401);
+      expect((await get(a.cookie, "99-nope")).status).toBe(404);
+    });
+
+    it("a running row not updated for 2 minutes reads as stopped", async () => {
+      const { cookie } = await signUp();
+      await put(await linkDevice(cookie), { version: 1, status: "running", checks: [check(0)] });
+      await pool.query("update lab_runs set updated_at = now() - interval '3 minutes'");
+      expect((await get(cookie)).body.run.status).toBe("stopped");
+      await pool.query("update lab_runs set status = 'passed'");
+      expect((await get(cookie)).body.run.status).toBe("passed");
+    });
+
+    it("long messages are cut to 300 characters", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      expect((await put(token, { version: 1, status: "failed", checks: [check(0, { ok: false, message: "x".repeat(1500) })] })).status).toBe(204);
+      expect((await get(cookie)).body.run.checks[0].message).toHaveLength(300);
+      expect((await put(token, { version: 1, status: "failed", checks: [check(0, { ok: false, message: "x".repeat(2001) })] })).status).toBe(400);
+    });
+
+    it("runs never touch passes", async () => {
+      const { cookie, id } = await signUp();
+      const token = await linkDevice(cookie);
+      await savePass(db, id, slug, 1);
+      const before = (await pool.query("select * from lab_passes")).rows;
+      await put(token, { version: 1, status: "running", checks: [] });
+      await put(token, { version: 1, status: "failed", checks: [check(0, { ok: false, message: "nope" })] });
+      expect((await pool.query("select * from lab_passes")).rows).toEqual(before);
+    });
+
+    it("removing the computer removes its run", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await put(token, { version: 1, status: "running", checks: [] });
+      const id = (await request(app).get("/api/v1/lab/devices").set("Cookie", cookie)).body.devices[0].id as string;
+      await request(app).delete(`/api/v1/lab/devices/${id}`).set("Cookie", cookie);
+      expect((await pool.query("select 1 from lab_runs")).rowCount).toBe(0);
     });
   });
 });
