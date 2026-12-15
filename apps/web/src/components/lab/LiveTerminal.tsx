@@ -9,7 +9,7 @@ import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { CommandBox } from "./CommandBox";
-import { paneFor, pollDelay, rowsFor, summaryFor, type LiveRun, type Pane, type Row } from "./liveRun";
+import { paneFor, pollDelay, rowsFor, shouldRefresh, summaryFor, type LiveRun, type Pane, type Row } from "./liveRun";
 
 const PANES: Pane[] = ["run", "running", "result"];
 
@@ -81,12 +81,12 @@ export function LiveTerminal({
     }
 
     function apply(next: LiveRun | null) {
-      const before = latest.current?.status;
+      const before = latest.current;
       latest.current = next;
       setRun(next);
       setNow(Date.now());
       // The pass is saved before the run says "passed", so a refresh now shows the Passed tag.
-      if (before === "running" && next?.status === "passed") router.refresh();
+      if (shouldRefresh(before, next)) router.refresh();
     }
 
     async function tick() {

@@ -42,3 +42,13 @@ export function pollDelay(run: LiveRun | null, visible: boolean): number | null 
   if (!visible) return null;
   return run?.status === "running" ? 1000 : 3000;
 }
+
+/**
+ * Whether the page should refresh to show the saved pass. The pass is saved before a run says "passed",
+ * and a fast run can start and finish between two polls, so any new "passed" run counts, not only the
+ * running-to-passed step.
+ */
+export function shouldRefresh(prev: LiveRun | null, next: LiveRun | null): boolean {
+  if (next?.status !== "passed") return false;
+  return prev?.status !== "passed" || prev.updatedAt !== next.updatedAt;
+}

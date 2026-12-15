@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Interrupted } from "./confirm.ts";
 import { runCheck, type CheckDeps } from "./check.ts";
 import { readConfig, writeConfig } from "./config.ts";
@@ -371,6 +371,24 @@ describe("check, live run reports", () => {
     const { deps } = setup({ token: true });
     expect(await runCheck({ slug: "01-health-check", start: "node server.mjs", noSave: false, dir: brokenProject() }, deps)).toBe(1);
     expect(status(api.runs().at(-1)!)).toBe("failed");
+    expect(api.passes()).toHaveLength(0);
+  }, 60000);
+
+  it("Ctrl+C during the checks reports the run as stopped and saves nothing", async () => {
+    api = await fakeApi({ passStatus: 201 });
+    const { deps } = setup({ token: true });
+    // Answers the readiness probe at once, then hangs, so the run is still going when it is stopped.
+    const d = folder();
+    fs.writeFileSync(
+      path.join(d, "server.mjs"),
+      "import http from \"node:http\";\nlet n = 0;\nhttp.createServer((q, r) => { if (n++ === 0) return r.end(\"{}\"); setTimeout(() => r.end(\"{}\"), 30000); }).listen(Number(process.env.PORT));\n",
+    );
+    const stop = new AbortController();
+    const done = runCheck({ slug: "01-health-check", start: "node server.mjs", noSave: false, dir: d }, { ...deps, signal: stop.signal });
+    await vi.waitFor(() => expect(api.runs().length).toBeGreaterThan(0), { timeout: 20000 });
+    stop.abort();
+    expect(await done).toBe(130);
+    expect(status(api.runs().at(-1)!)).toBe("stopped");
     expect(api.passes()).toHaveLength(0);
   }, 60000);
 

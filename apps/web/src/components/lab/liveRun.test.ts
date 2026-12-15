@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paneFor, pollDelay, rowsFor, summaryFor, type LiveRun } from "./liveRun";
+import { paneFor, pollDelay, rowsFor, shouldRefresh, summaryFor, type LiveRun } from "./liveRun";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -80,5 +80,26 @@ describe("pollDelay", () => {
   it("polls every 3 seconds otherwise", () => {
     expect(pollDelay(run("passed", MIN), true)).toBe(3000);
     expect(pollDelay(null, true)).toBe(3000);
+  });
+});
+
+describe("shouldRefresh", () => {
+  it("refreshes when a run goes from running to passed", () => {
+    expect(shouldRefresh(run("running", 2_000), run("passed", 0))).toBe(true);
+  });
+  it("refreshes when a passed run shows up that the page never saw running (a fast run between two polls)", () => {
+    expect(shouldRefresh(null, run("passed", 0))).toBe(true);
+    expect(shouldRefresh(run("failed", MIN), run("passed", 0))).toBe(true);
+  });
+  it("refreshes for a new passed run after an earlier passed one, not for the same one again", () => {
+    const first = run("passed", 5 * MIN);
+    expect(shouldRefresh(first, run("passed", 0))).toBe(true);
+    expect(shouldRefresh(first, { ...first })).toBe(false);
+  });
+  it("does not refresh for runs that have not passed", () => {
+    expect(shouldRefresh(null, null)).toBe(false);
+    expect(shouldRefresh(null, run("running", 0))).toBe(false);
+    expect(shouldRefresh(run("running", 2_000), run("failed", 0))).toBe(false);
+    expect(shouldRefresh(run("running", 2_000), run("stopped", 0))).toBe(false);
   });
 });
