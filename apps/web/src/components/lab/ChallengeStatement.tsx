@@ -3,8 +3,9 @@ import type { Challenge } from "@backstack/challenges";
 import { Tag } from "@/components/ui/Tag";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { t, type Lang } from "@/lib/i18n";
-import { CommandBox } from "./CommandBox";
+import { LiveTerminal } from "./LiveTerminal";
 import { Hints } from "./Hints";
+import type { LiveRun } from "./liveRun";
 import { formatDate, stepLine } from "./steps";
 
 type TrackChoice = "node" | "python" | null;
@@ -67,12 +68,18 @@ export function ChallengeStatement({
   challenge: c,
   track,
   passedAt,
+  deviceName,
+  initialRun,
 }: {
   lang: Lang;
   challenge: Challenge;
   track: TrackChoice;
   /** ISO date of the learner's first pass, or null. */
   passedAt: string | null;
+  /** The first linked computer's name, or null when none is linked. */
+  deviceName: string | null;
+  /** The learner's latest run of this challenge, or null. */
+  initialRun: LiveRun | null;
 }) {
   return (
     <article className="mx-auto max-w-[68ch]">
@@ -121,7 +128,14 @@ export function ChallengeStatement({
       <h2 className={heading}>{t(lang, "lab.commandTitle")}</h2>
       <p className="mt-1.5 text-sm text-muted">{t(lang, "lab.commandLead")}</p>
       <div className="mt-3">
-        <CommandBox lang={lang} command={`npx backstack-lab check ${c.slug}`} />
+        <LiveTerminal
+          lang={lang}
+          slug={c.slug}
+          stepNames={c.steps.map((step) => step.name)}
+          command={`npx backstack-lab check ${c.slug}`}
+          deviceName={deviceName}
+          initialRun={initialRun}
+        />
       </div>
       {passedAt ? (
         <p role="status" className="mt-4 rounded-lg border border-accent px-4 py-3 text-sm text-accent-text">

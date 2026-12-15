@@ -64,3 +64,4 @@ The challenge page gets a terminal window, in the style of the home page's slidi
 - `--no-save` also turns the live reports off, since it means "don't talk to my account".
 - The "before any run" example is a static, labelled list of the real check names, not an animation.
 - A run abandoned for 2 minutes is shown as stopped.
+- A finished run is shown as a result only for 10 minutes; after that the window goes back to the command, with a one-line "Last run" summary.

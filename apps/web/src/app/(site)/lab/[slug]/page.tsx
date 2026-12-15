@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getChallenge } from "@backstack/challenges";
 import { getPrefs } from "@/lib/prefsServer";
 import { getSession, getTrack } from "@/lib/session";
-import { getLabPasses } from "@/lib/lab";
+import { getLabDevices, getLabPasses, getLabRun } from "@/lib/lab";
 import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
 import { t } from "@/lib/i18n";
 import { WakingUp } from "@/components/WakingUp";
@@ -24,7 +24,8 @@ export default async function LabChallengePage({ params }: { params: Promise<{ s
   const challenge = getChallenge(slug);
   if (!challenge) notFound();
 
-  const [{ lang }, track, passes] = await Promise.all([getPrefs(), getTrack(), getLabPasses()]);
+  const [{ lang }, track, passes, devices, initialRun] = await Promise.all([getPrefs(), getTrack(), getLabPasses(), getLabDevices(), getLabRun(slug)]);
+  const deviceName = devices.status === "ok" ? (devices.items[0]?.name ?? null) : null;
   const passedAt = passes.status === "ok" ? (passes.items.find((p) => p.challenge === slug)?.passedAt ?? null) : null;
 
   return (
@@ -38,7 +39,14 @@ export default async function LabChallengePage({ params }: { params: Promise<{ s
           {t(lang, "lab.passesUnavailable")}
         </p>
       ) : null}
-      <ChallengeStatement lang={lang} challenge={challenge} track={track === "unavailable" ? null : track} passedAt={passedAt} />
+      <ChallengeStatement
+        lang={lang}
+        challenge={challenge}
+        track={track === "unavailable" ? null : track}
+        passedAt={passedAt}
+        deviceName={deviceName}
+        initialRun={initialRun}
+      />
     </div>
   );
 }

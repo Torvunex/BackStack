@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { serverGet } from "./session";
 import type { LabDevice } from "@/components/lab/Devices";
+import type { LiveRun } from "@/components/lab/liveRun";
 
 export interface LabPass {
   challenge: string;
@@ -20,4 +21,10 @@ export const getLabPasses = cache(async (): Promise<LabResult<LabPass>> => {
 export const getLabDevices = cache(async (): Promise<LabResult<LabDevice>> => {
   const r = await serverGet<{ devices: LabDevice[] }>("/api/v1/lab/devices");
   return r.kind === "ok" ? { status: "ok", items: r.data.devices ?? [] } : { status: "unavailable" };
+});
+
+/** The learner's latest run of a challenge, or null (no run, signed out, or the API did not answer). */
+export const getLabRun = cache(async (slug: string): Promise<LiveRun | null> => {
+  const r = await serverGet<{ run: LiveRun | null }>(`/api/v1/lab/runs/${encodeURIComponent(slug)}`);
+  return r.kind === "ok" ? (r.data.run ?? null) : null;
 });
