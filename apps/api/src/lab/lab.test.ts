@@ -342,7 +342,9 @@ describe("lab", () => {
       const { cookie } = await signUp();
       const res = await get(cookie);
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ run: null });
+      expect(res.body.run).toBeNull();
+      // The page judges how old a run is by this clock, not by the learner's.
+      expect(Math.abs(Date.parse(res.body.now) - Date.now())).toBeLessThan(5000);
     });
 
     it("two PUTs leave one row holding the latest state", async () => {
@@ -374,7 +376,7 @@ describe("lab", () => {
       const a = await signUp();
       const b = await signUp(other);
       await put(await linkDevice(a.cookie), { version: 1, status: "running", checks: [] });
-      expect((await get(b.cookie)).body).toEqual({ run: null });
+      expect((await get(b.cookie)).body.run).toBeNull();
       expect((await request(app).get(`/api/v1/lab/runs/${slug}`)).status).toBe(401);
       expect((await get(a.cookie, "99-nope")).status).toBe(404);
     });
@@ -394,6 +396,17 @@ describe("lab", () => {
       expect((await put(token, { version: 1, status: "failed", checks: [check(0, { ok: false, message: "x".repeat(1500) })] })).status).toBe(204);
       expect((await get(cookie)).body.run.checks[0].message).toHaveLength(300);
       expect((await put(token, { version: 1, status: "failed", checks: [check(0, { ok: false, message: "x".repeat(2001) })] })).status).toBe(400);
+    });
+
+    it("messages with control characters or a split emoji are stored cleanly, not a 500", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      const message = "bad\u0000byte " + "x".repeat(285) + "😀😀";
+      expect((await put(token, { version: 1, status: "failed", checks: [check(0, { ok: false, message })] })).status).toBe(204);
+      const stored = (await get(cookie)).body.run.checks[0].message as string;
+      expect(stored).not.toContain("\u0000");
+      expect(stored).not.toMatch(/[\uD800-\uDFFF]/u);
+      expect(Array.from(stored).length).toBeLessThanOrEqual(300);
     });
 
     it("runs never touch passes", async () => {

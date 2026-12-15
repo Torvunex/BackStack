@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { fakeApi } from "./fakeApi.ts";
-import { createRunReporter } from "./liveRun.ts";
+import { checksThatRan, createRunReporter } from "./liveRun.ts";
 
 let api: Awaited<ReturnType<typeof fakeApi>>;
 afterEach(async () => {
@@ -74,5 +74,41 @@ describe("createRunReporter", () => {
     r.update("failed", [{ name: "step 0", ok: false, message: "x".repeat(900) }]);
     await r.done();
     expect((api.runs()[0]!.body as { checks: { message: string }[] }).checks[0]!.message).toHaveLength(300);
+  });
+});
+
+describe("createRunReporter, end of run", () => {
+  it("done() waits at most one timeout in total, even with a state still pending behind a slow request", async () => {
+    api = await fakeApi({ runDelayMs: 800 });
+    const r = reporter({ timeoutMs: 200 });
+    const started = Date.now();
+    r.update("running", checks(0));
+    await new Promise((res) => setTimeout(res, 30));
+    r.update("passed", checks(2));
+    await r.done();
+    expect(Date.now() - started).toBeLessThan(380);
+  });
+
+  it("sends messages that Postgres can store: no control characters, no split emoji", async () => {
+    api = await fakeApi();
+    const r = reporter();
+    r.update("failed", [{ name: "step 0", ok: false, message: "bad\u0000byte " + "x".repeat(283) + "😀😀" }]);
+    await r.done();
+    const message = (api.runs()[0]!.body as { checks: { message: string }[] }).checks[0]!.message;
+    expect(message).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
+    expect(message).not.toMatch(/[\uD800-\uDFFF]/u); // only a lone surrogate matches with the u flag
+    expect(Array.from(message).length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe("checksThatRan", () => {
+  const c = (name: string, message = "") => ({ name, ok: message === "", message });
+  it("keeps everything when the run was not stopped", () => {
+    const all = [c("a"), c("b", "got 500"), c("c", "skipped: an earlier check failed")];
+    expect(checksThatRan(all)).toEqual(all);
+  });
+  it("cuts at the first check that never ran, dropping the skipped rows after it, so names stay a prefix of the steps", () => {
+    const all = [c("a"), c("b", "stopped before this check ran"), c("c", "skipped: an earlier check failed"), c("d", "skipped: an earlier check failed")];
+    expect(checksThatRan(all).map((x) => x.name)).toEqual(["a"]);
   });
 });

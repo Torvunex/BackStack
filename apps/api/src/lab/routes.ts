@@ -38,7 +38,11 @@ const runBody = z.object({
         name: z.string().max(200),
         ok: z.boolean(),
         // Cut, not refused: a long message is still a real result.
-        message: z.string().max(2000).transform((m) => m.slice(0, MAX_MESSAGE)),
+        message: z
+          .string()
+          .max(2000)
+          // Postgres jsonb refuses NUL and lone surrogates: clean them, and cut by characters so an emoji is never split.
+          .transform((m) => Array.from(m.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")).slice(0, MAX_MESSAGE).join("")),
       }),
     )
     .max(30),
@@ -179,7 +183,8 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
     const slug = String(req.params.challenge);
     if (!challengeBySlug.has(slug)) return res.status(404).json({ error: "Not found" });
     try {
-      res.json({ run: await getRun(db, req.user!.id, slug) });
+      // `now` lets the page judge a run's age by this clock, not the learner's.
+      res.json({ run: await getRun(db, req.user!.id, slug), now: new Date().toISOString() });
     } catch (e) {
       next(e);
     }

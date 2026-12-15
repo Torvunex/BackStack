@@ -51,6 +51,7 @@ export function LiveTerminal({
   command,
   deviceName,
   initialRun,
+  serverNow,
 }: {
   lang: Lang;
   slug: string;
@@ -59,10 +60,12 @@ export function LiveTerminal({
   /** The first linked computer's name, or null when none is linked. */
   deviceName: string | null;
   initialRun: LiveRun | null;
+  /** The API's clock (ms) when initialRun was read. The server render and the browser start from the same value, so they agree. */
+  serverNow: number;
 }) {
   const router = useRouter();
   const [run, setRun] = useState<LiveRun | null>(initialRun);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(serverNow);
   const latest = useRef<LiveRun | null>(initialRun);
 
   useEffect(() => {
@@ -80,11 +83,11 @@ export function LiveTerminal({
       timer = setTimeout(tick, delay);
     }
 
-    function apply(next: LiveRun | null) {
+    function apply(next: LiveRun | null, apiNow: number) {
       const before = latest.current;
       latest.current = next;
       setRun(next);
-      setNow(Date.now());
+      setNow(apiNow);
       // The pass is saved before the run says "passed", so a refresh now shows the Passed tag.
       if (shouldRefresh(before, next)) router.refresh();
     }
@@ -93,8 +96,11 @@ export function LiveTerminal({
       controller?.abort();
       controller = new AbortController();
       try {
-        const res = await apiRequest<{ run: LiveRun | null }>(`/api/v1/lab/runs/${encodeURIComponent(slug)}`, { method: "GET", signal: controller.signal });
-        if (!stopped && res.ok && res.data) apply(res.data.run);
+        const res = await apiRequest<{ run: LiveRun | null; now?: string }>(`/api/v1/lab/runs/${encodeURIComponent(slug)}`, { method: "GET", signal: controller.signal });
+        if (!stopped && res.ok && res.data) {
+          const apiNow = Date.parse(res.data.now ?? "");
+          apply(res.data.run, Number.isNaN(apiNow) ? Date.now() : apiNow);
+        }
       } catch {
         // Keep the last state; the next tick tries again.
       }

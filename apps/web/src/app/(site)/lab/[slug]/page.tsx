@@ -24,7 +24,7 @@ export default async function LabChallengePage({ params }: { params: Promise<{ s
   const challenge = getChallenge(slug);
   if (!challenge) notFound();
 
-  const [{ lang }, track, passes, devices, initialRun] = await Promise.all([getPrefs(), getTrack(), getLabPasses(), getLabDevices(), getLabRun(slug)]);
+  const [{ lang }, track, passes, devices, labRun] = await Promise.all([getPrefs(), getTrack(), getLabPasses(), getLabDevices(), getLabRun(slug)]);
   const deviceName = devices.status === "ok" ? (devices.items[0]?.name ?? null) : null;
   const passedAt = passes.status === "ok" ? (passes.items.find((p) => p.challenge === slug)?.passedAt ?? null) : null;
 
@@ -45,7 +45,8 @@ export default async function LabChallengePage({ params }: { params: Promise<{ s
         track={track === "unavailable" ? null : track}
         passedAt={passedAt}
         deviceName={deviceName}
-        initialRun={initialRun}
+        initialRun={labRun.run}
+        initialNow={labRun.now}
       />
     </div>
   );

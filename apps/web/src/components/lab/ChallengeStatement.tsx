@@ -70,6 +70,7 @@ export function ChallengeStatement({
   passedAt,
   deviceName,
   initialRun,
+  initialNow,
 }: {
   lang: Lang;
   challenge: Challenge;
@@ -80,6 +81,8 @@ export function ChallengeStatement({
   deviceName: string | null;
   /** The learner's latest run of this challenge, or null. */
   initialRun: LiveRun | null;
+  /** The API's clock when the run was read (ms). */
+  initialNow: number;
 }) {
   return (
     <article className="mx-auto max-w-[68ch]">
@@ -135,6 +138,7 @@ export function ChallengeStatement({
           command={`npx backstack-lab check ${c.slug}`}
           deviceName={deviceName}
           initialRun={initialRun}
+          serverNow={initialNow}
         />
       </div>
       {passedAt ? (

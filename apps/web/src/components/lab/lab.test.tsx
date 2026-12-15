@@ -83,7 +83,7 @@ describe("stepLine", () => {
 
 describe("ChallengeStatement", () => {
   const render = (slug: string, track: "node" | "python" | null = null, passedAt: string | null = null) =>
-    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={track} passedAt={passedAt} deviceName={null} initialRun={null} />);
+    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={track} passedAt={passedAt} deviceName={null} initialRun={null} initialNow={Date.now()} />);
 
   it("01 shows the steps, the command and starter code, and no Lab database box", () => {
     const html = render("01-health-check");
@@ -185,8 +185,8 @@ describe("ChallengeStatement live window", () => {
     startedAt: updatedAt,
     updatedAt,
   });
-  const render = (deviceName: string | null, initialRun: ReturnType<typeof live> | null) =>
-    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={null} passedAt={null} deviceName={deviceName} initialRun={initialRun} />);
+  const render = (deviceName: string | null, initialRun: ReturnType<typeof live> | null, initialNow = Date.now()) =>
+    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={null} passedAt={null} deviceName={deviceName} initialRun={initialRun} initialNow={initialNow} />);
 
   it("without a linked computer it explains the first pass and labels the list Example", () => {
     const html = render(null, null);
@@ -221,5 +221,13 @@ describe("ChallengeStatement live window", () => {
     const old = new Date(Date.now() - 30 * 60_000).toISOString();
     const html = render("Rafi's laptop", live("failed", [{ name: names[0]!, ok: false, message: "x" }], old));
     expect(html).toContain("Last run");
+  });
+  it("judges a run's age by the server clock, so a wrong clock on the learner's computer changes nothing", () => {
+    const finished = "2020-01-01T00:00:00.000Z";
+    const checks = names.map((name) => ({ name, ok: true, message: "" }));
+    // The browser's clock says it is years later, but the server saw the run end one minute ago.
+    const html = render("Rafi's laptop", live("passed", checks, finished), Date.parse(finished) + 60_000);
+    expect(html).toMatch(/aria-label="Result"(?! inert)/); // the Result pane is the live one
+    expect(html).not.toContain("Last run");
   });
 });

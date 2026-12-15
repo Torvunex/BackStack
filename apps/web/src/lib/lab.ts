@@ -23,8 +23,10 @@ export const getLabDevices = cache(async (): Promise<LabResult<LabDevice>> => {
   return r.kind === "ok" ? { status: "ok", items: r.data.devices ?? [] } : { status: "unavailable" };
 });
 
-/** The learner's latest run of a challenge, or null (no run, signed out, or the API did not answer). */
-export const getLabRun = cache(async (slug: string): Promise<LiveRun | null> => {
-  const r = await serverGet<{ run: LiveRun | null }>(`/api/v1/lab/runs/${encodeURIComponent(slug)}`);
-  return r.kind === "ok" ? (r.data.run ?? null) : null;
+/** The learner's latest run of a challenge (or null) and the API's clock, so ages are judged by one clock. */
+export const getLabRun = cache(async (slug: string): Promise<{ run: LiveRun | null; now: number }> => {
+  const r = await serverGet<{ run: LiveRun | null; now?: string }>(`/api/v1/lab/runs/${encodeURIComponent(slug)}`);
+  if (r.kind !== "ok") return { run: null, now: Date.now() };
+  const now = r.data.now ? Date.parse(r.data.now) : NaN;
+  return { run: r.data.run ?? null, now: Number.isNaN(now) ? Date.now() : now };
 });

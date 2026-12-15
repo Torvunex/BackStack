@@ -6,6 +6,21 @@ export type LiveCheck = { name: string; ok: boolean; message: string };
 
 const MAX_MESSAGE = 300;
 
+/** What the API can store: no control characters (Postgres jsonb refuses NUL), cut by characters so an emoji is never split. */
+function clean(message: string): string {
+  return Array.from(message.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, ""))
+    .slice(0, MAX_MESSAGE)
+    .join("");
+}
+
+const NEVER_RAN = "stopped before this check ran";
+
+/** The checks that really ran: everything before the first one the engine never started. Later rows only say "skipped". */
+export function checksThatRan<T extends { message: string }>(checks: T[]): T[] {
+  const i = checks.findIndex((c) => c.message.startsWith(NEVER_RAN));
+  return i === -1 ? checks : checks.slice(0, i);
+}
+
 export function createRunReporter(opts: {
   apiBase: string;
   token: string;
@@ -23,8 +38,12 @@ export function createRunReporter(opts: {
   let pending: { status: LiveStatus; checks: LiveCheck[] } | null = null;
   let sending: Promise<void> | null = null;
   let givenUp = false;
+  let inflight: AbortController | undefined;
+  const timeoutMs = opts.timeoutMs ?? 3000;
 
   async function send(state: { status: LiveStatus; checks: LiveCheck[] }): Promise<void> {
+    const controller = (inflight = new AbortController());
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(url, {
         method: "PUT",
@@ -32,14 +51,16 @@ export function createRunReporter(opts: {
         body: JSON.stringify({
           version: opts.version,
           status: state.status,
-          checks: state.checks.map((c) => ({ name: c.name, ok: c.ok, message: c.message.slice(0, MAX_MESSAGE) })),
+          checks: state.checks.map((c) => ({ name: c.name, ok: c.ok, message: clean(c.message) })),
         }),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 3000),
+        signal: controller.signal,
       });
       // Old API, unlinked computer, rate limit: all mean "stop trying", not "tell the learner".
       if (!res.ok) givenUp = true;
     } catch {
       givenUp = true;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -60,7 +81,18 @@ export function createRunReporter(opts: {
       sending ??= pump();
     },
     async done() {
-      while (sending) await sending;
+      if (!sending) return;
+      // One overall deadline: whatever is still in flight or waiting is given up on, so the end of a run never waits twice.
+      const deadline = setTimeout(() => {
+        givenUp = true;
+        pending = null;
+        inflight?.abort();
+      }, timeoutMs);
+      try {
+        while (sending) await sending;
+      } finally {
+        clearTimeout(deadline);
+      }
     },
   };
 }

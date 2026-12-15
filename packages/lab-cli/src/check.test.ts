@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { getChallenge } from "@backstack/challenges";
 import { Interrupted } from "./confirm.ts";
 import { runCheck, type CheckDeps } from "./check.ts";
 import { readConfig, writeConfig } from "./config.ts";
@@ -390,6 +391,28 @@ describe("check, live run reports", () => {
     expect(await done).toBe(130);
     expect(status(api.runs().at(-1)!)).toBe("stopped");
     expect(api.passes()).toHaveLength(0);
+  }, 60000);
+
+  it("Ctrl+C in a longer run reports only the checks that ran, in order, so the API accepts it", async () => {
+    api = await fakeApi({ passStatus: 201 });
+    const { deps } = setup({ token: true });
+    const d = folder();
+    // Probe, then the first check passes, then every request hangs.
+    fs.writeFileSync(
+      path.join(d, "server.mjs"),
+      "import http from \"node:http\";\nlet n = 0;\nhttp.createServer((q, r) => { n++; r.setHeader(\"content-type\", \"application/json\"); if (n === 1) return r.end(\"{}\"); if (n === 2) { r.statusCode = 201; return r.end(JSON.stringify({ title: \"Buy milk\", id: 1 })); } setTimeout(() => r.end(\"{}\"), 30000); }).listen(Number(process.env.PORT));\n",
+    );
+    const stop = new AbortController();
+    const done = runCheck({ slug: "03-validate-input", start: "node server.mjs", noSave: false, dir: d }, { ...deps, signal: stop.signal });
+    await vi.waitFor(() => expect(api.runs().some((r) => checkCount(r) >= 1)).toBe(true), { timeout: 20000 });
+    stop.abort();
+    expect(await done).toBe(130);
+    const stepNames = getChallenge("03-validate-input")!.steps.map((x) => x.name);
+    for (const r of api.runs()) {
+      const names = (r.body as { checks: { name: string }[] }).checks.map((c) => c.name);
+      expect(names).toEqual(stepNames.slice(0, names.length));
+    }
+    expect(status(api.runs().at(-1)!)).toBe("stopped");
   }, 60000);
 
   it("a computer that is not linked sends no run updates", async () => {

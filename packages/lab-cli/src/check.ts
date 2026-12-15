@@ -4,7 +4,7 @@ import { readConfig, tokenFor, update } from "./config.ts";
 import { httpTransport } from "./httpTransport.ts";
 import { databaseKey, describeDb, prepareLabDb, readLabDatabaseUrl, sameDatabase, sqlTransport } from "./labDb.ts";
 import { linkComputer } from "./link.ts";
-import { createRunReporter, type LiveCheck } from "./liveRun.ts";
+import { checksThatRan, createRunReporter, type LiveCheck } from "./liveRun.ts";
 import { formatCheck, summaryLine } from "./output.ts";
 import { detectStart, freePort, ServerStartError, startServer, type RunningServer } from "./server.ts";
 
@@ -201,7 +201,7 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
     if (signal?.aborted) {
       for (const c of ran) out(formatCheck(c, deps.color));
       out("Stopped.");
-      live?.update("stopped", ran);
+      live?.update("stopped", checksThatRan(result.checks));
       await live?.done();
       return EXIT_INTERRUPTED;
     }
