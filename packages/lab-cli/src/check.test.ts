@@ -177,7 +177,8 @@ describe("check, no database", () => {
     const code = await runCheck({ slug: "01-health-check", start: "node server.mjs", noSave: false, dir: brokenProject() }, deps);
     expect(code).toBe(1);
     expect(lines.some((l) => l.startsWith("FAIL "))).toBe(true);
-    expect(api.seen).toHaveLength(0);
+    // A linked computer reports the failed run to the challenge page, but never saves a pass.
+    expect(api.passes()).toHaveLength(0);
   }, 60000);
 
   it("a failing check prints its name, what was sent and what came back", async () => {
@@ -346,4 +347,59 @@ describe("check, database challenges", () => {
     await runCheck({ slug: "05-persist-notes", start: "x", noSave: false, dir: folder() }, second.deps);
     expect(second.questions).toEqual([]);
   });
+});
+
+describe("check, live run reports", () => {
+  const status = (s: { body: unknown }) => (s.body as { status: string }).status;
+  const checkCount = (s: { body: unknown }) => (s.body as { checks: unknown[] }).checks.length;
+
+  it("a linked computer reports running, each check, then passed after the pass is saved", async () => {
+    api = await fakeApi({ passStatus: 201 });
+    const { deps } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    const runs = api.runs();
+    expect(runs[0]).toMatchObject({ auth: "Bearer stored-token", url: "/api/v1/lab/runs/01-health-check", body: { version: 1, status: "running", checks: [] } });
+    expect(runs.map(status).slice(0, -1).every((s) => s === "running")).toBe(true);
+    expect(status(runs.at(-1)!)).toBe("passed");
+    const counts = runs.map(checkCount);
+    expect(counts).toEqual([...counts].sort((a, b) => a - b));
+    expect(api.seen.indexOf(runs.at(-1)!)).toBeGreaterThan(api.seen.indexOf(api.passes()[0]!));
+  }, 60000);
+
+  it("a failing run ends as failed and saves nothing", async () => {
+    api = await fakeApi();
+    const { deps } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", start: "node server.mjs", noSave: false, dir: brokenProject() }, deps)).toBe(1);
+    expect(status(api.runs().at(-1)!)).toBe("failed");
+    expect(api.passes()).toHaveLength(0);
+  }, 60000);
+
+  it("a computer that is not linked sends no run updates", async () => {
+    api = await fakeApi();
+    const { deps } = setup({ answers: ["n"] });
+    await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps);
+    expect(api.runs()).toHaveLength(0);
+  }, 60000);
+
+  it("--no-save sends no run updates", async () => {
+    api = await fakeApi();
+    const { deps } = setup({ token: true });
+    await runCheck({ slug: "01-health-check", noSave: true, dir: projectWithReference() }, deps);
+    expect(api.runs()).toHaveLength(0);
+  }, 60000);
+
+  it("a broken run route changes nothing the learner sees", async () => {
+    api = await fakeApi({ passStatus: 201 });
+    const good = setup({ token: true });
+    const goodCode = await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, good.deps);
+    await api.close();
+    api = await fakeApi({ passStatus: 201, runStatus: 500 });
+    const bad = setup({ token: true });
+    const badCode = await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, bad.deps);
+    expect(badCode).toBe(goodCode);
+    // The checker invents a random path on every run; everything else must be identical.
+    const same = (ls: string[]) => ls.map((l) => l.replace(/no-such-path-\w+/g, "no-such-path-x"));
+    expect(same(bad.lines)).toEqual(same(good.lines));
+    expect(api.runs()).toHaveLength(1);
+  }, 90000);
 });

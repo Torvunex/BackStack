@@ -4,6 +4,7 @@ import { readConfig, tokenFor, update } from "./config.ts";
 import { httpTransport } from "./httpTransport.ts";
 import { databaseKey, describeDb, prepareLabDb, readLabDatabaseUrl, sameDatabase, sqlTransport } from "./labDb.ts";
 import { linkComputer } from "./link.ts";
+import { createRunReporter, type LiveCheck } from "./liveRun.ts";
 import { formatCheck, summaryLine } from "./output.ts";
 import { detectStart, freePort, ServerStartError, startServer, type RunningServer } from "./server.ts";
 
@@ -179,13 +180,29 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
     return EXIT_SETUP;
   }
 
+  // A linked computer also tells the challenge page how the run is going, so it can show the checks live.
+  // --no-save means "do not talk to my account", so it turns this off too.
+  const liveToken = args.noSave ? undefined : tokenFor(readConfig(deps.configDir), deps.apiBase);
+  const live = liveToken ? createRunReporter({ apiBase: deps.apiBase, token: liveToken, challenge: ch.slug, version: ch.version }) : undefined;
+  let reported: LiveCheck[] = [];
+  live?.update("running", []);
+
   let passed = false;
   try {
-    const result = await runChallenge(ch, { http: httpTransport(server.baseUrl), ...(sql ? { sql } : {}) }, { ...(signal ? { signal } : {}) });
+    const result = await runChallenge(
+      ch,
+      { http: httpTransport(server.baseUrl), ...(sql ? { sql } : {}) },
+      {
+        ...(signal ? { signal } : {}),
+        onCheck: (check) => live?.update("running", (reported = [...reported, check])),
+      },
+    );
     const ran = result.checks.filter((c) => !c.message.startsWith("stopped before this check ran"));
     if (signal?.aborted) {
       for (const c of ran) out(formatCheck(c, deps.color));
       out("Stopped.");
+      live?.update("stopped", ran);
+      await live?.done();
       return EXIT_INTERRUPTED;
     }
     for (const c of result.checks) out(formatCheck(c, deps.color));
@@ -202,7 +219,11 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
     await server.stop();
   }
 
+  if (!passed) live?.update("failed", reported);
   if (passed && !args.noSave) await savePassSafely(ch, deps);
+  // "passed" goes last, after the pass is saved, so the page finds the pass when it refreshes.
+  if (passed) live?.update("passed", reported);
+  await live?.done();
   return passed ? EXIT_OK : EXIT_FAILED;
 }
 
