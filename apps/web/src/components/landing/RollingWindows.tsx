@@ -1,7 +1,7 @@
 "use client";
 // "The whole course, live": small windows ride a slow, tilted ring around the BackStack
 // logo. Cards at the back shrink, dim and blur; the front ones are sharp and usable.
-// Pointing at the ring (or tabbing into it) stops it. With reduced motion it stands still.
+// It keeps turning under the pointer; tabbing into it with the keyboard stops it. With reduced motion it stands still.
 // The numbers come from courseStats() (lib/courseStats.ts), counted when the site builds.
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
@@ -9,14 +9,14 @@ import type { CourseStats } from "@/lib/courseStats";
 import { LogoMark } from "./HomeNav";
 import { NumberCard, ProgressCard, StatusCard, StepsCard, ThemeCard, ToastCard } from "./OrbitCards";
 
-const SPEED = 0.00009; // radians per millisecond: one turn takes about 70 seconds
+const SPEED = 0.0002; // radians per millisecond: one turn takes about 31 seconds
 
 export function RollingWindows({ stats }: { stats: CourseStats }) {
   const reduce = useReducedMotion();
   const ring = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
   const [seen, setSeen] = useState(false); // numbers roll up the first time the ring shows
-  const held = useRef(false); // pointer or keyboard focus is on the ring
+  const held = useRef(false); // keyboard focus is on the ring
 
   const cards = [
     <NumberCard key="lang" label="Languages" value={stats.languages} start={seen} note={<span className="flex gap-1.5"><Chip>Node.js</Chip><Chip>Python</Chip></span>} />,
@@ -85,20 +85,18 @@ export function RollingWindows({ stats }: { stats: CourseStats }) {
     };
   }, [reduce, inView]);
 
-  const hold = (v: boolean) => () => { held.current = v; };
+  // Only keyboard focus stops the ring; a click on a card must not.
+  const hold = (v: boolean) => (e: React.FocusEvent) => { held.current = v && e.target.matches(":focus-visible"); };
 
   return (
     <section aria-labelledby="live-h" className="overflow-hidden pt-28 text-center md:pt-32">
       <div className="mx-auto max-w-6xl px-5">
         <h2 id="live-h" className="text-[clamp(1.9rem,4vw,2.8rem)] font-semibold tracking-[-0.045em] text-fg">The whole course, live</h2>
         <p className="mx-auto mt-3 max-w-[50ch] leading-relaxed text-muted">
-          Counted from the course itself, so these grow as new lessons and challenges land. Point at the ring to stop it.
-        </p>
+          Counted from the course itself, so these grow as new lessons and challenges land.        </p>
       </div>
       <div
         ref={ring}
-        onPointerEnter={hold(true)}
-        onPointerLeave={hold(false)}
         onFocus={hold(true)}
         onBlur={hold(false)}
         className="relative mx-auto mt-2.5 h-[520px] max-w-[1200px] [perspective:1400px] md:h-[640px]"
