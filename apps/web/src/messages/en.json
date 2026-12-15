@@ -322,5 +322,14 @@
   "lab.linkFailed": "Couldn't link that code. Try again.",
   "waking.title": "Waking up the server…",
   "waking.retry": "Retry",
-  "waking.stillTrying": "Still trying. Press Retry."
+  "waking.stillTrying": "Still trying. Press Retry.",
+  "labPanel.title": "Lab",
+  "labPanel.close": "Close the terminal",
+  "labPanel.open": "Terminal",
+  "labPanel.signIn": "Sign in to see your passes",
+  "labPanel.unavailable": "Couldn't load your passes right now. Try again in a moment.",
+  "labPanel.passedOn": "passed {date}",
+  "labPanel.passedLabel": "Passed:",
+  "labPanel.notPassedLabel": "Not passed yet:",
+  "labPanel.summary": "{done} of {total} passed"
 }

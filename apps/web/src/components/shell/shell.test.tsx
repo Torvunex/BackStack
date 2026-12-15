@@ -41,3 +41,26 @@ describe("AppShell", () => {
     expect(html).toContain("Switch between light and dark");
   });
 });
+
+describe("AppShell Lab panel", () => {
+  const shell = (over: Partial<React.ComponentProps<typeof AppShell>> = {}) =>
+    renderToStaticMarkup(
+      <AppShell lang="en" theme="dark" collapsed={false} searchItems={[]} signedOut={false} labPasses={[]} sidebar={<nav>side</nav>} {...over}><p>page</p></AppShell>,
+    );
+
+  it("adds a Terminal button that controls a closed panel", () => {
+    const html = shell();
+    expect(html).toMatch(/<button[^>]*aria-controls="lab-panel"[^>]*aria-expanded="false"/);
+    expect(html).toContain(">Terminal<");
+    expect(html).toMatch(/<section[^>]*id="lab-panel"[^>]* inert=""/);
+  });
+
+  it("keeps the panel closed on first render, so the server and browser agree", () => {
+    expect(shell()).toContain('data-open="false"');
+  });
+
+  it("still offers the panel to a signed-out visitor, with the sign-in line inside", () => {
+    const html = shell({ signedOut: true, labPasses: null });
+    expect(html).toContain("Sign in to see your passes");
+  });
+});

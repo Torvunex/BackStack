@@ -1,6 +1,7 @@
 import { ViewTransition } from "react";
 import { communityUrl } from "@/lib/community";
 import { listLessonsOrEmpty } from "@/lib/content";
+import { getLabPasses } from "@/lib/lab";
 import { getPrefs } from "@/lib/prefsServer";
 import { toSearchItems, toTrackSearchItems } from "@/lib/search";
 import { getProgress, getSession, getTrack } from "@/lib/session";
@@ -20,7 +21,9 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   ]);
   // Course progress only shows when signed in; skip the extra work otherwise.
   const signedIn = session.status === "signedIn";
-  const [progress, trackChoice] = signedIn ? await Promise.all([getProgress(), getTrack()]) : [null, null];
+  const [progress, trackChoice, labPassResult] = signedIn ? await Promise.all([getProgress(), getTrack(), getLabPasses()]) : [null, null, null];
+  // null = nothing to show (signed out) or the API could not say; the panel tells those apart.
+  const labPasses = labPassResult?.status === "ok" ? labPassResult.items : null;
   const trackLessons = signedIn ? allTrackLessons : [];
   const track = trackChoice === "unavailable" ? null : trackChoice;
   return (
@@ -30,6 +33,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       collapsed={sidebarCollapsed}
       searchItems={[...toSearchItems(lessons), ...toTrackSearchItems(allTrackLessons)]}
       signedOut={session.status === "signedOut"}
+      labPasses={labPasses}
       sidebar={<Sidebar lang={lang} session={session} progress={progress} lessons={lessons} track={track} trackLessons={trackLessons} community={communityUrl()} />}
     >
       {/* Crossfade (the "page" class in globals.css) only for navigations tagged
