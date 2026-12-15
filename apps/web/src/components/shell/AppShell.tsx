@@ -6,11 +6,15 @@ import { PAGE_NAV } from "@/components/ui/Button";
 import { t, type Lang, type Theme } from "@/lib/i18n";
 import { saveSidebarCollapsed } from "@/lib/prefs";
 import type { SearchItem } from "@/lib/search";
+import { LabPanel } from "../lab/LabPanel";
+import type { PanelPass } from "../lab/panel";
 import { Icon, LogoMark } from "../sidebar/parts";
 import { SearchPalette } from "./SearchPalette";
 import { ThemeButton } from "./ThemeButton";
 
 const SIDEBAR_ID = "sidebar";
+const PANEL_ID = "lab-panel";
+const PANEL_KEY = "bs_lab_panel";
 const DESKTOP = "(min-width: 48rem)";
 const FOCUSABLE = 'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -34,6 +38,8 @@ interface Props {
   collapsed: boolean;
   searchItems: SearchItem[];
   signedOut: boolean;
+  /** The learner's Lab passes for the side panel; null when signed out or the API could not say. */
+  labPasses?: PanelPass[] | null;
   sidebar: ReactNode;
   children: ReactNode;
 }
@@ -47,12 +53,14 @@ interface Props {
  * while open, and focus goes back to the menu button afterwards.
  * The motion lives in globals.css (`.shell-*`).
  */
-export function AppShell({ lang, theme, collapsed, searchItems, signedOut, sidebar, children }: Props) {
+export function AppShell({ lang, theme, collapsed, searchItems, signedOut, labPasses = null, sidebar, children }: Props) {
   const [isCollapsed, setIsCollapsed] = useState(collapsed);
   const [open, setOpen] = useState(false);
   const isDesktop = useIsDesktop();
   const drawerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelButtonRef = useRef<HTMLButtonElement>(null);
+  const [panelOpen, setPanelOpen] = useState(false); // closed on the server and first paint; restored below
 
   // Close on navigation (adjusting state during render, not in an effect).
   const pathname = usePathname();
@@ -61,6 +69,32 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, sideb
     setLastPath(pathname);
     setOpen(false);
   }
+
+  // Keep the panel open while moving around the site (this tab only).
+  useEffect(() => {
+    if (sessionStorage.getItem(PANEL_KEY) === "1") setPanelOpen(true);
+  }, []);
+  const setPanel = (v: boolean) => {
+    setPanelOpen(v);
+    sessionStorage.setItem(PANEL_KEY, v ? "1" : "0");
+    // Opening by hand moves focus to the close button (the panel is inert until it renders open).
+    if (v) requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`#${PANEL_ID} button`)?.focus()));
+  };
+
+  // Ctrl+` toggles the panel; Escape closes it (unless something else, like a dialog, took the key).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "`") {
+        e.preventDefault();
+        setPanel(!panelOpen);
+      } else if (e.key === "Escape" && panelOpen && !e.defaultPrevented && !document.activeElement?.closest('[role="dialog"]')) {
+        setPanel(false);
+        panelButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,6 +173,18 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, sideb
         <div className="flex flex-1 justify-end md:justify-center">
           <SearchPalette lang={lang} items={searchItems} signedOut={signedOut} />
         </div>
+        <button
+          ref={panelButtonRef}
+          type="button"
+          aria-controls={PANEL_ID}
+          aria-expanded={panelOpen}
+          onClick={() => setPanel(!panelOpen)}
+          title="Ctrl+`"
+          className="ring-focus flex h-8 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg"
+        >
+          <Icon name="terminal" className="size-4" />
+          <span className="max-sm:sr-only">{t(lang, "labPanel.open")}</span>
+        </button>
         <ThemeButton lang={lang} theme={theme} />
       </header>
 
@@ -161,7 +207,18 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, sideb
         >
           {sidebar}
         </div>
-        <div className="min-w-0">{children}</div>
+        <div className={`min-w-0 md:transition-[padding] md:duration-[450ms] motion-reduce:transition-none ${panelOpen ? "md:pr-[22rem]" : ""}`}>{children}</div>
+        <LabPanel
+          lang={lang}
+          id={PANEL_ID}
+          open={panelOpen}
+          signedOut={signedOut}
+          passes={labPasses}
+          onClose={() => {
+            setPanel(false);
+            panelButtonRef.current?.focus();
+          }}
+        />
       </div>
     </div>
   );
