@@ -16,6 +16,8 @@ export type RunResult = {
   passed: boolean;
 };
 
+export type CheckResult = RunResult["checks"][number];
+
 /** serverFault: the server answered 5xx or dropped the connection, so its own output may explain why. */
 type Outcome = { ok: boolean; message: string; serverFault?: boolean };
 
@@ -165,14 +167,27 @@ async function runSql(step: Extract<Step, { kind: "sql" }>, t: Transport, vars: 
 export async function runChallenge(
   ch: Challenge,
   t: Transport,
-  opts: { signal?: AbortSignal } = {},
+  opts: {
+    signal?: AbortSignal;
+    /** Called once per step, in order, right after its result is known (skipped steps included). */
+    onCheck?: (check: CheckResult, index: number, total: number) => void;
+  } = {},
 ): Promise<RunResult> {
   const vars: Vars = { rand: newRandomToken() };
   const checks: RunResult["checks"] = [];
   let failed = false;
-  for (const step of ch.steps) {
+  const report = (check: CheckResult, index: number) => {
+    try {
+      opts.onCheck?.(check, index, ch.steps.length);
+    } catch {
+      // A broken listener must never change the result of a check.
+    }
+  };
+  for (const [index, step] of ch.steps.entries()) {
     if (failed) {
-      checks.push({ name: step.name, ok: false, message: SKIPPED });
+      const skipped = { name: step.name, ok: false, message: SKIPPED };
+      checks.push(skipped);
+      report(skipped, index);
       continue;
     }
     let outcome: Outcome;
@@ -185,7 +200,9 @@ export async function runChallenge(
       }
     }
     if (!outcome.ok) failed = true;
-    checks.push({ name: step.name, ...outcome });
+    const check = { name: step.name, ...outcome };
+    checks.push(check);
+    report(check, index);
   }
   return { checks, passed: !failed };
 }

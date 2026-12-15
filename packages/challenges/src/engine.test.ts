@@ -250,4 +250,34 @@ describe("runChallenge", () => {
     await runChallenge(challenge([first, get("/notes?cursor={{next}}", { status: 200 })]), t);
     expect(sent[1]!.path).toBe("/notes?cursor=a%2Bb%2Fc%3D%3D");
   });
+
+  describe("onCheck", () => {
+    const three = () => challenge([get("/a", { status: 200 }), get("/b", { status: 200 }), get("/c", { status: 200 })]);
+
+    it("calls onCheck once per step in order with index and total", async () => {
+      const { t } = fake([{ status: 200 }, { status: 200 }, { status: 200 }]);
+      const seen: [string, number, number][] = [];
+      await runChallenge(three(), t, { onCheck: (c, i, n) => seen.push([c.name, i, n]) });
+      expect(seen).toEqual([["GET /a", 0, 3], ["GET /b", 1, 3], ["GET /c", 2, 3]]);
+    });
+
+    it("reports skipped steps after a failure", async () => {
+      const { t } = fake([{ status: 200 }, { status: 500 }, { status: 200 }]);
+      const seen: { ok: boolean; message: string }[] = [];
+      await runChallenge(three(), t, { onCheck: (c) => seen.push({ ok: c.ok, message: c.message }) });
+      expect(seen.map((c) => c.ok)).toEqual([true, false, false]);
+      expect(seen[2]!.message).toMatch(/^skipped/);
+    });
+
+    it("a throwing onCheck does not stop the run", async () => {
+      const { t } = fake([{ status: 200 }, { status: 200 }, { status: 200 }]);
+      const r = await runChallenge(three(), t, {
+        onCheck: () => {
+          throw new Error("boom");
+        },
+      });
+      expect(r.checks).toHaveLength(3);
+      expect(r.passed).toBe(true);
+    });
+  });
 });

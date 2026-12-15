@@ -83,7 +83,7 @@ describe("stepLine", () => {
 
 describe("ChallengeStatement", () => {
   const render = (slug: string, track: "node" | "python" | null = null, passedAt: string | null = null) =>
-    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={track} passedAt={passedAt} />);
+    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={track} passedAt={passedAt} deviceName={null} initialRun={null} initialNow={Date.now()} />);
 
   it("01 shows the steps, the command and starter code, and no Lab database box", () => {
     const html = render("01-health-check");
@@ -108,7 +108,8 @@ describe("ChallengeStatement", () => {
     const c = ch("03-validate-input");
     const html = render("03-validate-input");
     expect(html.match(/Show hint/g)).toHaveLength(c.hints!.length);
-    for (const hint of c.hints!) expect(html).not.toContain(hint.slice(0, 30));
+    // The whole hint, not its opening words: a hint may start like a step name, and step names are on the page.
+    for (const hint of c.hints!) expect(html).not.toContain(hint);
     expect(html).not.toContain("Starter code");
   });
   it("shows the Lab database box only for 05 to 07, with the env line, the warning and the setup SQL", () => {
@@ -171,5 +172,62 @@ describe("removeErrorText", () => {
     expect(removeErrorText({}, "Couldn't remove it.")).toBe("Couldn't remove it.");
     expect(removeErrorText(null, "Couldn't remove it.")).toBe("Couldn't remove it.");
     expect(removeErrorText({ error: "" }, "Couldn't remove it.")).toBe("Couldn't remove it.");
+  });
+});
+
+describe("ChallengeStatement live window", () => {
+  const slug = "03-validate-input";
+  const names = ch(slug).steps.map((s) => s.name);
+  const live = (status: "running" | "passed" | "failed" | "stopped", checks: { name: string; ok: boolean; message: string }[], updatedAt = new Date().toISOString()) => ({
+    status,
+    checks,
+    deviceName: "Rafi's laptop",
+    startedAt: updatedAt,
+    updatedAt,
+  });
+  const render = (deviceName: string | null, initialRun: ReturnType<typeof live> | null, initialNow = Date.now()) =>
+    renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={null} passedAt={null} deviceName={deviceName} initialRun={initialRun} initialNow={initialNow} />);
+
+  it("without a linked computer it explains the first pass and labels the list Example", () => {
+    const html = render(null, null);
+    expect(html).toContain("link your computer");
+    expect(html).toContain("Example");
+    expect(html).not.toContain("Linked:");
+    expect(html).toContain(`npx backstack-lab check ${slug}`);
+  });
+  it("with a linked computer it names it, and keeps the command", () => {
+    const html = render("Rafi's laptop", null);
+    expect(html).toContain("Linked: Rafi&#x27;s laptop");
+    expect(html).toContain(`npx backstack-lab check ${slug}`);
+    expect(html).not.toContain("Example");
+  });
+  it("with a run in progress it lists PASS, FAIL and pending rows and counts the passed ones", () => {
+    const html = render("Rafi's laptop", live("running", [{ name: names[0]!, ok: true, message: "" }, { name: names[1]!, ok: true, message: "" }]));
+    expect(html).toContain("PASS");
+    expect(html).toContain("2 of 5 checks passed");
+    expect(html).toContain("Waiting");
+  });
+  it("shows FAIL in words, not only colour", () => {
+    const html = render("Rafi's laptop", live("failed", [{ name: names[0]!, ok: false, message: "POST /todos: got 500" }]));
+    expect(html).toContain("FAIL");
+    expect(html).toContain("POST /todos: got 500");
+    expect(html).toContain("0 of 5 checks passed");
+  });
+  it("with a recent passed run it shows the result", () => {
+    const html = render("Rafi's laptop", live("passed", names.map((name) => ({ name, ok: true, message: "" }))));
+    expect(html).toContain("5 of 5 checks passed");
+  });
+  it("an old finished run goes back to the command with a Last run line", () => {
+    const old = new Date(Date.now() - 30 * 60_000).toISOString();
+    const html = render("Rafi's laptop", live("failed", [{ name: names[0]!, ok: false, message: "x" }], old));
+    expect(html).toContain("Last run");
+  });
+  it("judges a run's age by the server clock, so a wrong clock on the learner's computer changes nothing", () => {
+    const finished = "2020-01-01T00:00:00.000Z";
+    const checks = names.map((name) => ({ name, ok: true, message: "" }));
+    // The browser's clock says it is years later, but the server saw the run end one minute ago.
+    const html = render("Rafi's laptop", live("passed", checks, finished), Date.parse(finished) + 60_000);
+    expect(html).toMatch(/aria-label="Result"(?! inert)/); // the Result pane is the live one
+    expect(html).not.toContain("Last run");
   });
 });

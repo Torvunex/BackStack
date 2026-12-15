@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { and, count, desc, eq, gt, isNull, lt } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { labDevices, labLinkCodes, labPasses } from "../db/schema.js";
+import { labDevices, labLinkCodes, labPasses, labRuns, type RunCheck } from "../db/schema.js";
 import { hashToken } from "../auth/service.js";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -90,14 +90,19 @@ export async function deleteDevice(db: Db, userId: string, id: string) {
   return removed.length > 0;
 }
 
-/** The account a device token belongs to; marks the computer as just used. Null when unlinked. */
-export async function userForDeviceToken(db: Db, token: string): Promise<string | null> {
+/** The account and computer a device token belongs to; marks the computer as just used. Null when unlinked. */
+export async function deviceForToken(db: Db, token: string): Promise<{ userId: string; deviceId: string } | null> {
   const [row] = await db
     .update(labDevices)
     .set({ lastUsedAt: new Date() })
     .where(eq(labDevices.tokenHash, hashToken(token)))
-    .returning({ userId: labDevices.userId });
-  return row?.userId ?? null;
+    .returning({ userId: labDevices.userId, deviceId: labDevices.id });
+  return row ?? null;
+}
+
+/** The account a device token belongs to; marks the computer as just used. Null when unlinked. */
+export async function userForDeviceToken(db: Db, token: string): Promise<string | null> {
+  return (await deviceForToken(db, token))?.userId ?? null;
 }
 
 /** Saves a pass. `first` is true only the first time this account passes this challenge. */
@@ -118,4 +123,54 @@ export async function savePass(db: Db, userId: string, challenge: string, versio
 export async function listPasses(db: Db, userId: string) {
   const rows = await db.select().from(labPasses).where(eq(labPasses.userId, userId)).orderBy(labPasses.challenge);
   return rows.map((p) => ({ challenge: p.challenge, version: p.version, passedAt: p.passedAt.toISOString() }));
+}
+
+export type RunStatus = "running" | "passed" | "failed" | "stopped";
+export type { RunCheck };
+
+/** A run that says "running" but has not been updated for this long was closed without finishing. */
+export const RUN_STALE_MS = 120_000;
+
+/**
+ * Saves the latest state of a run, replacing the learner's previous run of this challenge.
+ * A run is starting when it is "running" with no checks yet; only then does `startedAt` restart.
+ */
+export async function saveRun(
+  db: Db,
+  run: { userId: string; deviceId: string; challenge: string; version: number; status: RunStatus; checks: RunCheck[] },
+): Promise<void> {
+  const now = new Date();
+  const starting = run.status === "running" && run.checks.length === 0;
+  await db
+    .insert(labRuns)
+    .values({ ...run, startedAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: [labRuns.userId, labRuns.challenge],
+      set: { deviceId: run.deviceId, version: run.version, status: run.status, checks: run.checks, updatedAt: now, ...(starting ? { startedAt: now } : {}) },
+    });
+}
+
+/** The learner's latest run of a challenge, or null. A stale "running" run is reported as "stopped". */
+export async function getRun(db: Db, userId: string, challenge: string) {
+  const [row] = await db
+    .select({
+      status: labRuns.status,
+      checks: labRuns.checks,
+      startedAt: labRuns.startedAt,
+      updatedAt: labRuns.updatedAt,
+      deviceName: labDevices.name,
+    })
+    .from(labRuns)
+    .innerJoin(labDevices, eq(labDevices.id, labRuns.deviceId))
+    .where(and(eq(labRuns.userId, userId), eq(labRuns.challenge, challenge)))
+    .limit(1);
+  if (!row) return null;
+  const stale = row.status === "running" && Date.now() - row.updatedAt.getTime() > RUN_STALE_MS;
+  return {
+    status: (stale ? "stopped" : row.status) as RunStatus,
+    checks: row.checks,
+    deviceName: row.deviceName,
+    startedAt: row.startedAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
 }

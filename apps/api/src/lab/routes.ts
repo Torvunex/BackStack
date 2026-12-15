@@ -5,7 +5,7 @@ import { challenges } from "@backstack/challenges";
 import type { Db } from "../db/index.js";
 import { requireUser } from "../auth/middleware.js";
 import { rateLimitKey, rateLimitSource } from "../auth/clientIp.js";
-import { confirmLink, deleteDevice, exchangeDeviceCode, listDevices, listPasses, savePass, startLink, userForDeviceToken } from "./service.js";
+import { confirmLink, deleteDevice, deviceForToken, exchangeDeviceCode, getRun, listDevices, listPasses, savePass, saveRun, startLink, userForDeviceToken } from "./service.js";
 
 export interface LabRouterOpts {
   proxySecret?: string;
@@ -17,6 +17,8 @@ export interface LabRouterOpts {
   passLimit: number;
   /** Link confirmations a signed-in user may make per 10 minutes. */
   confirmLimit: number;
+  /** Run updates a visitor may make per minute. */
+  runLimit: number;
 }
 
 const startBody = z.object({ deviceName: z.string().min(1).max(60) });
@@ -25,6 +27,26 @@ const confirmBody = z.object({ userCode: z.string().min(1).max(40) });
 const passBody = z.object({ challenge: z.string().max(100), version: z.number().int().min(1) });
 
 const challengeVersions = new Map(challenges.map((c) => [c.slug, c.version]));
+const challengeBySlug = new Map(challenges.map((c) => [c.slug, c]));
+const MAX_MESSAGE = 300;
+const runBody = z.object({
+  version: z.number().int().min(1),
+  status: z.enum(["running", "passed", "failed", "stopped"]),
+  checks: z
+    .array(
+      z.object({
+        name: z.string().max(200),
+        ok: z.boolean(),
+        // Cut, not refused: a long message is still a real result.
+        message: z
+          .string()
+          .max(2000)
+          // Postgres jsonb refuses NUL and lone surrogates: clean them, and cut by characters so an emoji is never split.
+          .transform((m) => Array.from(m.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")).slice(0, MAX_MESSAGE).join("")),
+      }),
+    )
+    .max(30),
+});
 const CODE_EXPIRED = "This code has expired. Run the command again.";
 const NOT_LINKED = "This computer is no longer linked. Run the command again to link it.";
 
@@ -35,6 +57,7 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
   const startLimiter = limiter(60 * 60_000, opts.startLimit, "Too many link requests, try again later");
   const tokenLimiter = limiter(60_000, opts.tokenLimit, "Too many requests, slow down");
   const passLimiter = limiter(60_000, opts.passLimit, "Too many requests, slow down");
+  const runLimiter = limiter(60_000, opts.runLimit, "Too many requests, slow down");
   // Keyed on the signed-in user, so it must run after the `user` middleware.
   const confirmLimiter = rateLimit({
     windowMs: 10 * 60_000,
@@ -132,6 +155,36 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
   r.get("/passes", user, async (req, res, next) => {
     try {
       res.json({ passes: await listPasses(db, req.user!.id) });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // The learner's computer reports a run as it goes; the challenge page reads it back.
+  r.put("/runs/:challenge", source, runLimiter, async (req, res, next) => {
+    try {
+      const token = bearer(req);
+      const device = token ? await deviceForToken(db, token) : null;
+      if (!device) return res.status(401).json({ error: NOT_LINKED });
+      const challenge = challengeBySlug.get(String(req.params.challenge));
+      const parsed = runBody.safeParse(req.body);
+      if (!challenge || !parsed.success) return invalid(res);
+      const { version, status, checks } = parsed.data;
+      const inOrder = checks.length <= challenge.steps.length && checks.every((c, i) => c.name === challenge.steps[i]!.name);
+      if (version > challenge.version || !inOrder) return invalid(res);
+      await saveRun(db, { userId: device.userId, deviceId: device.deviceId, challenge: challenge.slug, version, status, checks });
+      res.status(204).end();
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  r.get("/runs/:challenge", user, async (req, res, next) => {
+    const slug = String(req.params.challenge);
+    if (!challengeBySlug.has(slug)) return res.status(404).json({ error: "Not found" });
+    try {
+      // `now` lets the page judge a run's age by this clock, not the learner's.
+      res.json({ run: await getRun(db, req.user!.id, slug), now: new Date().toISOString() });
     } catch (e) {
       next(e);
     }

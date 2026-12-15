@@ -3,7 +3,9 @@ import http from "node:http";
 export type Seen = { method: string; url: string; auth?: string; body: unknown };
 
 /** A tiny stand-in for the BackStack API, for tests. Never the real one. */
-export async function fakeApi(opts: { tokenAnswers?: number[]; passStatus?: number; startStatus?: number } = {}) {
+export async function fakeApi(
+  opts: { tokenAnswers?: number[]; passStatus?: number; startStatus?: number; runStatus?: number; runDelayMs?: number } = {},
+) {
   const seen: Seen[] = [];
   const answers = [...(opts.tokenAnswers ?? [200])];
   const server = http.createServer((req, res) => {
@@ -24,6 +26,11 @@ export async function fakeApi(opts: { tokenAnswers?: number[]; passStatus?: numb
         if (status === 410) return send(410, { error: "This code has expired. Run the command again." });
         return send(202, { status: "pending" });
       }
+      if (req.method === "PUT" && req.url?.startsWith("/api/v1/lab/runs/")) {
+        const status = opts.runStatus ?? 204;
+        const reply = () => (status === 204 ? (res.writeHead(204), res.end()) : send(status, { error: "run route" }));
+        return opts.runDelayMs ? void setTimeout(reply, opts.runDelayMs) : reply();
+      }
       if (req.url === "/api/v1/lab/passes") {
         const status = opts.passStatus ?? 201;
         return send(status, status === 401 ? { error: "no longer linked" } : { first: status === 201 });
@@ -37,6 +44,7 @@ export async function fakeApi(opts: { tokenAnswers?: number[]; passStatus?: numb
     url: `http://127.0.0.1:${port}`,
     seen,
     passes: () => seen.filter((s) => s.url === "/api/v1/lab/passes"),
+    runs: () => seen.filter((s) => s.method === "PUT" && s.url.startsWith("/api/v1/lab/runs/")),
     close: () => new Promise<void>((r) => server.close(() => r())),
   };
 }
