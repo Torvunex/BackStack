@@ -1,0 +1,168 @@
+---
+slug: "30-slow-queries-and-indexes"
+order: 30
+section: 8
+title:
+  en: "Slow queries and indexes"
+summary: "Fill the notes table with 100,000 rows, read the query plan with explain analyze, and add the one index that makes the T14 list query about 200 times faster."
+estimatedMinutes: 20
+quiz:
+  - q: "What does a Seq Scan in a query plan mean?"
+    options: ["Postgres read the table in the order of its index","Postgres read every row of the table to find the ones it needed","The query ran in sequence after another query"]
+    answer: 1
+    why: "A sequential scan checks each row. That is fine for small tables and slow for big ones, where an index can jump straight to the rows you want."
+  - q: "What does an index cost you?"
+    options: ["Nothing at all","Disk space, and a little extra time on every insert and update, because the index must be kept in step","It makes select queries slower"]
+    answer: 1
+    why: "Every write also updates each index on the table. Add indexes for queries you actually run, not for every column."
+  - q: "Why is the index on (user_id, created_at, id) and not on (created_at, id, user_id)?"
+    options: ["Column order in an index doesn't matter","The query filters on user_id first and then orders by created_at and id, and an index is used from its first column onwards","Alphabetical order"]
+    answer: 1
+    why: "An index is sorted by its first column, then the next. With user_id first, all of one user's notes sit together, already in the order the query asks for."
+---
+
+**Goal:** see why the T14 list query slows down on a big table, read its **query plan**, and fix it with one index added through a migration.
+
+A query plan is Postgres's recipe for answering a query. `explain analyze` runs the query and prints the recipe with real times. It is the first tool to reach for when something is slow.
+
+## Steps
+
+### 1. Write a small helper script
+
+It has three commands: `seed` adds 100,000 notes for one user, `explain` prints the plan of the T14 list query for that user, and `clean` removes the seed notes.
+
+<Code node>
+
+```ts
+// perf.ts
+import { Client } from "pg";
+
+async function main() {
+  const [command, email] = process.argv.slice(2);
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  if (command === "seed") {
+    const result = await client.query(
+      `insert into notes (user_id, text, created_at)
+       select u.id, 'seed note ' || n, now() - n * interval '1 minute'
+       from users u, generate_series(1, 100000) n
+       where u.email = $1`,
+      [email],
+    );
+    await client.query("analyze notes");
+    console.log(`Inserted ${result.rowCount} notes`);
+  } else if (command === "explain") {
+    const result = await client.query(
+      `explain analyze
+       select id, text, created_at from notes
+       where user_id = (select id from users where email = $1)
+       order by created_at, id
+       limit 21`,
+      [email],
+    );
+    for (const row of result.rows) console.log(row["QUERY PLAN"]);
+  } else if (command === "clean") {
+    const result = await client.query("delete from notes where text like 'seed note %'");
+    console.log(`Deleted ${result.rowCount} seed notes`);
+  } else {
+    console.log("Use: seed, explain or clean, then an email");
+  }
+  await client.end();
+}
+
+main();
+```
+
+Run it with `npx tsx --env-file=.env perf.ts <command> asha@example.com`.
+
+</Code>
+
+<Code python>
+
+```python
+# perf.py
+import sys
+
+import psycopg
+from dotenv import dotenv_values
+
+command, email = (sys.argv[1:] + ["", ""])[:2]
+url = dotenv_values(".env")["DATABASE_URL"]
+
+with psycopg.connect(url) as conn:
+    if command == "seed":
+        result = conn.execute(
+            """insert into notes (user_id, text, created_at)
+               select u.id, 'seed note ' || n, now() - n * interval '1 minute'
+               from users u, generate_series(1, 100000) n
+               where u.email = %s""",
+            (email,),
+        )
+        conn.execute("analyze notes")
+        print(f"Inserted {result.rowcount} notes")
+    elif command == "explain":
+        rows = conn.execute(
+            """explain analyze
+               select id, text, created_at from notes
+               where user_id = (select id from users where email = %s)
+               order by created_at, id
+               limit 21""",
+            (email,),
+        ).fetchall()
+        for row in rows:
+            print(row[0])
+    elif command == "clean":
+        result = conn.execute("delete from notes where text like %s", ("seed note %",))
+        print(f"Deleted {result.rowcount} seed notes")
+    else:
+        print("Use: seed, explain or clean, then an email")
+```
+
+Run it with `python perf.py <command> asha@example.com`.
+
+</Code>
+
+### 2. Fill the table and look at the plan
+
+Use your own account's email. Run `seed`, then `explain`. The important lines look like this (your numbers will differ):
+
+```text
+Limit  (actual time=14.462..14.465 rows=21 loops=1)
+  ->  Sort  (actual time=14.460..14.461 rows=21 loops=1)
+        Sort Key: notes.created_at, notes.id
+        Sort Method: top-N heapsort  Memory: 28kB
+        ->  Seq Scan on notes  (actual time=0.037..6.051 rows=100001 loops=1)
+              Filter: (user_id = (InitPlan 1).col1)
+Execution Time: 14.578 ms
+```
+
+Read it from the inside out. **Seq Scan** read all 100,001 rows, **Sort** put them in order, and **Limit** kept 21. Most of the work was thrown away.
+
+### 3. Add the index through a migration
+
+Create `migrations/010_notes_user_created_index.sql` and run the T19 runner for both databases:
+
+```sql
+create index notes_user_created_idx on notes (user_id, created_at, id);
+```
+
+The columns match the query: filter by `user_id`, then order by `created_at, id`.
+
+## Check it works
+
+Run `explain` again:
+
+```text
+Limit  (actual time=0.049..0.051 rows=21 loops=1)
+  ->  Index Scan using notes_user_created_idx on notes  (actual time=0.048..0.049 rows=21 loops=1)
+        Index Cond: (user_id = (InitPlan 1).col1)
+Execution Time: 0.074 ms
+```
+
+No sort, and only 21 rows read: the index already holds that user's notes in the right order. The time drops from about 14 ms to under 0.1 ms. Run `clean` when you're done, so your list isn't full of seed notes.
+
+## Try it
+
+1. Change the `explain` query to `order by created_at desc, id desc` (the `-created_at` sort from T14). Does it still use the index? Postgres can read an index backwards.
+2. Run `explain` for `where text = 'seed note 5'`. Which scan do you see, and would an index on `text` help for T28's search? (T28 already added a different kind of index for that.)
+3. On a big live table, `create index` blocks writes while it builds. `create index concurrently` doesn't, but it can't run inside a transaction. What would you have to change in the T19 runner to allow it?
