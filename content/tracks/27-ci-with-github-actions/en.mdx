@@ -1,0 +1,136 @@
+---
+slug: "27-ci-with-github-actions"
+order: 27
+section: 7
+title:
+  en: "CI with GitHub Actions"
+summary: "Run your tests on GitHub for every push and pull request, against a fresh Postgres and Redis that GitHub starts for each run."
+estimatedMinutes: 15
+quiz:
+  - q: "Why does CI start its own empty Postgres instead of using your Neon test database?"
+    options: ["GitHub cannot reach Neon","Each run starts from nothing, which also proves your migrations build the whole schema, and no secret has to be stored on GitHub","Neon does not allow tests"]
+    answer: 1
+    why: "A fresh database every run means no leftovers from earlier runs, and running 001 to the newest migration on it checks that they work in order."
+  - q: "What does a required status check on the main branch prevent?"
+    options: ["Pushing to any branch","Merging a pull request whose tests failed","Running tests twice"]
+    answer: 1
+    why: "With the check required, GitHub greys out the merge button until the workflow passes, so broken code can't reach main by accident."
+---
+
+**Goal:** add a GitHub Actions workflow that, on every push and pull request, starts Postgres and Redis, runs your migrations on an empty database, and runs your tests.
+
+**CI** (continuous integration) means a machine runs your tests for every change, so nobody has to remember to. GitHub Actions does this for free on public repositories, and with free minutes on private ones.
+
+## Steps
+
+### 1. Write the workflow
+
+Create the folders `.github/workflows/` in your project and the file `test.yml` inside. Indentation matters in YAML: use spaces, never tabs.
+
+<Code node>
+
+```yaml
+name: test
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: notes_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: echo "DATABASE_URL=postgres://postgres:postgres@localhost:5432/notes_test" > .env.test
+      - run: npx tsx --env-file=.env.test migrate.ts
+      - run: npm test
+```
+
+</Code>
+
+<Code python>
+
+```yaml
+name: test
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: notes_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt pytest httpx
+      - run: echo "DATABASE_URL=postgresql://postgres:postgres@localhost:5432/notes_test" > .env.test
+      - run: python migrate.py --env .env.test
+      - run: pytest
+```
+
+</Code>
+
+What each part does:
+
+- `services` starts Postgres and Redis next to the job. The health check makes the job wait until Postgres accepts connections.
+- The `echo` line writes a `.env.test` for the run. There is no `.env` in CI, so your T12 safety check passes: the two URLs can't be the same.
+- The T19 runner builds every table from `001` up, on the empty database. If a migration is broken, this step fails.
+- Redis is at `localhost:6379`, which is your config's default, so no setting is needed.
+
+### 2. Push it
+
+```bash
+git add .github/workflows/test.yml
+git commit -m "Run tests on GitHub Actions"
+git push
+```
+
+### 3. Require it before merging
+
+On GitHub, open **Settings → Branches → Add branch ruleset** (or **Add rule**) for `main`. Tick **Require status checks to pass** and choose the `test` check. Pull requests can't be merged until it is green.
+
+## Check it works
+
+Open your repository on GitHub and choose the **Actions** tab. You see a run named after your commit. Open it: each step has a green tick, and the last step shows your test summary, such as `Tests  14 passed`.
+
+Now break it on purpose. Create a branch, change one expected value in a test, push, and open a pull request. The check turns red, the pull request shows **Some checks were not successful**, and the merge button is blocked.
+
+## Try it
+
+1. Add a step `- run: npx tsc --noEmit` (Node) or `- run: python -m py_compile main.py` (Python) before the tests. What kind of mistake does it catch that tests might not?
+2. Add a migration that alters a table no earlier migration creates (`alter table tags add column x int;`), and push. Which step fails? Delete the file afterwards.
+3. Add `workflow_dispatch:` under `on:`. What new button appears on the Actions tab?

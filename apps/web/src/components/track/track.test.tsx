@@ -9,6 +9,8 @@ import { trackComponents, trackForPage } from "./trackMdx";
 import { PracticeQuiz, quizFeedback } from "./PracticeQuiz";
 import { ChallengeNote, challengeTitle } from "./ChallengeNote";
 import { TrackChooser, chooseTrack } from "./TrackChooser";
+import { TrackSections } from "./TrackSections";
+import enMessages from "@/messages/en.json";
 
 describe("trackComponents", () => {
   it("shows only the Node.js blocks on the Node.js track", () => {
@@ -128,5 +130,22 @@ describe("chooseTrack", () => {
     const request = vi.fn(async () => ({ status: 200, ok: true, data: { track: "python" } }));
     await chooseTrack("python", request);
     expect(request).toHaveBeenCalledWith("/api/v1/tracks/me", { method: "PUT", body: { track: "python" } });
+  });
+});
+
+describe("TrackSections beyond section 6", () => {
+  const q = { q: "Q?", options: ["a", "b"], answer: 0, why: "w" };
+  const lesson = (slug: string, order: number, section: 7 | 8) => ({
+    slug, order, section, title: { en: slug }, summary: "s", estimatedMinutes: 10, quiz: [q, q],
+  });
+  it("shows the Intermediate and Advanced headings", () => {
+    const html = renderToStaticMarkup(
+      <TrackSections lang="en" lessons={[lesson("18-a", 1, 7), lesson("29-b", 2, 8)]} progress={null} />,
+    );
+    expect(html).toContain("Section 7 · Intermediate");
+    expect(html).toContain("Section 8 · Advanced");
+  });
+  it("the chooser lead does not hard-code a lesson count", () => {
+    expect(enMessages["track.chooseLead"]).not.toMatch(/\d+ lessons/);
   });
 });

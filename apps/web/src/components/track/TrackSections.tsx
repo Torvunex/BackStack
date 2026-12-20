@@ -5,9 +5,9 @@ import { t, type Lang } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
 import { asTrackProgress, SECTION_KEYS, trackHref, trackKey } from "@/lib/trackCourse";
 
-const SECTIONS = [1, 2, 3, 4, 5, 6] as const;
+const SECTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
-/** The track's lessons grouped under their six section headings, as plain status rows. */
+/** The track's lessons grouped under their section headings, as plain status rows. */
 export function TrackSections({
   lang,
   lessons,

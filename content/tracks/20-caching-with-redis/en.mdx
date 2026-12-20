@@ -1,0 +1,248 @@
+---
+slug: "20-caching-with-redis"
+order: 20
+section: 7
+title:
+  en: "Caching with Redis"
+summary: "Keep recently read notes in Redis for 60 seconds, answer repeat reads without touching the database, and delete the copy when the note changes."
+estimatedMinutes: 15
+quiz:
+  - q: "You update a note but forget to delete its cache key. What does GET return for the next minute?"
+    options: ["An error","The old text, because the stale copy is still in Redis","The new text, because Redis notices the update"]
+    answer: 1
+    why: "Redis knows nothing about your database. Until the key is deleted or expires, it keeps handing out the old copy."
+  - q: "Why does the cache key include the user id, as in note:7:1?"
+    options: ["Redis needs numbers in keys","So one user can never be handed another user's cached note","It makes the key shorter"]
+    answer: 1
+    why: "The database query checks user_id. The cache must give the same protection, so the owner is part of the key."
+  - q: "What does the 60 in EX 60 do?"
+    options: ["Redis deletes the key after 60 seconds, so a missed delete heals itself","It stores at most 60 notes","It waits 60 ms before answering"]
+    answer: 0
+    why: "An expiry is a safety net. Even if some code path forgets to delete a key, the copy is never more than a minute old."
+---
+
+**Goal:** serve `GET /notes/:id` from Redis when it can, show `X-Cache: HIT` or `MISS`, and delete the cached copy whenever the note is changed or deleted.
+
+Redis is a very fast store that keeps data in memory. You use it as a **cache**: a short-lived copy of something that is slower to get. The rule is "check the cache, otherwise read the database and fill the cache" (called cache-aside).
+
+## Steps
+
+### 1. Start Redis
+
+Use the Redis service from your T18 `compose.yaml`:
+
+```bash
+docker compose up -d redis
+```
+
+`-d` runs it in the background. Stop it later with `docker compose stop redis`.
+
+### 2. Install the client and add the setting
+
+<Code node>
+
+```bash
+npm install redis
+```
+
+```ts
+// config.ts: add to the config object
+redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install redis
+```
+
+Add `redis` to `requirements.txt`. Then:
+
+```python
+# config.py
+REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
+```
+
+</Code>
+
+### 3. Connect to Redis
+
+<Code node>
+
+```ts
+// app.ts: with the other imports
+import { createClient } from "redis";
+
+// app.ts: below the pool
+export const redis = createClient({ url: config.redisUrl });
+redis.on("error", (error) => console.error("Redis error:", error.message));
+redis.connect().catch((error) => console.error("Redis error:", error.message));
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: with the other imports
+import json
+
+import redis
+
+from config import DATABASE_URL, PORT, REDIS_URL  # replace the old config import
+
+# main.py: below hasher
+redis_client = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+```
+
+</Code>
+
+### 4. Read through the cache
+
+Add a helper that tries Redis first, then the database. The cached copy keeps `created_at` as text, so it is turned back into a date on the way out.
+
+<Code node>
+
+```ts
+// app.ts: near the other helpers
+async function findNote(userId: number, id: number): Promise<{ row: NoteRow; hit: boolean }> {
+  const key = `note:${userId}:${id}`;
+  const cached = await redis.get(key);
+  if (cached) {
+    const row = JSON.parse(cached);
+    return { row: { ...row, created_at: new Date(row.created_at) }, hit: true };
+  }
+  const result = await pool.query<NoteRow>(
+    "select id, text, created_at from notes where id = $1 and user_id = $2",
+    [id, userId],
+  );
+  if (result.rows.length === 0) {
+    throw new HttpError(404, "Note not found");
+  }
+  await redis.set(key, JSON.stringify(result.rows[0]), { EX: 60 });
+  return { row: result.rows[0], hit: false };
+}
+```
+
+Replace the `router.get("/:id", ...)` route in `notesRouter`:
+
+```ts
+router.get("/:id", async (req, res) => {
+  const { row, hit } = await findNote(res.locals.userId, parseId(req.params.id));
+  res.set("X-Cache", hit ? "HIT" : "MISS").json(present(row, version));
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: near the other helpers
+def find_note(user_id: int, note_id: int) -> tuple[dict, bool]:
+    key = f"note:{user_id}:{note_id}"
+    cached = redis_client.get(key)
+    if cached:
+        row = json.loads(cached)
+        row["created_at"] = datetime.fromisoformat(row["created_at"])
+        return row, True
+    with connect() as conn:
+        row = conn.execute(
+            "select id, text, created_at from notes where id = %s and user_id = %s",
+            (note_id, user_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    redis_client.set(key, json.dumps({**row, "created_at": row["created_at"].isoformat()}), ex=60)
+    return row, False
+```
+
+Replace the body of `read_note` in `notes_router`. Keep your id range check from T16 at the top, and add `response: Response` to its parameters:
+
+```python
+    @router.get("/{note_id}")
+    def read_note(note_id: int, response: Response, user_id: Annotated[int, Depends(current_user_id)]):
+        row, hit = find_note(user_id, note_id)
+        response.headers["X-Cache"] = "HIT" if hit else "MISS"
+        return present(row, version)
+```
+
+</Code>
+
+### 5. Delete the copy when the note changes
+
+In your `PATCH` and `DELETE` routes, add one line right after the database query:
+
+<Code node>
+
+```ts
+await redis.del(`note:${res.locals.userId}:${id}`);
+```
+
+</Code>
+
+<Code python>
+
+```python
+redis_client.delete(f"note:{user_id}:{note_id}")
+```
+
+</Code>
+
+### 6. Keep the tests independent
+
+The tests empty the tables before each test, so note ids start again at 1. Empty the cache too, or one test could read another test's note.
+
+<Code node>
+
+```ts
+// app.test.ts: import redis as well
+import { app, pool, redis } from "./app";
+
+// at the start of beforeEach
+await redis.flushDb();
+
+// in afterAll, next to pool.end()
+await redis.quit();
+```
+
+</Code>
+
+<Code python>
+
+```python
+# conftest.py: in the clean_tables fixture, before the truncate
+from main import redis_client
+
+redis_client.flushdb()
+```
+
+</Code>
+
+On Render, create a free **Key Value** instance (Render's Redis) and set `REDIS_URL` on your web service to its internal URL.
+
+## Check it works
+
+Start the server, sign in, create a note, then call it twice (on Windows, type `curl.exe`, as in T6):
+
+```bash
+curl -i http://localhost:3000/v2/notes/1 -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -i http://localhost:3000/v2/notes/1 -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+The first answer has `X-Cache: MISS`, the second `X-Cache: HIT`. Look inside Redis:
+
+```bash
+docker compose exec redis redis-cli keys "note:*"
+docker compose exec redis redis-cli ttl note:1:1
+```
+
+You see `note:1:1` and a number of seconds below 60. Now `PATCH` the note and `GET` it again: `MISS`, with the new text.
+
+## Try it
+
+1. Comment out the `del` / `delete` line in `PATCH`. Update a note and read it. What do you see, and for how long?
+2. Sign in as a second user and ask for the first user's note id. Do you get `404`, even though `note:1:1` is in Redis? Why?
+3. Stop Redis (`docker compose stop redis`) and call `GET /v2/notes/1`. What happens? Should a cache being down break the whole API? Start Redis again.

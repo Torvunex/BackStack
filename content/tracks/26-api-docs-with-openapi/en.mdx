@@ -1,0 +1,190 @@
+---
+slug: "26-api-docs-with-openapi"
+order: 26
+section: 7
+title:
+  en: "API docs with OpenAPI"
+summary: "Describe your API in an OpenAPI document and serve interactive docs at /docs, where people can sign in with a token and try every route from the browser."
+estimatedMinutes: 15
+quiz:
+  - q: "Who reads your API docs most?"
+    options: ["Only you","The people writing apps that call your API, and the tools that generate client code for them","Search engines"]
+    answer: 1
+    why: "An OpenAPI document is both: a page people read and a file tools read to create clients, tests and mock servers."
+  - q: "What does the bearer security scheme add to the docs page?"
+    options: ["It encrypts the docs","An Authorize button: paste a token once and every 'Try it out' call sends it","It hides the protected routes"]
+    answer: 1
+    why: "The scheme tells the docs page how your API checks callers, so it can attach the Authorization header for you."
+---
+
+**Goal:** serve an OpenAPI 3.1 description of your API at `/openapi.json` and interactive docs at `/docs`, with an **Authorize** button for your Bearer tokens.
+
+**OpenAPI** is a standard format for describing an API: paths, methods, bodies, answers and how callers sign in. **Swagger UI** turns that file into a web page where each route has a "Try it out" button.
+
+## Steps
+
+<Only node>
+
+### 1. Install Swagger UI
+
+```bash
+npm install swagger-ui-express
+npm install -D @types/swagger-ui-express
+```
+
+### 2. Describe your API
+
+Create `openapi.json` next to `app.ts`. This covers the main routes. You add the rest the same way.
+
+```json
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Notes API", "version": "2.0.0" },
+  "components": {
+    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+    "schemas": {
+      "Note": {
+        "type": "object",
+        "properties": { "id": { "type": "integer" }, "text": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" } }
+      },
+      "Error": { "type": "object", "properties": { "error": { "type": "string" } } }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": { "summary": "Check the server is up", "responses": { "200": { "description": "OK" } } }
+    },
+    "/login": {
+      "post": {
+        "summary": "Sign in and get a token",
+        "requestBody": {
+          "content": { "application/json": { "schema": {
+            "type": "object", "required": ["email", "password"],
+            "properties": { "email": { "type": "string" }, "password": { "type": "string" } }
+          } } }
+        },
+        "responses": { "200": { "description": "A token" }, "401": { "description": "Wrong email or password" } }
+      }
+    },
+    "/v2/notes": {
+      "get": {
+        "summary": "List your notes",
+        "security": [{ "bearer": [] }],
+        "responses": { "200": { "description": "A page of notes" }, "401": { "description": "Missing or invalid token" } }
+      },
+      "post": {
+        "summary": "Create a note",
+        "security": [{ "bearer": [] }],
+        "requestBody": {
+          "content": { "application/json": { "schema": {
+            "type": "object", "required": ["text"], "properties": { "text": { "type": "string", "maxLength": 500 } }
+          } } }
+        },
+        "responses": {
+          "201": { "description": "The new note", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Note" } } } },
+          "400": { "description": "Invalid text", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/v2/notes/{id}": {
+      "get": {
+        "summary": "Read one note",
+        "security": [{ "bearer": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "The note", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Note" } } } },
+          "404": { "description": "Note not found" }
+        }
+      }
+    }
+  }
+}
+```
+
+### 3. Serve the file and the docs page
+
+Put this above the 404 handler:
+
+```ts
+// app.ts: with the other imports
+import { readFileSync } from "node:fs";
+import swaggerUi from "swagger-ui-express";
+
+// app.ts: above the 404 handler
+const openapi = JSON.parse(readFileSync("openapi.json", "utf8"));
+app.get("/openapi.json", (_req, res) => { res.json(openapi); });
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapi));
+```
+
+</Only>
+
+<Only python>
+
+### 1. Look at what you already have
+
+FastAPI writes the OpenAPI document for you, from your routes and pydantic models. Start the server and open `http://localhost:3000/docs`. Every route is already there.
+
+### 2. Name the API and describe answers
+
+```python
+# main.py: replace app = FastAPI()
+app = FastAPI(title="Notes API", version="2.0.0")
+```
+
+Add a summary and the error answers to a route, for example `read_note` in `notes_router`:
+
+```python
+    @router.get("/{note_id}", summary="Read one note", responses={404: {"description": "Note not found"}})
+```
+
+### 3. Add an Authorize button
+
+FastAPI shows a header as a plain field. Its `HTTPBearer` helper tells the docs that you use Bearer tokens. Change the first lines of `current_session` (T11) and keep the rest:
+
+```python
+# main.py: with the other imports
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+# main.py: replace the start of current_session
+bearer = HTTPBearer(auto_error=False)
+
+
+def current_session(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> dict:
+    token = credentials.credentials if credentials else ""
+    token_hash = hash_token(token)
+    # ...the rest of the function stays the same
+```
+
+`auto_error=False` keeps your own `401` message instead of FastAPI's.
+
+</Only>
+
+<Code node>
+
+Every route you add from now on gets a few lines in `openapi.json` too. Libraries such as `zod-to-openapi` can write the file from your zod schemas instead.
+
+</Code>
+
+<Code python>
+
+Every route you add from now on appears in the docs by itself.
+
+</Code>
+
+## Check it works
+
+```bash
+curl http://localhost:3000/openapi.json
+```
+
+The answer starts with `{"openapi":"3.1.0","info":{"title":"Notes API","version":"2.0.0"}`. Now open `http://localhost:3000/docs` in a browser:
+
+1. Use **POST /login** → **Try it out** with your email and password, and copy the token.
+2. Choose **Authorize**, paste the token, and close the box.
+3. Open **GET /v2/notes** → **Try it out** → **Execute**. You see `200` and your notes, and the page shows the `curl` command it ran, with `Authorization: Bearer ...`.
+
+## Try it
+
+1. Add `/v2/notes/{id}` `PATCH` and `DELETE` to the docs. In Node, write them in `openapi.json`. In Python, add `summary=` and `responses=`.
+2. Choose **Authorize** → **Logout** and run **GET /v2/notes** again. Which answer do the docs show?
+3. Paste your `/openapi.json` into the editor at editor.swagger.io. Does it report any problems?

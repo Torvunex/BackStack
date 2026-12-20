@@ -1,0 +1,193 @@
+---
+slug: "19-database-migrations"
+order: 19
+section: 7
+title:
+  en: "Database migrations"
+summary: "Stop pasting SQL by hand: keep numbered migration files, record which ones each database has, and apply the rest with one command."
+estimatedMinutes: 15
+quiz:
+  - q: "Why does each migration run inside a transaction?"
+    options: ["It makes the SQL run faster","If one statement fails, nothing from that file is applied and it is not recorded, so you can fix it and run again","Postgres refuses to change tables outside a transaction"]
+    answer: 1
+    why: "A half-applied file is the worst case: the table is changed, but the record says it isn't. The transaction makes each file all or nothing."
+  - q: "Migration 005 already ran on your real database. You notice a mistake in it. What do you do?"
+    options: ["Edit 005 and run the migrations again","Write a new file, 006, that fixes it","Delete the row for 005 from schema_migrations"]
+    answer: 1
+    why: "The runner skips files it has recorded, so an edit to 005 never reaches databases that already ran it. Databases must all go through the same steps, so a fix is a new step."
+  - q: "What does --baseline do in this lesson's script?"
+    options: ["It records the existing files as applied without running them","It deletes every table and starts again","It runs only the first migration"]
+    answer: 0
+    why: "Your databases already have the tables from files 001 to 004. Baselining tells the tracker so, once, without running those files a second time."
+---
+
+**Goal:** keep every schema change as a numbered file in `migrations/`, and apply the new ones to any database with one command that remembers what it already ran.
+
+Until now you pasted each SQL file into the Neon SQL Editor, twice (real and test), and had to remember which ones you had run. A **migration runner** does that bookkeeping for you.
+
+## Steps
+
+### 1. Move your SQL files into one folder
+
+```text
+migrations/
+  001_schema.sql            (your old schema.sql, renamed)
+  002_add_created_at.sql
+  003_add_role.sql
+  004_password_resets.sql
+```
+
+The number at the front decides the order. Always use three digits, so `010` sorts after `009`.
+
+### 2. Write the runner
+
+It creates a `schema_migrations` table, then runs each file that is not in it yet, in name order, each one inside its own transaction.
+
+<Code node>
+
+```ts
+// migrate.ts
+import { readdirSync, readFileSync } from "node:fs";
+import { Client } from "pg";
+
+async function main() {
+  const baseline = process.argv.includes("--baseline");
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  await client.query(
+    "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())",
+  );
+  const result = await client.query<{ name: string }>("select name from schema_migrations");
+  const done = new Set(result.rows.map((row) => row.name));
+  const files = readdirSync("migrations").filter((file) => file.endsWith(".sql")).sort();
+
+  let count = 0;
+  for (const file of files) {
+    if (done.has(file)) continue;
+    await client.query("begin");
+    try {
+      if (!baseline) await client.query(readFileSync(`migrations/${file}`, "utf8"));
+      await client.query("insert into schema_migrations (name) values ($1)", [file]);
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback");
+      throw error;
+    }
+    console.log(`${baseline ? "Marked" : "Applied"} ${file}`);
+    count++;
+  }
+  if (count === 0) console.log("Nothing to apply");
+  await client.end();
+}
+
+main();
+```
+
+</Code>
+
+<Code python>
+
+```python
+# migrate.py
+import sys
+from pathlib import Path
+
+import psycopg
+from dotenv import dotenv_values
+
+env_file = sys.argv[sys.argv.index("--env") + 1] if "--env" in sys.argv else ".env"
+baseline = "--baseline" in sys.argv
+url = dotenv_values(env_file)["DATABASE_URL"]
+
+with psycopg.connect(url, autocommit=True) as conn:
+    conn.execute(
+        "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())"
+    )
+    done = {row[0] for row in conn.execute("select name from schema_migrations")}
+    count = 0
+    for path in sorted(Path("migrations").glob("*.sql")):
+        if path.name in done:
+            continue
+        with conn.transaction():
+            if not baseline:
+                conn.execute(path.read_text(encoding="utf-8"))
+            conn.execute("insert into schema_migrations (name) values (%s)", (path.name,))
+        print(f"{'Marked' if baseline else 'Applied'} {path.name}")
+        count += 1
+    if count == 0:
+        print("Nothing to apply")
+```
+
+`autocommit=True` makes each `conn.transaction()` a real, separate transaction.
+
+</Code>
+
+### 3. Record what your databases already have
+
+Both databases already contain tables from 001 to 004. Mark those files as done, once, without running them:
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env migrate.ts --baseline
+npx tsx --env-file=.env.test migrate.ts --baseline
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python migrate.py --baseline
+python migrate.py --env .env.test --baseline
+```
+
+</Code>
+
+Each prints `Marked 001_schema.sql` up to `Marked 004_password_resets.sql`. You can delete `run-sql.ts` or `run_sql.py` now. The runner replaces it.
+
+### 4. Write your first new migration
+
+Create `migrations/005_notes_updated_at.sql`:
+
+```sql
+alter table notes add column updated_at timestamptz;
+```
+
+### 5. Apply it to both databases
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env migrate.ts
+npx tsx --env-file=.env.test migrate.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python migrate.py
+python migrate.py --env .env.test
+```
+
+</Code>
+
+`.env` is your real Neon database, so this is how production gets the change too. From now on, every lesson that changes a table adds a file here and runs these two commands.
+
+## Check it works
+
+Run the same command again. It prints:
+
+```text
+Nothing to apply
+```
+
+In the Neon SQL Editor, run `select name, applied_at from schema_migrations order by name;`. You see five rows, 001 to 005.
+
+## Try it
+
+1. Create `migrations/006_broken.sql` with `alter table notes add column x int; select * from no_such_table;` and run the runner. Is column `x` there afterwards? Is `006_broken.sql` in `schema_migrations`? Delete the file.
+2. Rename `002_add_created_at.sql` to `002_created_at.sql` and run the runner. What does it try to do, and why does it fail? Rename it back.
+3. Why must a migration that already ran on your real database never be edited? Write your answer in one sentence.

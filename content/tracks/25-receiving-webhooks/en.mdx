@@ -1,0 +1,253 @@
+---
+slug: "25-receiving-webhooks"
+order: 25
+section: 7
+title:
+  en: "Receiving webhooks"
+summary: "Accept events that another service sends you: check an HMAC signature on the raw body, reject fakes with 401, and ignore the same event when it arrives twice."
+estimatedMinutes: 20
+quiz:
+  - q: "Why is the signature checked against the raw body, not the parsed JSON?"
+    options: ["Parsing is slow","Parsing and re-writing JSON can change spaces or key order, so the bytes would differ from what was signed","HMAC only works on text, not objects"]
+    answer: 1
+    why: "The sender signed exact bytes. Any change, even one space, gives a different signature, so you must check the bytes exactly as they arrived."
+  - q: "Why do webhook senders deliver the same event more than once?"
+    options: ["To test your server","If your answer is slow or lost, they can't know you got it, so they send it again","Each event is always sent twice on purpose"]
+    answer: 1
+    why: "Senders retry until they see a 2xx answer. Storing each event id and skipping repeats makes handling an event safe to do twice."
+  - q: "Why compare signatures with timingSafeEqual or compare_digest instead of ==?"
+    options: ["== does not work on hex text","A normal compare stops at the first different character, and that timing can leak how much of a guess was right","It is faster"]
+    answer: 1
+    why: "A constant-time compare takes the same time however many characters match, so an attacker learns nothing from measuring it."
+---
+
+**Goal:** add `POST /webhooks/payments`, which only accepts events signed with your `WEBHOOK_SECRET`, records each event id once, and answers `200` to repeats without handling them again.
+
+A **webhook** is the reverse of T24: another service calls **you** when something happens (a payment succeeded, a file finished). Anyone on the internet can call that URL, so the sender signs each body with a secret you share. The usual method is **HMAC-SHA256**.
+
+## Steps
+
+### 1. Create the secret
+
+<Code node>
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+```ts
+// config.ts: add to the config object
+webhookSecret: process.env.WEBHOOK_SECRET ?? "",
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+```python
+# config.py
+WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
+```
+
+In `main.py`, add `WEBHOOK_SECRET` to the config import, and `import hmac` to the imports.
+
+</Code>
+
+Add the printed value to `.env` as `WEBHOOK_SECRET=...`, and later to Render's environment settings. Never commit it.
+
+### 2. Add a table of handled events
+
+Create `migrations/007_processed_events.sql` and run the T19 runner for both databases:
+
+```sql
+create table processed_events (id text primary key, type text not null, received_at timestamptz not null default now());
+```
+
+### 3. Keep the raw body
+
+<Code node>
+
+Change your `express.json()` line so it also keeps the exact bytes:
+
+```ts
+app.use(express.json({ verify: (req, _res, buf) => { (req as RawRequest).rawBody = buf; } }));
+```
+
+```ts
+// app.ts: near the other types
+type RawRequest = express.Request & { rawBody?: Buffer };
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: near current_session
+async def raw_body(request: Request) -> bytes:
+    return await request.body()
+```
+
+FastAPI hands this dependency the body bytes before any parsing.
+
+</Code>
+
+### 4. Check the signature and skip repeats
+
+`insert ... on conflict do nothing returning id` returns a row only the first time an id is seen.
+
+<Code node>
+
+```ts
+// app.ts: add createHmac and timingSafeEqual to the node:crypto import
+const paymentEventSchema = z.object({ id: z.string().min(1).max(100), type: z.string().min(1).max(100) });
+
+function validSignature(rawBody: Buffer | undefined, signature: string | undefined) {
+  if (!rawBody || !signature) return false;
+  const expected = Buffer.from(createHmac("sha256", config.webhookSecret).update(rawBody).digest("hex"));
+  const given = Buffer.from(signature);
+  return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
+app.post("/webhooks/payments", async (req, res) => {
+  if (!config.webhookSecret) {
+    throw new HttpError(503, "Webhooks are not configured");
+  }
+  if (!validSignature((req as RawRequest).rawBody, req.get("X-Signature"))) {
+    throw new HttpError(401, "Invalid signature");
+  }
+  const event = paymentEventSchema.parse(req.body);
+  const result = await pool.query(
+    "insert into processed_events (id, type) values ($1, $2) on conflict (id) do nothing returning id",
+    [event.id, event.type],
+  );
+  if (result.rows.length === 0) {
+    return void res.json({ received: true, duplicate: true });
+  }
+  console.log(`Payment event ${event.type} ${event.id}`);
+  res.json({ received: true, duplicate: false });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: near the other models (add ValidationError to the pydantic import)
+class PaymentEvent(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    type: str = Field(min_length=1, max_length=100)
+
+
+@app.post("/webhooks/payments")
+def payment_webhook(
+    body: Annotated[bytes, Depends(raw_body)],
+    x_signature: Annotated[str | None, Header()] = None,
+):
+    if not WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="Webhooks are not configured")
+    expected = hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    if x_signature is None or not hmac.compare_digest(expected, x_signature):
+        raise HTTPException(status_code=401, detail="Invalid signature")
+    try:
+        event = PaymentEvent.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(status_code=400, detail="Event body is not valid")
+    with connect() as conn:
+        row = conn.execute(
+            "insert into processed_events (id, type) values (%s, %s) on conflict (id) do nothing returning id",
+            (event.id, event.type),
+        ).fetchone()
+    if row is None:
+        return {"received": True, "duplicate": True}
+    print(f"Payment event {event.type} {event.id}", flush=True)
+    return {"received": True, "duplicate": False}
+```
+
+</Code>
+
+### 5. Write a tiny signer, to play the sender
+
+<Code node>
+
+```ts
+// sign.ts
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const body = readFileSync(process.argv[2]);
+console.log(createHmac("sha256", process.env.WEBHOOK_SECRET ?? "").update(body).digest("hex"));
+```
+
+</Code>
+
+<Code python>
+
+```python
+# sign.py
+import hashlib
+import hmac
+import os
+import sys
+
+from dotenv import load_dotenv
+
+load_dotenv()
+body = open(sys.argv[1], "rb").read()
+print(hmac.new(os.environ["WEBHOOK_SECRET"].encode(), body, hashlib.sha256).hexdigest())
+```
+
+</Code>
+
+## Check it works
+
+Write an event to a file, sign the file, and send exactly that file. `--data-binary` sends the bytes unchanged, while `-d` would strip line breaks and break the signature.
+
+<Code node>
+
+```bash
+echo '{"id":"evt_1","type":"payment.succeeded"}' > event.json
+SIG=$(npx tsx --env-file=.env sign.ts event.json)
+curl -i -X POST http://localhost:3000/webhooks/payments -H "Content-Type: application/json" -H "X-Signature: $SIG" --data-binary @event.json
+```
+
+PowerShell:
+
+```powershell
+'{"id":"evt_1","type":"payment.succeeded"}' | Set-Content event.json
+$sig = npx tsx --env-file=.env sign.ts event.json
+curl.exe -i -X POST http://localhost:3000/webhooks/payments -H "Content-Type: application/json" -H "X-Signature: $sig" --data-binary "@event.json"
+```
+
+</Code>
+
+<Code python>
+
+```bash
+echo '{"id":"evt_1","type":"payment.succeeded"}' > event.json
+SIG=$(python sign.py event.json)
+curl -i -X POST http://localhost:3000/webhooks/payments -H "Content-Type: application/json" -H "X-Signature: $SIG" --data-binary @event.json
+```
+
+PowerShell:
+
+```powershell
+'{"id":"evt_1","type":"payment.succeeded"}' | Set-Content event.json
+$sig = python sign.py event.json
+curl.exe -i -X POST http://localhost:3000/webhooks/payments -H "Content-Type: application/json" -H "X-Signature: $sig" --data-binary "@event.json"
+```
+
+</Code>
+
+You see `200` with `{"received":true,"duplicate":false}`, and the server logs `Payment event payment.succeeded evt_1`. Send the same request again: `{"received":true,"duplicate":true}`, and no new log line. Send it with `-H "X-Signature: 1234"` instead: `401` with `{"error":"Invalid signature"}`.
+
+## Try it
+
+1. Change one character in `event.json` after signing it and send it. What happens, and why is that the point?
+2. Send the signed file with `-d @event.json` instead of `--data-binary`. Does it still pass? (Compare how each one treats the line break at the end.)
+3. Real senders also add a timestamp to what they sign and reject old ones. Which attack does that stop that the event id check alone does not?

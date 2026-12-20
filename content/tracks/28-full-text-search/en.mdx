@@ -1,0 +1,88 @@
+---
+slug: "28-full-text-search"
+order: 28
+section: 7
+title:
+  en: "Full-text search in Postgres"
+summary: "Replace the T14 ilike search with Postgres full-text search: whole words, word endings that match (cook finds cooking), exclusions, and an index that keeps it fast."
+estimatedMinutes: 15
+quiz:
+  - q: "Why does ilike '%rice%' get slow as the table grows?"
+    options: ["ilike is a deprecated feature","A pattern that starts with % can't use a normal index, so Postgres reads every row","ilike sends the whole table to the client"]
+    answer: 1
+    why: "With a leading wildcard, the match could start anywhere, so every row's text is checked. A GIN index on the search column finds matching words directly."
+  - q: "What does stemming do?"
+    options: ["It removes duplicate notes","It reduces words to a base form, so cook, cooks and cooking all match each other","It sorts results by length"]
+    answer: 1
+    why: "to_tsvector('english', ...) stores 'cooking' as 'cook'. The search term goes through the same step, so both sides meet in the middle."
+  - q: "A note says 'price list'. Which search finds it for the query rice?"
+    options: ["Only ilike '%rice%', because it matches letters inside a word","Only full-text search","Both"]
+    answer: 0
+    why: "ilike matches characters, so 'rice' is found inside 'price'. Full-text search matches words, which is usually what a person searching means."
+---
+
+**Goal:** make `GET /v2/notes?q=...` search by words using a stored `tsvector` column and a GIN index, while paging (T14) keeps working unchanged.
+
+Postgres can split text into words, drop small common words (the, a, on) and reduce each word to its base (`cooking` → `cook`). The result is a **tsvector**. A search is turned into a **tsquery** the same way, and `@@` checks whether they match.
+
+## Steps
+
+### 1. Add a search column and an index
+
+Create `migrations/008_notes_search.sql` and run the T19 runner for both databases:
+
+```sql
+alter table notes add column search tsvector generated always as (to_tsvector('english', text)) stored;
+create index notes_search_idx on notes using gin (search);
+```
+
+`generated always ... stored` means Postgres fills and updates the column itself whenever `text` changes. You never write to it.
+
+### 2. Swap the ilike condition
+
+In T14's `listNotes` / `find_notes_page`, replace the `q` block:
+
+<Code node>
+
+```ts
+if (q !== undefined) {
+  params.push(q);
+  where += ` and search @@ websearch_to_tsquery('english', $${params.length})`;
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+    if params["q"] is not None:
+        args.append(params["q"])
+        where += " and search @@ websearch_to_tsquery('english', %s)"
+```
+
+</Code>
+
+`websearch_to_tsquery` reads the search the way search boxes do: `rice -buy` means "rice but not buy", and `"call rina"` in quotes means that exact phrase. It never fails on odd input, so `%` and `_` need no escaping any more. If nothing else uses `escapeLike` / `escape_like`, delete it.
+
+The cursor and the order are untouched, so paging works exactly as before.
+
+## Check it works
+
+Create these notes (one `POST /v2/notes` each): `buy rice`, `cooking class on Friday`, `call Rina`, `price list`, `Rice recipe`. Then (on Windows, type `curl.exe`):
+
+```bash
+curl "http://localhost:3000/v2/notes?q=rice" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl "http://localhost:3000/v2/notes?q=cook" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -G "http://localhost:3000/v2/notes" --data-urlencode "q=rice -buy" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+- `q=rice` returns `buy rice` and `Rice recipe`, but not `price list`, which T14's `ilike` used to return.
+- `q=cook` returns `cooking class on Friday`.
+- `rice -buy` returns only `Rice recipe`. `-G --data-urlencode` puts the text in the URL safely, space included.
+
+## Try it
+
+1. Search for `q=the`. Why is the answer empty? Run `select websearch_to_tsquery('english', 'the');` in the Neon SQL Editor and read the notice.
+2. In the Neon SQL Editor, run `select text, search from notes;`. What happened to `cooking`, `class` and `on`?
+3. Order the results by relevance when `q` is given: `order by ts_rank(search, websearch_to_tsquery('english', $n)) desc`. Why does that clash with the cursor paging from T14?

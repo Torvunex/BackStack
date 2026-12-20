@@ -1,0 +1,192 @@
+---
+slug: "24-calling-other-apis"
+order: 24
+section: 7
+title:
+  en: "Calling other APIs"
+summary: "Send a note to an outside service safely: a 3-second timeout, two retries with growing waits for network errors and 5xx answers, and a clean 502 when it gives up."
+estimatedMinutes: 15
+quiz:
+  - q: "Why retry on a 503 answer but not on a 400 answer?"
+    options: ["400 answers are faster","A 5xx means the other side had a problem that may pass; a 4xx means your request is wrong and will be wrong again","Retrying a 400 is not allowed by HTTP"]
+    answer: 1
+    why: "Sending the same broken request three times gets the same 400 three times. A 503 or a dropped connection often works a moment later."
+  - q: "What goes wrong if you call another service with no timeout?"
+    options: ["Nothing, the call always ends eventually","If the service hangs, your request hangs too, and enough of them can use up your whole server","The other service charges you more"]
+    answer: 1
+    why: "A slow dependency should cost you at most a few seconds. A timeout turns 'hangs forever' into an error you can handle."
+  - q: "Why does the API answer 502 when the service is down?"
+    options: ["502 Bad Gateway means 'a server I depend on failed', so the client knows the problem is not in its request","502 means the user must log in again","502 is the code for timeouts only"]
+    answer: 0
+    why: "Your own code is fine and the client's request is fine. 502 points at the upstream service, which helps whoever reads the error."
+---
+
+**Goal:** add `POST /v2/notes/:id/publish`, which sends the note to an outside service with a 3-second timeout and up to 3 attempts, and answers `502` if the service stays down.
+
+Every call over the network can be slow, fail, or never answer. The stand-in service here is **httpbin.org**, which echoes back what you send. It also has addresses that fail on purpose, which you'll use to test.
+
+## Steps
+
+### 1. Add the service address to config
+
+<Code node>
+
+```ts
+// config.ts: add to the config object
+serviceUrl: process.env.SERVICE_URL ?? "https://httpbin.org/anything",
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install httpx
+```
+
+Add `httpx` to `requirements.txt` (until now it was only a test tool). Then:
+
+```python
+# config.py
+SERVICE_URL = os.environ.get("SERVICE_URL", "https://httpbin.org/anything")
+```
+
+In `main.py`, add `SERVICE_URL` to the config import and `import httpx` to the imports.
+
+</Code>
+
+### 2. Write a careful caller
+
+Three attempts. A `5xx` answer or a network error (including the timeout) is retried after 400 ms, then 800 ms. Any other error answer is not retried.
+
+<Code node>
+
+```ts
+// app.ts: near the other helpers
+async function callService(body: unknown): Promise<any> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetch(config.serviceUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (response.status < 500) {
+        if (!response.ok) throw new HttpError(502, "Service rejected the request");
+        return await response.json();
+      }
+      console.log(`Service answered ${response.status} (attempt ${attempt})`);
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      console.log(`Service failed: ${(error as Error).message} (attempt ${attempt})`);
+    }
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
+  }
+  throw new HttpError(502, "Service unavailable");
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: near the other helpers
+def call_service(body: dict) -> dict:
+    for attempt in range(1, 4):
+        try:
+            response = httpx.post(SERVICE_URL, json=body, timeout=3)
+            if response.status_code < 500:
+                if response.is_error:
+                    raise HTTPException(status_code=502, detail="Service rejected the request")
+                return response.json()
+            print(f"Service answered {response.status_code} (attempt {attempt})", flush=True)
+        except httpx.HTTPError as error:
+            print(f"Service failed: {error!r} (attempt {attempt})", flush=True)
+        if attempt < 3:
+            time.sleep(0.2 * 2**attempt)
+    raise HTTPException(status_code=502, detail="Service unavailable")
+```
+
+</Code>
+
+### 3. Add the route
+
+It reads the note through the T20 cache helper, sends it, and shows what came back.
+
+<Code node>
+
+```ts
+// app.ts: inside notesRouter
+router.post("/:id/publish", async (req, res) => {
+  const { row } = await findNote(res.locals.userId, parseId(req.params.id));
+  const answer = await callService({ id: row.id, text: row.text });
+  res.json({ published: true, receivedText: answer.json.text });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+    # main.py: inside notes_router
+    @router.post("/{note_id}/publish")
+    def publish_note(note_id: int, user_id: Annotated[int, Depends(current_user_id)]):
+        row, _hit = find_note(user_id, note_id)
+        answer = call_service({"id": row["id"], "text": row["text"]})
+        return {"published": True, "receivedText": answer["json"]["text"]}
+```
+
+</Code>
+
+`httpbin.org/anything` sends your JSON back under `json`, which is why the route reads `answer.json.text`.
+
+## Check it works
+
+Normal call (on Windows, type `curl.exe`):
+
+```bash
+curl -i -X POST http://localhost:3000/v2/notes/1/publish -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+You see `200` and `{"published":true,"receivedText":"buy rice"}`.
+
+Now make the service fail. Stop the server and start it with a different address:
+
+<Code node>
+
+```bash
+SERVICE_URL=https://httpbin.org/status/503 npx tsx --env-file=.env server.ts
+```
+
+PowerShell:
+
+```powershell
+$env:SERVICE_URL = "https://httpbin.org/status/503"; npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+SERVICE_URL=https://httpbin.org/status/503 python main.py
+```
+
+PowerShell:
+
+```powershell
+$env:SERVICE_URL = "https://httpbin.org/status/503"; python main.py
+```
+
+</Code>
+
+Call the route again. The server log shows `Service answered 503 (attempt 1)`, then attempts 2 and 3, and the answer is `502` with `{"error":"Service unavailable"}`. Try `https://httpbin.org/delay/10` too: each attempt stops after 3 seconds. In PowerShell, run `Remove-Item Env:SERVICE_URL` when you're done.
+
+## Try it
+
+1. Set `SERVICE_URL` to `https://httpbin.org/status/404`. How many attempts do you see in the log, and why?
+2. With `delay/10`, how long does the whole request take? Work it out from the timeout and the waits first, then measure it with `curl -w "%{time_total}\n"`.
+3. Many clients send the same request again after a timeout. Why could retrying a `POST` that creates something be dangerous? (T31 solves this.)
