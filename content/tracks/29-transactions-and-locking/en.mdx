@@ -1,0 +1,125 @@
+---
+slug: "29-transactions-and-locking"
+order: 29
+section: 8
+title:
+  en: "Transactions and locking"
+summary: "Spend a user's credits safely when two requests arrive at the same moment: read, check and update inside one transaction, with select ... for update locking the row."
+estimatedMinutes: 20
+quiz:
+  - q: "What does select ... for update do?"
+    options: ["It updates the row immediately","It locks the selected row, so other transactions that want to lock it wait until this one ends","It selects the row from a backup"]
+    answer: 1
+    why: "The lock lasts until commit or rollback. A second request reading the same user waits, then sees the credits the first one left."
+  - q: "Why must the check and the update be in one transaction?"
+    options: ["So they run faster","So nothing can change the row between the moment you check it and the moment you change it","Postgres requires every update to be in a transaction"]
+    answer: 1
+    why: "Check-then-act in separate steps leaves a gap. Two requests can both pass the check in that gap and both spend the last credit."
+  - q: "The note doesn't exist, after the credits were already read. What happens to the credits?"
+    options: ["One credit is lost","Nothing, because the error rolls back the whole transaction","They are doubled"]
+    answer: 1
+    why: "A transaction is all or nothing. The 404 is raised before commit, so every change inside it is thrown away."
+---
+
+**Goal:** add `POST /v2/notes/:id/pin`, which costs 1 credit, and make it impossible for two requests at the same moment to spend the same last credit.
+
+When two requests read the same value, decide, and write, they can both decide on old information. This is a **race condition**. The fix is to make the read, the check and the write one **transaction**, and to **lock** the row you read, so the second request waits for the first.
+
+## Steps
+
+### 1. Add credits and a pinned flag
+
+Create `migrations/009_credits_and_pins.sql` and run the T19 runner for both databases:
+
+```sql
+alter table users add column credits integer not null default 10;
+alter table notes add column pinned boolean not null default false;
+```
+
+### 2. Spend a credit inside one locked transaction
+
+<Code node>
+
+Your T17 `inTransaction` helper runs a function between `begin` and `commit`, and rolls back if it throws. Add this route inside `notesRouter`:
+
+```ts
+router.post("/:id/pin", async (req, res) => {
+  const id = parseId(req.params.id);
+  const userId = res.locals.userId;
+  const creditsLeft = await inTransaction(async (client) => {
+    const user = await client.query<{ credits: number }>(
+      "select credits from users where id = $1 for update",
+      [userId],
+    );
+    if (user.rows[0].credits < 1) {
+      throw new HttpError(402, "Not enough credits");
+    }
+    const note = await client.query(
+      "update notes set pinned = true where id = $1 and user_id = $2 returning id",
+      [id, userId],
+    );
+    if (note.rows.length === 0) {
+      throw new HttpError(404, "Note not found");
+    }
+    const updated = await client.query<{ credits: number }>(
+      "update users set credits = credits - 1 where id = $1 returning credits",
+      [userId],
+    );
+    return updated.rows[0].credits;
+  });
+  res.json({ id, pinned: true, creditsLeft });
+});
+```
+
+</Code>
+
+<Code python>
+
+`with connect() as conn:` is already a transaction: it commits at the end and rolls back if an error is raised inside. Add this route inside `notes_router`:
+
+```python
+    @router.post("/{note_id}/pin")
+    def pin_note(note_id: int, user_id: Annotated[int, Depends(current_user_id)]):
+        with connect() as conn:
+            user = conn.execute("select credits from users where id = %s for update", (user_id,)).fetchone()
+            if user["credits"] < 1:
+                raise HTTPException(status_code=402, detail="Not enough credits")
+            note = conn.execute(
+                "update notes set pinned = true where id = %s and user_id = %s returning id",
+                (note_id, user_id),
+            ).fetchone()
+            if note is None:
+                raise HTTPException(status_code=404, detail="Note not found")
+            updated = conn.execute(
+                "update users set credits = credits - 1 where id = %s returning credits", (user_id,)
+            ).fetchone()
+        return {"id": note_id, "pinned": True, "creditsLeft": updated["credits"]}
+```
+
+</Code>
+
+`402 Payment Required` tells the client it is out of credits.
+
+## Check it works
+
+Pin a note once (on Windows, type `curl.exe`):
+
+```bash
+curl -i -X POST http://localhost:3000/v2/notes/1/pin -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+You see `200` and `{"id":1,"pinned":true,"creditsLeft":9}`. Now set your credits to 1 in the Neon SQL Editor (`update users set credits = 1 where email = 'asha@example.com';`) and send **two requests at the same moment**. `-Z --parallel-immediate` makes curl open two connections and send both at once:
+
+```bash
+curl -Z --parallel-immediate -s -w " %{http_code}\n" -X POST http://localhost:3000/v2/notes/1/pin http://localhost:3000/v2/notes/1/pin -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+One answer is `200` with `"creditsLeft":0`, the other is `402` with `{"error":"Not enough credits"}`. Run `select credits from users where email = 'asha@example.com';`: it is `0`, never `-1`.
+
+Try `POST /v2/notes/999/pin` as well. You get `404`, and the credits don't change, because the error rolled the transaction back.
+
+## Try it
+
+1. Remove `for update`, and right after the `select` add a pause: `await client.query("select pg_sleep(1)")` / `conn.execute("select pg_sleep(1)")`. Set the credits to 1 and send the two parallel requests again. What are the two answers now, and what are the credits afterwards? Put the lock back and remove the pause.
+2. Pinning a note that is already pinned still costs a credit. Change the `update notes` query so it only matches notes that are not pinned yet. Which answer should a second pin get?
+3. Could you do the whole check in one statement instead: `update users set credits = credits - 1 where id = $1 and credits > 0 returning credits`? What would no returned row mean?
