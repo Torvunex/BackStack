@@ -1,0 +1,223 @@
+---
+slug: "22-file-uploads"
+order: 22
+section: 7
+title:
+  en: "File uploads"
+summary: "Let users attach one image or PDF to a note: accept multipart uploads up to 2 MB, store them under random names, and send them back only to the owner."
+estimatedMinutes: 20
+quiz:
+  - q: "Why save the upload as a random name like 3f2a…c1.png instead of the name the user sent?"
+    options: ["Random names are shorter","A sent name like ../../server.ts or a duplicate name could overwrite your files","The disk only accepts random names"]
+    answer: 1
+    why: "The file name comes from the client, so it is untrusted input. A random name you choose can't point anywhere else or collide with another upload."
+  - q: "What does 413 mean?"
+    options: ["The file type is not allowed","The request body is too large","The note was not found"]
+    answer: 1
+    why: "413 Content Too Large says the size is the problem. A wrong type gets 415 Unsupported Media Type."
+  - q: "Why is a server's local disk a poor home for uploads on Render?"
+    options: ["It is too slow","The disk is wiped on every deploy and isn't shared between copies of your server","Render does not allow files"]
+    answer: 1
+    why: "Local disk is fine for learning. In production, files go to object storage (S3, R2, Neon Object Storage), and the database keeps the key."
+---
+
+**Goal:** add `POST /notes/:id/attachment`, which accepts one PNG, JPEG or PDF of at most 2 MB, and `GET /notes/:id/attachment`, which sends it back to the note's owner only.
+
+Files are not sent as JSON. Browsers and `curl -F` send them as **multipart/form-data**: the body is split into parts, and one part holds the file's bytes.
+
+## Steps
+
+### 1. Install the multipart parser
+
+<Code node>
+
+```bash
+npm install multer
+npm install -D @types/multer
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install python-multipart
+```
+
+Add `python-multipart` to `requirements.txt`.
+
+</Code>
+
+Add `uploads/` to `.gitignore` and `.dockerignore`.
+
+### 2. Add columns for the attachment
+
+Create `migrations/006_attachments.sql`:
+
+```sql
+alter table notes add column attachment_path text, add column attachment_type text;
+```
+
+Run the T19 runner for `.env` and `.env.test`.
+
+### 3. Accept the upload
+
+The type is checked against a short list, and that list also picks the file's extension. The name is a random UUID.
+
+<Code node>
+
+```ts
+// app.ts: with the other imports
+import multer from "multer";
+import { createHash, randomBytes, randomUUID } from "node:crypto"; // add randomUUID to this existing import
+import { unlink } from "node:fs/promises";
+import path from "node:path";
+
+// app.ts: near the other helpers
+const allowedTypes: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "application/pdf": ".pdf" };
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: "uploads",
+    filename: (_req, file, done) => done(null, randomUUID() + allowedTypes[file.mimetype]),
+  }),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, done) => {
+    if (file.mimetype in allowedTypes) done(null, true);
+    else done(new HttpError(415, "Only PNG, JPEG or PDF files are allowed"));
+  },
+});
+```
+
+Add both routes inside `notesRouter`, after `router.use(requireLogin)`, so only signed-in users can upload:
+
+```ts
+router.post("/:id/attachment", upload.single("file"), async (req, res) => {
+  const id = parseId(String(req.params.id)); // multer widens the type of params
+  if (!req.file) {
+    throw new HttpError(400, "file is required");
+  }
+  const result = await pool.query(
+    "update notes set attachment_path = $1, attachment_type = $2 where id = $3 and user_id = $4 returning id",
+    [req.file.path, req.file.mimetype, id, res.locals.userId],
+  );
+  if (result.rows.length === 0) {
+    await unlink(req.file.path);
+    throw new HttpError(404, "Note not found");
+  }
+  res.status(201).json({ id, attachment: true });
+});
+
+router.get("/:id/attachment", async (req, res) => {
+  const id = parseId(req.params.id);
+  const result = await pool.query<{ attachment_path: string | null; attachment_type: string }>(
+    "select attachment_path, attachment_type from notes where id = $1 and user_id = $2",
+    [id, res.locals.userId],
+  );
+  const row = result.rows[0];
+  if (!row || !row.attachment_path) {
+    throw new HttpError(404, "No attachment");
+  }
+  res.type(row.attachment_type).sendFile(path.resolve(row.attachment_path));
+});
+```
+
+In your error handler, before the `HttpError` check, turn multer's size error into `413`:
+
+```ts
+if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+  return void res.status(413).json({ error: "File is larger than 2 MB" });
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: with the other imports
+import uuid
+from pathlib import Path
+
+from fastapi import UploadFile
+from fastapi.responses import FileResponse
+
+# main.py: near the other helpers
+ALLOWED_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "application/pdf": ".pdf"}
+MAX_UPLOAD = 2 * 1024 * 1024
+UPLOADS = Path("uploads")
+```
+
+Add both routes inside `notes_router`:
+
+```python
+    @router.post("/{note_id}/attachment", status_code=201)
+    def upload_attachment(note_id: int, file: UploadFile, user_id: Annotated[int, Depends(current_user_id)]):
+        if file.content_type not in ALLOWED_TYPES:
+            raise HTTPException(status_code=415, detail="Only PNG, JPEG or PDF files are allowed")
+        data = file.file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(status_code=413, detail="File is larger than 2 MB")
+        UPLOADS.mkdir(exist_ok=True)
+        path = UPLOADS / f"{uuid.uuid4()}{ALLOWED_TYPES[file.content_type]}"
+        path.write_bytes(data)
+        with connect() as conn:
+            row = conn.execute(
+                "update notes set attachment_path = %s, attachment_type = %s where id = %s and user_id = %s returning id",
+                (str(path), file.content_type, note_id, user_id),
+            ).fetchone()
+        if row is None:
+            path.unlink()
+            raise HTTPException(status_code=404, detail="Note not found")
+        return {"id": note_id, "attachment": True}
+
+    @router.get("/{note_id}/attachment")
+    def download_attachment(note_id: int, user_id: Annotated[int, Depends(current_user_id)]):
+        with connect() as conn:
+            row = conn.execute(
+                "select attachment_path, attachment_type from notes where id = %s and user_id = %s",
+                (note_id, user_id),
+            ).fetchone()
+        if row is None or row["attachment_path"] is None:
+            raise HTTPException(status_code=404, detail="No attachment")
+        return FileResponse(row["attachment_path"], media_type=row["attachment_type"])
+```
+
+Reading `MAX_UPLOAD + 1` bytes is enough to know whether the file is too big, without reading all of it.
+
+</Code>
+
+The type comes from the client, so it is a first filter, not proof of what the file really is.
+
+## Check it works
+
+You need a PNG under 2 MB (any screenshot, saved as `photo.png`), a big file and a text file. Make the last two:
+
+```bash
+head -c 3000000 /dev/zero > big.png
+echo "hello" > notes.txt
+```
+
+PowerShell:
+
+```powershell
+[IO.File]::WriteAllBytes("$PWD\big.png", (New-Object byte[] 3000000))
+"hello" | Set-Content notes.txt
+```
+
+Then (on Windows, type `curl.exe`):
+
+```bash
+curl -i -X POST http://localhost:3000/v2/notes/1/attachment -H "Authorization: Bearer PASTE_TOKEN_HERE" -F "file=@photo.png;type=image/png"
+curl -i -X POST http://localhost:3000/v2/notes/1/attachment -H "Authorization: Bearer PASTE_TOKEN_HERE" -F "file=@big.png;type=image/png"
+curl -i -X POST http://localhost:3000/v2/notes/1/attachment -H "Authorization: Bearer PASTE_TOKEN_HERE" -F "file=@notes.txt;type=text/plain"
+curl -o back.png http://localhost:3000/v2/notes/1/attachment -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+You should see `201` with `{"id":1,"attachment":true}`, then `413` with `{"error":"File is larger than 2 MB"}`, then `415`. `back.png` opens as your picture, and `uploads/` holds one file with a random name.
+
+## Try it
+
+1. Sign in as another user and ask for `/v2/notes/1/attachment`. What do you get, and which part of the query makes that happen?
+2. Upload a second picture to the same note. The old file is still in `uploads/`. Change the upload route so it deletes the old file after the update.
+3. Rename `notes.txt` to `fake.png` and upload it with `type=image/png`. It is accepted. How could the server check the first bytes of the file instead? (A real PNG starts with the bytes `89 50 4E 47`.)
