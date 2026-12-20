@@ -1,0 +1,204 @@
+---
+slug: "31-idempotency-keys"
+order: 31
+section: 8
+title:
+  en: "Idempotency keys"
+summary: "Make POST /v2/notes safe to retry: a client sends an Idempotency-Key, the first request creates the note, and every repeat gets the same answer instead of a duplicate."
+estimatedMinutes: 20
+quiz:
+  - q: "Which methods are already idempotent, so repeating them changes nothing more?"
+    options: ["POST only","GET, PUT and DELETE","PATCH and POST"]
+    answer: 1
+    why: "Reading twice, setting the same value twice or deleting twice leaves the same state. POST creates something new each time, which is why it needs a key."
+  - q: "Why is the key stored per user, with primary key (user_id, key)?"
+    options: ["To save space","So one user's key can never replay another user's response","Keys must be numbers"]
+    answer: 1
+    why: "Clients choose keys. Two users may pick the same one, and a stored response must only ever go back to the user who made it."
+  - q: "The same key arrives with a different note text. Why answer 422 instead of replaying?"
+    options: ["The client has a bug: it reused a key for a different request, and silently replaying would hide that","422 is faster","The first request failed"]
+    answer: 0
+    why: "A key means 'this exact request'. Mismatching bodies are a client mistake, and saying so helps them find it."
+---
+
+**Goal:** when `POST /v2/notes` has an `Idempotency-Key` header, create the note once and answer every repeat of that key with the stored response and `Idempotent-Replay: true`, even when two copies arrive at the same moment.
+
+Networks drop answers. The client times out (T24) and doesn't know if the note was created, so it sends the request again. Without protection, the user gets two notes. With an **idempotency key** (a random id the client makes once per action), the server recognises the repeat.
+
+## Steps
+
+### 1. Store keys and their responses
+
+Create `migrations/011_idempotency_keys.sql` and run the T19 runner for both databases:
+
+```sql
+create table idempotency_keys (
+  user_id integer not null references users(id) on delete cascade,
+  key text not null,
+  request_hash text not null,
+  status integer not null,
+  body jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, key)
+);
+```
+
+### 2. Replay a saved response
+
+`request_hash` is a hash of what was asked for, here the note text, so a reused key with different text is caught.
+
+<Code node>
+
+```ts
+// app.ts: near the other helpers
+type SavedResponse = { request_hash: string; status: number; body: unknown };
+
+async function findSaved(userId: number, key: string): Promise<SavedResponse | undefined> {
+  const result = await pool.query<SavedResponse>(
+    "select request_hash, status, body from idempotency_keys where user_id = $1 and key = $2",
+    [userId, key],
+  );
+  return result.rows[0];
+}
+
+function replay(res: express.Response, saved: SavedResponse, requestHash: string) {
+  if (saved.request_hash !== requestHash) {
+    throw new HttpError(422, "Idempotency-Key was already used for a different request");
+  }
+  res.status(saved.status).set("Idempotent-Replay", "true").json(saved.body);
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: with the other imports
+from psycopg.types.json import Jsonb
+
+
+# main.py: near the other helpers
+def find_saved(user_id: int, key: str) -> dict | None:
+    with connect() as conn:
+        return conn.execute(
+            "select request_hash, status, body from idempotency_keys where user_id = %s and key = %s",
+            (user_id, key),
+        ).fetchone()
+
+
+def replay(saved: dict, request_hash: str) -> JSONResponse:
+    if saved["request_hash"] != request_hash:
+        raise HTTPException(status_code=422, detail="Idempotency-Key was already used for a different request")
+    return JSONResponse(saved["body"], status_code=saved["status"], headers={"Idempotent-Replay": "true"})
+```
+
+</Code>
+
+### 3. Create the note and save the key together
+
+Add `createHash` to your `node:crypto` import and `DatabaseError` to your `pg` import (Node), or `import hashlib` (Python), if they aren't there yet. The note and the key are written in **one transaction** (T29). If two copies race, the second one's key insert hits the primary key, its transaction rolls back (so its note disappears too), and it replays the first one's answer.
+
+<Code node>
+
+Replace the `router.post("/", ...)` route in `notesRouter`:
+
+```ts
+router.post("/", async (req, res) => {
+  const { text } = createNoteSchema.parse(req.body);
+  const userId = res.locals.userId;
+  const key = req.get("Idempotency-Key");
+  const requestHash = createHash("sha256").update(text).digest("hex");
+  if (key) {
+    const saved = await findSaved(userId, key);
+    if (saved) return replay(res, saved, requestHash);
+  }
+  try {
+    const note = await inTransaction(async (client) => {
+      const result = await client.query<NoteRow>(
+        "insert into notes (user_id, text) values ($1, $2) returning id, text, created_at",
+        [userId, text],
+      );
+      const shown = present(result.rows[0], version);
+      if (key) {
+        await client.query(
+          "insert into idempotency_keys (user_id, key, request_hash, status, body) values ($1, $2, $3, 201, $4)",
+          [userId, key, requestHash, shown],
+        );
+      }
+      return shown;
+    });
+    res.status(201).json(note);
+  } catch (error) {
+    if (key && error instanceof DatabaseError && error.code === "23505") {
+      const saved = await findSaved(userId, key);
+      if (saved) return replay(res, saved, requestHash);
+    }
+    throw error;
+  }
+});
+```
+
+</Code>
+
+<Code python>
+
+Replace `create_note` in `notes_router`:
+
+```python
+    @router.post("", status_code=201)
+    def create_note(
+        body: NoteCreate,
+        user_id: Annotated[int, Depends(current_user_id)],
+        idempotency_key: Annotated[str | None, Header()] = None,
+    ):
+        request_hash = hashlib.sha256(body.text.encode()).hexdigest()
+        if idempotency_key:
+            saved = find_saved(user_id, idempotency_key)
+            if saved:
+                return replay(saved, request_hash)
+        try:
+            with connect() as conn:
+                row = conn.execute(
+                    "insert into notes (user_id, text) values (%s, %s) returning id, text, created_at",
+                    (user_id, body.text),
+                ).fetchone()
+                note = present(row, version)
+                if idempotency_key:
+                    conn.execute(
+                        "insert into idempotency_keys (user_id, key, request_hash, status, body) values (%s, %s, %s, 201, %s)",
+                        (user_id, idempotency_key, request_hash, Jsonb(note)),
+                    )
+        except psycopg.errors.UniqueViolation:
+            return replay(find_saved(user_id, idempotency_key), request_hash)
+        return note
+```
+
+FastAPI reads the `idempotency_key` parameter from the `Idempotency-Key` header: it turns `_` into `-` for headers.
+
+</Code>
+
+## Check it works
+
+Pick any key, such as `a1b2c3`, and send the same request twice (on Windows, use `curl.exe` and the `body.json` file from T21):
+
+```bash
+curl -i -X POST http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Idempotency-Key: a1b2c3" -H "Content-Type: application/json" -d '{"text":"pay rent"}'
+curl -i -X POST http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Idempotency-Key: a1b2c3" -H "Content-Type: application/json" -d '{"text":"pay rent"}'
+```
+
+Both answer `201` with the same `id`. The second also has `Idempotent-Replay: true`. `GET /v2/notes` shows **one** "pay rent". Send the same key with `{"text":"pay bills"}`: `422`.
+
+Now race two copies of a new key, as in T29:
+
+```bash
+curl -Z --parallel-immediate -s -w " %{http_code}\n" -X POST http://localhost:3000/v2/notes http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Idempotency-Key: race-1" -H "Content-Type: application/json" -d '{"text":"buy milk"}'
+```
+
+Both answers show the same `id`, and only one "buy milk" exists.
+
+## Try it
+
+1. Send a request **without** the header twice. How many notes? That is the default every client gets unless it sends a key.
+2. Sign in as a second user and reuse `a1b2c3` with `{"text":"pay rent"}`. What do you get, and why isn't it a replay?
+3. Keys pile up forever. Write the SQL that deletes keys older than 24 hours. Where could it run (T23 gives you one place)?
