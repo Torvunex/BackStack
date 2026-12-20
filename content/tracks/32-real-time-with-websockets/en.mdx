@@ -1,0 +1,220 @@
+---
+slug: "32-real-time-with-websockets"
+order: 32
+section: 8
+title:
+  en: "Real-time with WebSockets"
+summary: "Push new notes to the user's open apps the moment they are created: a /ws endpoint that checks the token, and a message on every POST."
+estimatedMinutes: 20
+quiz:
+  - q: "Why is a WebSocket better than the app asking GET /v2/notes every few seconds?"
+    options: ["It uses less memory on the server","The server sends the note the moment it exists, over one open connection, instead of many requests that mostly find nothing new","WebSockets are encrypted and HTTP is not"]
+    answer: 1
+    why: "Polling is slow to notice changes and wastes requests. A WebSocket stays open, so the server can push as soon as something happens."
+  - q: "You run two copies of the API. A user's socket is on server A, and their POST lands on server B. What happens?"
+    options: ["Server B forwards the message to server A automatically","The message is lost, because server B's in-memory map has no socket for that user","Both servers send it twice"]
+    answer: 1
+    why: "Each server only knows its own sockets. T38 shows the problem with two servers and T39 fixes it with Redis pub/sub."
+  - q: "Why does the token go in the URL (?token=) instead of the Authorization header?"
+    options: ["Browsers can't set custom headers when they open a WebSocket","It's more secure","The header is too short"]
+    answer: 0
+    why: "The browser WebSocket API takes only a URL. Keep tokens short-lived, and don't log full URLs, since the token is in them."
+---
+
+**Goal:** add `/ws?token=...`, which only stays open for a signed-in user, and send `{"type":"note.created","note":...}` to all of that user's open sockets whenever they create a note.
+
+HTTP is "ask, then answer". A **WebSocket** starts as an HTTP request and then stays open, so either side can send a message at any time. That's how chat apps and live dashboards get updates without refreshing.
+
+## Steps
+
+### 1. Install the library
+
+<Code node>
+
+```bash
+npm install ws
+npm install -D @types/ws
+```
+
+</Code>
+
+<Code python>
+
+Add `websockets` to `requirements.txt`, then:
+
+```bash
+pip install -r requirements.txt
+```
+
+</Code>
+
+### 2. Keep each user's open sockets
+
+The server keeps a map from user id to that user's open sockets (one per tab or phone). A socket is added when it connects with a valid token and removed when it closes.
+
+<Code node>
+
+```ts
+// app.ts: with the other imports
+import type { Server } from "node:http";
+import { WebSocketServer, type WebSocket } from "ws";
+
+// app.ts: near the other helpers
+const sockets = new Map<number, Set<WebSocket>>();
+
+async function userIdForToken(token: string): Promise<number | undefined> {
+  const result = await pool.query<{ user_id: number }>(
+    "select user_id from sessions where token_hash = $1 and expires_at > now()",
+    [hashToken(token)],
+  );
+  return result.rows[0]?.user_id;
+}
+
+export function attachWebSockets(server: Server) {
+  const wss = new WebSocketServer({ server, path: "/ws" });
+  wss.on("connection", async (socket, req) => {
+    const url = new URL(req.url ?? "", "http://localhost");
+    const userId = await userIdForToken(url.searchParams.get("token") ?? "");
+    if (userId === undefined) {
+      socket.close(4401, "Missing or invalid token");
+      return;
+    }
+    if (!sockets.has(userId)) sockets.set(userId, new Set());
+    sockets.get(userId)!.add(socket);
+    socket.on("close", () => sockets.get(userId)?.delete(socket));
+  });
+}
+
+function notify(userId: number, message: unknown) {
+  for (const socket of sockets.get(userId) ?? []) {
+    socket.send(JSON.stringify(message));
+  }
+}
+```
+
+The WebSocket server shares the HTTP server's port. Change `server.ts` so it keeps the server that `listen` returns:
+
+```ts
+import { app, attachWebSockets } from "./app";
+import { config } from "./config";
+
+const server = app.listen(config.port, () => console.log(`Server listening on port ${config.port}`));
+attachWebSockets(server);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: with the other imports
+from anyio import from_thread
+from fastapi import WebSocket, WebSocketDisconnect
+from starlette.concurrency import run_in_threadpool
+
+
+# main.py: near the other helpers
+sockets: dict[int, set[WebSocket]] = {}
+
+
+def user_id_for_token(token: str) -> int | None:
+    with connect() as conn:
+        session = conn.execute(
+            "select user_id from sessions where token_hash = %s and expires_at > now()",
+            (hash_token(token),),
+        ).fetchone()
+    return session["user_id"] if session else None
+
+
+@app.websocket("/ws")
+async def notes_socket(websocket: WebSocket, token: str = ""):
+    await websocket.accept()
+    user_id = await run_in_threadpool(user_id_for_token, token)
+    if user_id is None:
+        await websocket.close(code=4401, reason="Missing or invalid token")
+        return
+    sockets.setdefault(user_id, set()).add(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        sockets[user_id].discard(websocket)
+
+
+def notify(user_id: int, message: dict) -> None:
+    for websocket in list(sockets.get(user_id, ())):
+        try:
+            from_thread.run(websocket.send_json, message)
+        except Exception:
+            sockets[user_id].discard(websocket)
+```
+
+The socket handler is `async`, because it waits for messages. Your routes are plain `def` and run in worker threads, so `notify` uses `from_thread.run` to hand each send to the server's event loop. `run_in_threadpool` does the opposite: it runs the database lookup in a worker thread, so it doesn't block other sockets.
+
+</Code>
+
+Close code `4401` is a code of your own (4000–4999 are free for apps), meaning "not signed in".
+
+### 3. Send a message when a note is created
+
+<Code node>
+
+In the T31 `POST /` route, right after `const note = await inTransaction(...)` finishes, add:
+
+```ts
+notify(userId, { type: "note.created", note });
+```
+
+</Code>
+
+<Code python>
+
+In the T31 `create_note`, right before `return note` at the end, add:
+
+```python
+        notify(user_id, {"type": "note.created", "note": note})
+```
+
+</Code>
+
+A replayed request (T31) returns early, so it sends no second message.
+
+## Check it works
+
+Restart the server. In one terminal, connect with your token:
+
+<Only node>
+
+```bash
+npx wscat -c "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
+```
+
+</Only>
+
+<Only python>
+
+```bash
+python -m websockets "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
+```
+
+</Only>
+
+It prints that it is connected. In a second terminal, create a note as in T31 (on Windows, use `curl.exe` and `body.json`):
+
+```bash
+curl -X POST http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Content-Type: application/json" -d '{"text":"call Rina"}'
+```
+
+The first terminal prints the message at once:
+
+```text
+< {"type":"note.created","note":{"id":12,"text":"call Rina","createdAt":"2026-12-20T10:30:00.000Z"}}
+```
+
+Connect with a wrong token: the connection opens and then closes with code `4401`.
+
+## Try it
+
+1. Open two connections with the same token, then create a note. Do both get it? Then connect as a second user. Does that user get the first user's notes?
+2. Also send `note.deleted` with the id from your `DELETE` route. What would a phone app do with each message?
+3. Your server restarts. What happens to the open sockets, and what should an app do when its socket closes? (Search for "reconnect with backoff".)
