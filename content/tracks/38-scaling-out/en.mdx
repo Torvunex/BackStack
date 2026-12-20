@@ -91,7 +91,7 @@ server {
 ```
 
 - `upstream` lists the copies. nginx sends requests to them in turn (round robin). `zone` makes nginx's worker processes share one turn; without it, each worker starts with `api1`.
-- The `X-Forwarded-*` headers pass on the client's real address. Your T21 `trust proxy` (Node) or `proxy_headers` (Python) setting reads them, so rate limits still count per client.
+- The `X-Forwarded-*` headers pass on the client's real address. Your T21 `trust proxy` setting (Node) or `client_ip` helper (Python) reads the last entry, so rate limits still count per client.
 - The `Upgrade` lines let WebSocket connections (T32) through.
 - `proxy_connect_timeout` gives up on a copy that doesn't answer within 2 seconds and tries the other one. The default is 60 seconds.
 - `client_max_body_size` lets the 2 MB uploads from T22 through. nginx's own limit is 1 MB.

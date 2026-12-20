@@ -83,10 +83,10 @@ def enqueue(name: str, payload: dict) -> None:
     redis_client.lpush("jobs", json.dumps({"name": name, "payload": payload, "attempts": 0}))
 ```
 
-In the forgot route, replace the `send_reset_email(email, token)` call with:
+In the forgot route, replace the `send_reset_email(body.email, token)` call with:
 
 ```python
-enqueue("send-reset-email", {"email": email, "token": token})
+enqueue("send-reset-email", {"email": body.email, "token": token})
 ```
 
 </Code>
@@ -216,22 +216,24 @@ On Render, the worker is a **Background Worker** service with the same repositor
 
 ### 5. Fix the reset test
 
-The email is no longer printed during the request, so your T17 test can't read the token from the output. Read it from the queued job instead. Replace the lines that pull the token out of the log with:
+The email is no longer printed during the request, so your T17 test can't read the token from the output. Read it from the queued job instead. In the reset test, replace the two lines `expect(mailed()).toHaveLength(1);` and `const resetToken = ...` with:
 
 <Code node>
 
 ```ts
 const job = JSON.parse((await redis.rPop("jobs"))!);
-const token = job.payload.token;
+const resetToken = job.payload.token;
 ```
 
 </Code>
 
 <Code python>
 
+In the reset test, replace the three lines `sent = mailed()`, `assert len(sent) == 1` and `reset_token = ...` with:
+
 ```python
-job = json.loads(redis_client.rpop("jobs"))
-token = job["payload"]["token"]
+    job = json.loads(redis_client.rpop("jobs"))
+    reset_token = job["payload"]["token"]
 ```
 
 Add `import json` and `from main import redis_client` at the top of `test_api.py`.

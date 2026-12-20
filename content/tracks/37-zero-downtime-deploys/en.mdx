@@ -27,7 +27,7 @@ During a deploy, Render starts the new version, waits until its health check pas
 
 On Render, open your service's **Settings** and set **Health Check Path** to `/ready` (T36). A new version that can't reach the database then never receives traffic.
 
-Run every migration below with the T19 runner, against your Neon database, at the moment the step says. The runner applies every new file in `migrations/`, so add each file only when its step comes.
+Run every migration below with the T19 runner for both databases (`.env` and `.env.test`, as in T19), at the moment the step says. The runner applies every new file in `migrations/`, so add each file only when its step comes.
 
 ### 1. Expand: add `body` and write to both
 

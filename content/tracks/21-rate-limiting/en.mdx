@@ -66,10 +66,17 @@ const authLimit = rateLimit("auth", 5);
 
 ```python
 # main.py: near current_session
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[-1].strip()
+    return request.client.host
+
+
 def rate_limit(name: str, limit: int):
     def check(request: Request):
         window = int(time.time() // 60)
-        key = f"rl:{name}:{request.client.host}:{window}"
+        key = f"rl:{name}:{client_ip(request)}:{window}"
         count = redis_client.incr(key)
         if count == 1:
             redis_client.expire(key, 60)
@@ -126,7 +133,7 @@ async def handle_http_error(_request: Request, error: StarletteHTTPException):
 
 ### 4. Trust Render's proxy
 
-On Render, every request arrives through Render's proxy. Tell your app to read the visitor's real address from `X-Forwarded-For`, or all visitors share one limit.
+On Render, every request arrives through Render's proxy, so the address your app sees is the proxy's, and all visitors would share one limit. The proxy adds the visitor's real address at the **end** of the `X-Forwarded-For` header. Anything before it was written by the client and can be faked, so only the last entry counts. In Node, `trust proxy` set to `1` means exactly that. In Python, `client_ip` (step 2) reads the last entry itself, and the uvicorn options below let FastAPI see that the original request used `https`.
 
 <Code node>
 
