@@ -1,0 +1,182 @@
+---
+slug: "39-event-driven-design"
+order: 39
+section: 8
+title:
+  en: "Event-driven design"
+summary: "Publish a note.created event to Redis, and let every copy of the API forward it to its own WebSocket clients, so live updates work behind a load balancer."
+estimatedMinutes: 20
+quiz:
+  - q: "What's the difference between Redis pub/sub and the T23 job queue?"
+    options: ["None, they are the same","A queue hands each job to exactly one worker and keeps it until taken; pub/sub sends each message to every subscriber listening right now, and keeps nothing","Pub/sub is slower"]
+    answer: 1
+    why: "A job must be done once, so it goes to one worker. An event (\"a note was created\") is news that every server may need, so everyone gets a copy."
+  - q: "A server restarts while an event is published. What happens to that event, for that server?"
+    options: ["Redis keeps it until the server is back","It's lost: pub/sub only delivers to subscribers connected at that moment","It's sent twice later"]
+    answer: 1
+    why: "That's fine for live updates: the app reloads the list when it reconnects. For events that must not be lost, use a durable log such as Redis Streams or Kafka."
+---
+
+**Goal:** when a note is created on any copy of the API, every copy hears about it through Redis and sends it to the sockets it holds. With T38's two copies behind nginx, a socket on `api1` receives notes created through `api2`.
+
+In T32, `notify` looked only in its own server's `sockets` map. With two copies, half of the messages went nowhere. The fix is to separate **saying** that something happened from **acting** on it: the server that creates the note **publishes an event**, and every server **subscribes** and does its own part.
+
+## Steps
+
+### 1. Publish instead of sending directly
+
+Replace the T32 `notify` with two functions. `notify` now only publishes the event. `deliverLocally` is the old loop.
+
+<Code node>
+
+```ts
+const EVENTS_CHANNEL = "notes.events";
+
+function notify(userId: number, message: unknown) {
+  redis
+    .publish(EVENTS_CHANNEL, JSON.stringify({ userId, message }))
+    .catch((error) => console.error("Publish failed:", error.message));
+}
+
+function deliverLocally(userId: number, message: unknown) {
+  for (const socket of sockets.get(userId) ?? []) {
+    socket.send(JSON.stringify(message));
+  }
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+EVENTS_CHANNEL = "notes.events"
+
+
+def notify(user_id: int, message: dict) -> None:
+    try:
+        redis_client.publish(EVENTS_CHANNEL, json.dumps({"userId": user_id, "message": message}))
+    except redis.RedisError as error:
+        print(f"Publish failed: {error}", flush=True)
+
+
+async def deliver_locally(user_id: int, message: dict) -> None:
+    for websocket in list(sockets.get(user_id, ())):
+        try:
+            await websocket.send_json(message)
+        except Exception:
+            sockets[user_id].discard(websocket)
+```
+
+`notify` no longer touches sockets, so it doesn't need `from_thread` any more.
+
+</Code>
+
+If Redis is down, the note is still created; only the live message is lost.
+
+### 2. Subscribe in every server
+
+A Redis connection that subscribes can't run other commands, so the subscriber gets its own connection.
+
+<Code node>
+
+At the end of `attachWebSockets` (T32), before `return wss;`:
+
+```ts
+const subscriber = redis.duplicate();
+subscriber.on("error", (error) => console.error("Redis subscriber error:", error.message));
+subscriber
+  .connect()
+  .then(() =>
+    subscriber.subscribe(EVENTS_CHANNEL, (raw) => {
+      const event = JSON.parse(raw) as { userId: number; message: unknown };
+      deliverLocally(event.userId, event.message);
+    }),
+  )
+  .catch((error) => console.error("Redis subscriber error:", error.message));
+```
+
+`duplicate()` makes a second client with the same settings. It reconnects and subscribes again by itself if Redis restarts.
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: with the other imports
+import redis.asyncio as aioredis
+
+
+# main.py: next to deliver_locally
+async def forward_events() -> None:
+    while True:
+        try:
+            subscriber = aioredis.Redis.from_url(REDIS_URL, decode_responses=True)
+            pubsub = subscriber.pubsub()
+            await pubsub.subscribe(EVENTS_CHANNEL)
+            async for item in pubsub.listen():
+                if item["type"] == "message":
+                    event = json.loads(item["data"])
+                    await deliver_locally(event["userId"], event["message"])
+        except aioredis.RedisError:
+            await asyncio.sleep(1)
+```
+
+Start it with the server, in the T36 lifespan:
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    events = asyncio.create_task(forward_events())
+    yield
+    events.cancel()
+    redis_client.close()
+    print("Shut down cleanly", flush=True)
+```
+
+`create_task` runs `forward_events` in the background, next to your routes (add `import asyncio` at the top if T36 didn't already). If Redis drops the connection, the loop waits a second and subscribes again.
+
+</Code>
+
+The create route from T32 already calls `notify(...)`, so nothing else changes.
+
+## Check it works
+
+Start the T38 setup again: `docker compose up --build -d`. Connect a socket through nginx with your token (as in T32):
+
+<Only node>
+
+```bash
+npx wscat -c "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
+```
+
+</Only>
+
+<Only python>
+
+```bash
+python -m websockets "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
+```
+
+</Only>
+
+In a second terminal, create four notes (on Windows, use `curl.exe` and `body.json`). nginx sends them to `api1` and `api2` in turn:
+
+```bash
+curl -X POST http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Content-Type: application/json" -d '{"text":"event test"}'
+```
+
+All four `note.created` messages arrive in the first terminal, not two as in T38. To see the events themselves, run `docker compose exec redis redis-cli subscribe notes.events` in a third terminal and create one more note.
+
+## Going further: events that must not be lost
+
+Pub/sub forgets a message as soon as it's sent. When an event matters (send an invoice, update another service), it must survive restarts:
+
+- **Outbox pattern.** In the same transaction as the change (T29), insert the event into an `outbox` table. A worker (T23) reads the table and publishes, then marks the row as sent. The change and its event are saved together or not at all.
+- **A durable log.** Redis Streams (`XADD`, `XREADGROUP`) or Kafka keep events on disk. Each consumer reads at its own pace and remembers where it stopped.
+
+## Try it
+
+1. Stop `api2` (`docker compose stop api2`) while your socket is on `api1`, and create notes. Do messages still arrive? Then stop the copy your socket is on. What does the client see?
+2. Publish `note.deleted` from your `DELETE` route the same way. How many lines of code did that take now?
+3. A worker in T23 sends emails. Should "note created" also reach the worker through pub/sub or through the queue? Why?
