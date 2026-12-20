@@ -1,0 +1,237 @@
+---
+slug: "34-security-hardening"
+order: 34
+section: 8
+title:
+  en: "Security hardening"
+summary: "Security headers, CORS for your own front end only, a 100 kB limit on JSON bodies, a dependency audit, and when CSRF does and doesn't apply to you."
+estimatedMinutes: 20
+quiz:
+  - q: "What does CORS protect?"
+    options: ["Your API from every unknown client, including curl","Your users: it stops other websites' JavaScript, running in their browser, from reading your API's answers","Your database passwords"]
+    answer: 1
+    why: "CORS is enforced by browsers. curl and servers ignore it, so it's no replacement for checking tokens. It only decides which websites' scripts may read your answers."
+  - q: "Why is an API that takes the token from the Authorization header not open to CSRF?"
+    options: ["Browsers never add that header by themselves, so a page on another site can't send a request that carries your user's token","Because it uses HTTPS","Because tokens are random"]
+    answer: 0
+    why: "CSRF works because browsers attach cookies automatically. A Bearer token is only sent when your own code adds it."
+  - q: "Why limit the size of a JSON body?"
+    options: ["Bigger bodies are slower to type","So one request can't make the server read and parse megabytes of data, which costs memory and time for everyone","JSON has a size limit"]
+    answer: 1
+    why: "A note is at most 500 characters. Anything far bigger is a mistake or an attack, so refuse it before parsing it."
+---
+
+**Goal:** answer every request with security headers, let only your own front end call the API from a browser, refuse JSON bodies over 100 kB with `413`, and check your packages for known security problems.
+
+## Steps
+
+### 1. Add security headers
+
+Headers tell browsers to be careful with your answers: don't guess the content type, don't show the page inside another site's frame, and use HTTPS only.
+
+<Code node>
+
+```bash
+npm install helmet
+```
+
+```ts
+// app.ts: with the other imports
+import helmet from "helmet";
+
+// app.ts: right after the T33 logging middleware
+app.use(helmet());
+```
+
+`helmet()` sets about a dozen such headers with safe values.
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: right after the T33 log_requests middleware
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers[name] = value
+    return response
+```
+
+</Code>
+
+### 2. Allow only your front end (CORS)
+
+A browser won't let a script on `https://some-site.example` read answers from your API unless your API says that site is allowed, in the `Access-Control-Allow-Origin` header. Add the setting:
+
+<Code node>
+
+```ts
+// config.ts: inside the config object
+corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
+```
+
+```bash
+npm install cors
+npm install -D @types/cors
+```
+
+```ts
+// app.ts: with the other imports
+import cors from "cors";
+
+// app.ts: right after app.use(helmet())
+app.use(cors({ origin: [config.corsOrigin], exposedHeaders: ["X-Request-Id", "Retry-After"] }));
+```
+
+The origin is in a list on purpose: then `cors` sends the header only when the request comes from that origin.
+
+</Code>
+
+<Code python>
+
+```python
+# config.py
+CORS_ORIGIN = os.environ.get("CORS_ORIGIN", "http://localhost:5173")
+```
+
+```python
+# main.py: add CORS_ORIGIN to the config import, then near the other middleware
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[CORS_ORIGIN],
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Request-Id", "Retry-After"],
+)
+```
+
+</Code>
+
+`http://localhost:5173` is where front-end dev servers usually run. On Render, set `CORS_ORIGIN` to your real front end's address, such as `https://notes.example.com`.
+
+### 3. Limit the size of JSON bodies
+
+<Code node>
+
+Give `express.json` a limit, keeping the `verify` option from T25:
+
+```ts
+app.use(express.json({ limit: "100kb", verify: (req, _res, buf) => { (req as RawRequest).rawBody = buf; } }));
+```
+
+A bigger body fails with an error whose `type` is `"entity.too.large"`. Add it to your T7 error handler, before the `500` line:
+
+```ts
+if (typeof error === "object" && error !== null && "type" in error && error.type === "entity.too.large") {
+  return void res.status(413).json({ error: "Request body is too large" });
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: with the other middleware
+MAX_JSON_BYTES = 100_000
+
+
+@app.middleware("http")
+async def limit_json_size(request: Request, call_next):
+    is_json = request.headers.get("content-type", "").startswith("application/json")
+    length = request.headers.get("content-length", "0")
+    if is_json and (not length.isdigit() or int(length) > MAX_JSON_BYTES):
+        return JSONResponse(status_code=413, content={"error": "Request body is too large"})
+    return await call_next(request)
+```
+
+The check reads the `Content-Length` header, which every normal client sends. Hosts such as Render also cap the body size in front of your app.
+
+</Code>
+
+The limit is for JSON only. File uploads keep their own 2 MB limit from T22.
+
+### 4. Check your packages
+
+Packages get security fixes. Ask for a report of known problems in the versions you use:
+
+<Code node>
+
+```bash
+npm audit
+```
+
+`npm audit fix` updates what it can without breaking changes. Read what it lists before you run it.
+
+</Code>
+
+<Code python>
+
+```bash
+pip install pip-audit
+pip-audit -r requirements.txt
+```
+
+To fix one, raise its version in `requirements.txt` to the fixed version it names, then `pip install -r requirements.txt`.
+
+</Code>
+
+### 5. CSRF: when it matters
+
+**CSRF** (cross-site request forgery) is when another site makes your user's browser send a request to your API, and the browser attaches the user's **cookie** automatically. Your API takes the token from the `Authorization` header, which browsers never add by themselves, so it isn't exposed. If you ever move the token into a cookie, set the cookie with `SameSite=Lax` (or `Strict`), `HttpOnly` and `Secure`, and also require a CSRF token in a header on every request that changes data.
+
+## Check it works
+
+Restart the server. Then (on Windows, type `curl.exe`):
+
+```bash
+curl -i http://localhost:3000/health -H "Origin: https://evil.example"
+curl -i http://localhost:3000/health -H "Origin: http://localhost:5173"
+```
+
+- Both answers have `X-Content-Type-Options: nosniff` and `X-Frame-Options`.
+- The first has **no** `Access-Control-Allow-Origin` header.
+- The second has `Access-Control-Allow-Origin: http://localhost:5173`.
+
+Now send a body that's too big. This makes a JSON file of about 200 kB:
+
+<Only node>
+
+```bash
+node -e "require('fs').writeFileSync('big.json', JSON.stringify({ text: 'x'.repeat(200000) }))"
+```
+
+</Only>
+
+<Only python>
+
+```bash
+python -c "import json; open('big.json', 'w').write(json.dumps({'text': 'x' * 200000}))"
+```
+
+</Only>
+
+```bash
+curl -i -X POST http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Content-Type: application/json" --data-binary "@big.json"
+```
+
+The answer is `413` with `{"error":"Request body is too large"}`, and the note is not created.
+
+## Try it
+
+1. Change `CORS_ORIGIN` to `http://localhost:8080` and repeat the second curl. What changed?
+2. Open any website in your browser, open the developer console, and run `fetch("http://localhost:3000/health").then(r => r.json())`. Read the error. Who blocked the answer: your server, or the browser?
+3. Run `npm audit` or `pip-audit` once a month. Where could you run it automatically? (T27 gives you one place.)
