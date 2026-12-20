@@ -44,7 +44,7 @@ Create `Dockerfile` (no extension) in your project folder.
 <Code node>
 
 ```dockerfile
-FROM node:22-slim
+FROM node:24-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
@@ -145,5 +145,5 @@ You should see `PONG`. Stop everything with Ctrl+C, then `docker compose down`.
 ## Try it
 
 1. Change the `/health` answer to `{"status":"ok","docker":true}`. Run `docker compose up --build` again. Which build steps does Docker skip this time, and why?
-2. Run `docker images notes-api`. How big is the image? Try `FROM node:22` or `FROM python:3.13` (without `-slim`) and compare.
+2. Run `docker images notes-api`. How big is the image? Try `FROM node:24` or `FROM python:3.13` (without `-slim`) and compare.
 3. Remove `.env` from `.dockerignore`, build, and run `docker run --rm notes-api cat .env`. That is why it belongs in `.dockerignore`. Put it back.
