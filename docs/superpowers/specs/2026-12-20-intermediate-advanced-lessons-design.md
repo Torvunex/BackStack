@@ -33,7 +33,7 @@ Lessons may skip writing tests when the topic is infrastructure (Docker, CI, dep
 
 ## Topics
 Section 7, Intermediate (orders 18–28):
-18 Run your API in Docker (with Postgres and Redis in compose) ·
+18 Run your API in Docker (the API plus Redis in compose; the database stays on Neon) ·
 19 Database migrations ·
 20 Caching with Redis ·
 21 Rate limiting ·
@@ -66,6 +66,6 @@ Section 8, Advanced (orders 29–39):
 Two pull requests: Section 7 first, then Section 8.
 
 ## Calls left to the builder (marked as Claude's)
-- Libraries: Redis via `redis` (Node) and `redis` (Python); queues via BullMQ (Node) and RQ (Python); WebSockets via `ws` (Node) and FastAPI's built-in WebSocket support (Python); OpenAPI via `zod-to-openapi` or a hand-written spec (Node) and FastAPI's built-in docs (Python).
+- Libraries: Redis via `redis` (Node) and `redis` (Python); background jobs via a hand-written worker on a Redis list in both languages (RQ workers do not run on Windows; BullMQ and Celery are named as the production choice); WebSockets via `ws` (Node) and FastAPI's built-in WebSocket support (Python); OpenAPI via `zod-to-openapi` or a hand-written spec (Node) and FastAPI's built-in docs (Python).
 - Uploads are saved to local disk, with a note on moving to object storage.
 - Exact quiz questions, wording and estimated minutes.
