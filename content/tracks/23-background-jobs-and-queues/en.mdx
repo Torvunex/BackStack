@@ -190,7 +190,7 @@ To run it with Compose, add a third service to `compose.yaml`, below `api`:
     env_file: .env
     environment:
       REDIS_URL: redis://redis:6379
-    command: ["npx", "tsx", "worker.ts"]
+    command: ["node", "--import", "tsx", "worker.ts"]
     depends_on:
       - redis
 ```
