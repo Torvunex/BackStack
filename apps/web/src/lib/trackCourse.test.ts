@@ -87,8 +87,8 @@ describe("track helpers", () => {
   it("trackMinutes sums the estimates", () => {
     expect(trackMinutes(trackLessons)).toBe(90);
   });
-  it("has a key for each of the six sections", () => {
-    expect(Object.values(SECTION_KEYS)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `track.section${n}`));
+  it("has a key for each of the eight sections", () => {
+    expect(Object.values(SECTION_KEYS)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => `track.section${n}`));
   });
 });
 

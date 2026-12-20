@@ -40,13 +40,15 @@ export function trackLessonCount(progress: Progress | null, lessons: TrackLesson
 
 export const trackMinutes = (lessons: TrackLessonMeta[]) => lessons.reduce((sum, l) => sum + l.estimatedMinutes, 0);
 
-export const SECTION_KEYS: Record<1 | 2 | 3 | 4 | 5 | 6, string> = {
+export const SECTION_KEYS: Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, string> = {
   1: "track.section1",
   2: "track.section2",
   3: "track.section3",
   4: "track.section4",
   5: "track.section5",
   6: "track.section6",
+  7: "track.section7",
+  8: "track.section8",
 };
 
 /**

@@ -13,7 +13,7 @@ export const quizQuestionSchema = z
 export type QuizQuestion = z.infer<typeof quizQuestionSchema>;
 
 export const trackLessonMetaSchema = lessonMetaSchema.omit({ videoId: true }).extend({
-  section: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]),
+  section: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8)]),
   challenges: z.array(z.string().min(1)).optional(),
   quiz: z.array(quizQuestionSchema).min(2).max(4),
 });
