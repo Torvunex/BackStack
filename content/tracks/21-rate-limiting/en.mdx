@@ -1,0 +1,183 @@
+---
+slug: "21-rate-limiting"
+order: 21
+section: 7
+title:
+  en: "Rate limiting"
+summary: "Count requests per address in Redis and answer 429 Too Many Requests when someone tries to log in or sign up more than 5 times a minute."
+estimatedMinutes: 15
+quiz:
+  - q: "Why limit POST /login in particular?"
+    options: ["Logging in is the slowest route","Without a limit, someone can try thousands of passwords a minute against one account","Browsers send login requests twice"]
+    answer: 1
+    why: "Guessing passwords costs an attacker nothing but requests. A small limit per address makes guessing take years instead of hours."
+  - q: "What does the Retry-After header tell the client?"
+    options: ["How many seconds to wait before trying again","How many requests are left","Which server to try next"]
+    answer: 0
+    why: "A well-behaved client reads it and waits, instead of hammering the server and getting more 429s."
+  - q: "Your API runs on Render behind a proxy, and you forgot the trust-proxy setting. What happens?"
+    options: ["Nothing changes","Every visitor seems to come from the proxy's address, so they all share one limit of 5","The limit is switched off"]
+    answer: 1
+    why: "The proxy forwards every request, so the direct caller is always the proxy. The real visitor's address is in the X-Forwarded-For header, which you must tell the framework to trust."
+---
+
+**Goal:** allow at most 5 requests a minute per address to `POST /login` and `POST /signup`, and answer `429` with a `Retry-After` header after that.
+
+The count lives in Redis (T20), so it survives restarts and is shared by every copy of your server. The method is a **fixed window**: one counter per address per minute, which Redis deletes when the minute is over.
+
+## Steps
+
+### 1. Start Redis
+
+```bash
+docker compose up -d redis
+```
+
+### 2. Write the limiter
+
+`INCR` adds 1 to a key and returns the new number (it creates the key at 1). On the first hit you set the key to expire after 60 seconds.
+
+<Code node>
+
+```ts
+// app.ts: near requireLogin
+function rateLimit(name: string, limit: number) {
+  return async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const window = Math.floor(Date.now() / 60000);
+    const key = `rl:${name}:${req.ip}:${window}`;
+    const count = await redis.incr(key);
+    if (count === 1) {
+      await redis.expire(key, 60);
+    }
+    if (count > limit) {
+      res.set("Retry-After", String(60 - (Math.floor(Date.now() / 1000) % 60)));
+      throw new HttpError(429, "Too many requests");
+    }
+    next();
+  };
+}
+
+const authLimit = rateLimit("auth", 5);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: near current_session
+def rate_limit(name: str, limit: int):
+    def check(request: Request):
+        window = int(time.time() // 60)
+        key = f"rl:{name}:{request.client.host}:{window}"
+        count = redis_client.incr(key)
+        if count == 1:
+            redis_client.expire(key, 60)
+        if count > limit:
+            retry_after = str(60 - int(time.time()) % 60)
+            raise HTTPException(status_code=429, detail="Too many requests", headers={"Retry-After": retry_after})
+
+    return check
+
+
+auth_limit = rate_limit("auth", 5)
+```
+
+</Code>
+
+### 3. Put it in front of the two routes
+
+<Code node>
+
+```ts
+app.post("/signup", authLimit, async (req, res) => {
+  // ...unchanged
+});
+
+app.post("/login", authLimit, async (req, res) => {
+  // ...unchanged
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+@app.post("/signup", status_code=201, dependencies=[Depends(auth_limit)])
+def signup(body: SignupBody):
+    ...  # unchanged
+
+
+@app.post("/login", dependencies=[Depends(auth_limit)])
+def login(body: LoginBody):
+    ...  # unchanged
+```
+
+Your T7 error handler builds a new response and drops the error's headers. Pass them on, or `Retry-After` never reaches the client:
+
+```python
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(_request: Request, error: StarletteHTTPException):
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail}, headers=error.headers)
+```
+
+</Code>
+
+### 4. Trust Render's proxy
+
+On Render, every request arrives through Render's proxy. Tell your app to read the visitor's real address from `X-Forwarded-For`, or all visitors share one limit.
+
+<Code node>
+
+```ts
+// app.ts: right after `export const app = express();`
+app.set("trust proxy", 1);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: the __main__ block at the bottom
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=PORT, proxy_headers=True, forwarded_allow_ips="*")
+```
+
+</Code>
+
+### 5. Keep the tests under the limit
+
+The tests sign up and log in many times. The T20 `flushDb()` / `flushdb()` before each test already resets the counters, so each test starts at zero.
+
+## Check it works
+
+Send 6 wrong logins in a row.
+
+```bash
+for i in 1 2 3 4 5 6; do
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:3000/login -H "Content-Type: application/json" -d '{"email":"asha@example.com","password":"wrong"}'
+done
+```
+
+PowerShell (the JSON goes in a file, which works the same in every PowerShell version):
+
+```powershell
+'{"email":"asha@example.com","password":"wrong"}' | Set-Content body.json
+1..6 | ForEach-Object { curl.exe -s -o NUL -w "%{http_code}`n" -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@body.json" }
+```
+
+You see `401` five times, then `429`. Look at the headers of the next one:
+
+```bash
+curl -i -X POST http://localhost:3000/login -H "Content-Type: application/json" -d '{"email":"asha@example.com","password":"wrong"}'
+```
+
+You see `HTTP/1.1 429 Too Many Requests`, `Retry-After: 37` (some number up to 60) and `{"error":"Too many requests"}`. Wait for the new minute and it works again.
+
+## Try it
+
+1. Run `docker compose exec redis redis-cli keys "rl:*"`. What do the parts of the key mean? Run `ttl` on it.
+2. Give `/signup` its own, stricter limit of 3 per minute with a second `rateLimit("signup", 3)` / `rate_limit("signup", 3)`. Why is a separate name needed?
+3. A fixed window lets someone send 5 requests at 0:59 and 5 more at 1:00. Is that a problem for a login limit? What would a "sliding window" do differently?
