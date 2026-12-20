@@ -98,7 +98,7 @@ process.once("SIGINT", () => shutDown("SIGINT"));
 
 `server.close` stops taking new connections and calls back when the open ones are done. Open WebSockets would keep it waiting, so they are closed first with code `1001` ("going away"). `once` means a second Ctrl+C stops the server at once.
 
-The signal must reach Node. In your T18 `Dockerfile`, `npx` stands in front of Node and the signal kills it immediately, so change the last line to:
+The signal must reach Node. Check that the last line of your T18 `Dockerfile` starts Node itself. If it starts with `npx` instead, `npx` stands in front of Node and the signal kills the app immediately. It should be:
 
 ```dockerfile
 CMD ["node", "--import", "tsx", "server.ts"]

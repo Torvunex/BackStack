@@ -1,0 +1,147 @@
+---
+slug: "37-zero-downtime-deploys"
+order: 37
+section: 8
+title:
+  en: "Zero-downtime deploys"
+summary: "Rename the notes column text to body without a single failed request: expand, migrate, contract, in three deploys, with a health check gating each one."
+estimatedMinutes: 25
+quiz:
+  - q: "Why not rename the column in one step, with alter table notes rename column text to body?"
+    options: ["Postgres can't rename columns","During a deploy, old and new code run at the same time. Whichever code doesn't match the column name fails until the deploy ends.","Renaming deletes the data"]
+    answer: 1
+    why: "A deploy is never instant. For a while, the old version still serves requests, so the database must work for both versions at once."
+  - q: "What does the health check path (/ready) gate during a deploy?"
+    options: ["Which users can sign in","Whether the host sends traffic to the new version: only once /ready answers 200 does it switch over and stop the old one","How many migrations run"]
+    answer: 1
+    why: "If the new version can't start or can't reach the database, it never gets traffic, and the old version keeps serving."
+---
+
+**Goal:** rename the database column `text` to `body` while the API keeps answering, in three deploys. Clients see no change: the JSON field is still `"text"`.
+
+During a deploy, Render starts the new version, waits until its health check passes, sends traffic to it, and then stops the old version. For a short time **both versions run**, against the same database. So every database change must work with the code before it *and* the code after it. The pattern is called **expand and contract**: add the new thing, move over, then remove the old thing.
+
+## Steps
+
+### 0. Gate deploys on readiness
+
+On Render, open your service's **Settings** and set **Health Check Path** to `/ready` (T36). A new version that can't reach the database then never receives traffic.
+
+Run every migration below with the T19 runner for both databases (`.env` and `.env.test`, as in T19), at the moment the step says. The runner applies every new file in `migrations/`, so add each file only when its step comes.
+
+### 1. Expand: add `body` and write to both
+
+Create `migrations/013_notes_body.sql` and run it **before** deploy 1. Old code ignores the new column, so this is safe.
+
+```sql
+alter table notes add column body text;
+```
+
+Then change every query that **writes** a note so it fills both columns. In the T31 create route and the `PATCH` route:
+
+<Code node>
+
+```ts
+"insert into notes (user_id, text, body) values ($1, $2, $2) returning id, text, created_at"
+```
+
+```ts
+"update notes set text = $1, body = $1 where id = $2 and user_id = $3 returning id, text, created_at"
+```
+
+</Code>
+
+<Code python>
+
+```python
+"insert into notes (user_id, text, body) values (%s, %s, %s) returning id, text, created_at"
+# pass the text twice: (user_id, body.text, body.text)
+```
+
+```python
+"update notes set text = %s, body = %s where id = %s and user_id = %s returning id, text, created_at"
+# pass the text twice: (body.text, body.text, note_id, user_id)
+```
+
+</Code>
+
+Commit, push, and let Render deploy (**deploy 1**).
+
+### 2. Migrate: fill `body`, then read from it
+
+Once deploy 1 is live, every new write fills `body`. Now copy the old rows, and prepare for the last step. Create `migrations/014_notes_body_backfill.sql` and run it:
+
+```sql
+update notes set body = text where body is null;
+alter table notes alter column body set not null;
+alter table notes alter column text drop not null;
+alter table notes drop column search;
+alter table notes add column search tsvector generated always as (to_tsvector('english', body)) stored;
+create index notes_search_idx on notes using gin (search);
+```
+
+The T28 `search` column is built from `text`, so it moves to `body` now, while both columns hold the same words. And `text` may now be empty, because deploy 3 will stop filling it.
+
+Then change every query that **reads** a note to read `body`, named `text` so the rest of your code is unchanged: `select id, body as text, created_at ...` and `returning id, body as text, created_at`. Keep writing both columns. Commit, push: **deploy 2**.
+
+### 3. Contract: stop using `text`, then drop it
+
+Change the writes to fill only `body`:
+
+<Code node>
+
+```ts
+"insert into notes (user_id, body) values ($1, $2) returning id, body as text, created_at"
+```
+
+```ts
+"update notes set body = $1 where id = $2 and user_id = $3 returning id, body as text, created_at"
+```
+
+</Code>
+
+<Code python>
+
+```python
+"insert into notes (user_id, body) values (%s, %s) returning id, body as text, created_at"
+```
+
+```python
+"update notes set body = %s where id = %s and user_id = %s returning id, body as text, created_at"
+```
+
+</Code>
+
+Commit, push: **deploy 3**. Once it's live, nothing uses `text` any more. Create `migrations/015_notes_drop_text.sql` and run it:
+
+```sql
+alter table notes drop column text;
+```
+
+Search your code for `text` in SQL (`grep -n "text" app.ts` / `main.py`) to make sure no query still names the column. The `"text"` in JSON and in `body as text` stays.
+
+### 4. Rolling back
+
+If a deploy goes wrong, open **Deploys** on Render, find the previous deploy, and choose **Rollback**. Render runs the old code again; it does **not** undo migrations. That's why each step is safe to undo:
+
+- After deploy 2 you can roll back to deploy 1: the database still has both columns.
+- After deploy 3 you can roll back to deploy 2, **until** you run `015`. Dropping a column is the one step you can't roll back, so it comes last and only once deploy 3 has run without problems.
+
+## Check it works
+
+At each stage (after each migration, and after each deploy), run these and check they still answer `200` or `201` (on Windows, type `curl.exe` and use `body.json` for the data):
+
+```bash
+curl http://localhost:3000/v1/notes -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE"
+curl -X POST http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Content-Type: application/json" -d '{"text":"stage check"}'
+curl "http://localhost:3000/v2/notes?q=stage" -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+The notes look exactly the same at every stage, `{"id":...,"text":"stage check",...}`, and the search finds them. At the end, `select column_name from information_schema.columns where table_name = 'notes';` in the Neon SQL Editor lists `body` and no `text`.
+
+## Try it
+
+1. Run `015` before deploy 3 is live (on a test database). What does deploy 2's create route answer, and why?
+2. Which other changes need the same three steps: renaming a table, making a column required, changing a column's type?
+3. Adding a new optional column needs only one step. Why?

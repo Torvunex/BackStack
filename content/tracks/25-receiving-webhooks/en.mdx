@@ -138,7 +138,7 @@ app.post("/webhooks/payments", async (req, res) => {
 <Code python>
 
 ```python
-# main.py: near the other models (add ValidationError to the pydantic import)
+# main.py: near the other models (add Field and ValidationError to the pydantic import)
 class PaymentEvent(BaseModel):
     id: str = Field(min_length=1, max_length=100)
     type: str = Field(min_length=1, max_length=100)
