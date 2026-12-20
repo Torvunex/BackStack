@@ -1,0 +1,260 @@
+---
+slug: "23-background-jobs-and-queues"
+order: 23
+section: 7
+title:
+  en: "Background jobs and queues"
+summary: "Move slow work out of the request: put a job on a Redis list, answer at once, and let a separate worker process do the work and retry it when it fails."
+estimatedMinutes: 20
+quiz:
+  - q: "Why send the reset email from a worker instead of inside the request?"
+    options: ["Workers can send more emails per second","The user gets an answer right away, and a slow or failing email service no longer slows or breaks the route","Emails sent from a request are not delivered"]
+    answer: 1
+    why: "The route only has to record that an email must be sent. The waiting and retrying happen somewhere the user never feels it."
+  - q: "The worker crashes after BRPOP took a job but before the email was sent. What happens to that job?"
+    options: ["Redis puts it back automatically","It is lost, because BRPOP already removed it from the list","It is sent twice"]
+    answer: 1
+    why: "A plain list has no 'I'm done' step. Real job queues (BullMQ, Celery, Redis Streams) keep the job until the worker acknowledges it."
+  - q: "What is jobs:failed for?"
+    options: ["It holds jobs that failed 3 times, so a person can look at them instead of the worker retrying forever","It holds jobs that are waiting for the first try","It is where Redis writes its error log"]
+    answer: 0
+    why: "Retrying helps with short outages. A job that keeps failing has a real problem, so it is parked where you can inspect it."
+---
+
+**Goal:** make `POST /password/forgot` answer in milliseconds by putting the email on a Redis queue, and run a worker in a second terminal that sends it, with up to 3 tries.
+
+A **queue** is a to-do list shared by processes. The API adds jobs to one end (`LPUSH`), and a **worker** takes them from the other end (`BRPOP`), waiting when the list is empty.
+
+## Steps
+
+### 1. Make the fake mailer slow, like a real one
+
+Real email services take a second or two. Pretend, so you can feel the difference.
+
+<Code node>
+
+```ts
+// app.ts: change sendResetEmail to async, and export it for the worker
+export async function sendResetEmail(email: string, token: string) {
+  await new Promise((resolve) => setTimeout(resolve, 2000)); // pretend the email service is slow
+  console.log(`[fake mailer] To: ${email}. Reset link: http://localhost:${config.port}/reset-password?token=${token}`);
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+def send_reset_email(email: str, token: str) -> None:
+    time.sleep(2)  # pretend the email service is slow
+    print(f"[fake mailer] To: {email}. Reset link: http://localhost:{PORT}/reset-password?token={token}", flush=True)
+```
+
+</Code>
+
+Call `POST /password/forgot` now. It takes 2 seconds.
+
+### 2. Put a job on the queue instead
+
+<Code node>
+
+```ts
+// app.ts: near the other helpers
+export async function enqueue(name: string, payload: Record<string, unknown>) {
+  await redis.lPush("jobs", JSON.stringify({ name, payload, attempts: 0 }));
+}
+```
+
+In the forgot route, replace the `sendResetEmail(email, token)` call with:
+
+```ts
+await enqueue("send-reset-email", { email, token });
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: near the other helpers
+def enqueue(name: str, payload: dict) -> None:
+    redis_client.lpush("jobs", json.dumps({"name": name, "payload": payload, "attempts": 0}))
+```
+
+In the forgot route, replace the `send_reset_email(email, token)` call with:
+
+```python
+enqueue("send-reset-email", {"email": email, "token": token})
+```
+
+</Code>
+
+The job holds the reset token until it is sent, which is one more reason Redis must never be reachable from the internet.
+
+### 3. Write the worker
+
+It waits up to 5 seconds for a job, runs the matching handler, and on an error puts the job back, or on `jobs:failed` after the third try.
+
+<Code node>
+
+```ts
+// worker.ts
+import { redis, sendResetEmail } from "./app";
+
+type Job = { name: string; payload: any; attempts: number };
+
+const handlers: Record<string, (payload: any) => Promise<void>> = {
+  "send-reset-email": (payload) => sendResetEmail(payload.email, payload.token),
+};
+
+async function main() {
+  console.log("Worker waiting for jobs");
+  while (true) {
+    const item = await redis.brPop("jobs", 5);
+    if (!item) continue;
+    const job: Job = JSON.parse(item.element);
+    try {
+      await handlers[job.name](job.payload);
+      console.log(`Done ${job.name}`);
+    } catch (error) {
+      job.attempts++;
+      console.error(`Failed ${job.name} (attempt ${job.attempts}): ${(error as Error).message}`);
+      await redis.lPush(job.attempts >= 3 ? "jobs:failed" : "jobs", JSON.stringify(job));
+    }
+  }
+}
+
+main();
+```
+
+</Code>
+
+<Code python>
+
+```python
+# worker.py
+import json
+
+from main import redis_client, send_reset_email
+
+HANDLERS = {
+    "send-reset-email": lambda payload: send_reset_email(payload["email"], payload["token"]),
+}
+
+print("Worker waiting for jobs", flush=True)
+while True:
+    item = redis_client.brpop(["jobs"], timeout=5)
+    if item is None:
+        continue
+    job = json.loads(item[1])
+    try:
+        HANDLERS[job["name"]](job["payload"])
+        print(f"Done {job['name']}", flush=True)
+    except Exception as error:
+        job["attempts"] += 1
+        print(f"Failed {job['name']} (attempt {job['attempts']}): {error}", flush=True)
+        redis_client.lpush("jobs:failed" if job["attempts"] >= 3 else "jobs", json.dumps(job))
+```
+
+</Code>
+
+### 4. Run it next to the server
+
+Start Redis (`docker compose up -d redis`), the server in one terminal, and the worker in a second:
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env worker.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python worker.py
+```
+
+</Code>
+
+To run it with Compose, add a third service to `compose.yaml`, below `api`:
+
+<Code node>
+
+```yaml
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    command: ["npx", "tsx", "worker.ts"]
+    depends_on:
+      - redis
+```
+
+</Code>
+
+<Code python>
+
+```yaml
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    command: ["python", "worker.py"]
+    depends_on:
+      - redis
+```
+
+</Code>
+
+On Render, the worker is a **Background Worker** service with the same repository and this start command. It is not on the free plan.
+
+### 5. Fix the reset test
+
+The email is no longer printed during the request, so your T17 test can't read the token from the output. Read it from the queued job instead. Replace the lines that pull the token out of the log with:
+
+<Code node>
+
+```ts
+const job = JSON.parse((await redis.rPop("jobs"))!);
+const token = job.payload.token;
+```
+
+</Code>
+
+<Code python>
+
+```python
+job = json.loads(redis_client.rpop("jobs"))
+token = job["payload"]["token"]
+```
+
+Add `import json` and `from main import redis_client` at the top of `test_api.py`.
+
+</Code>
+
+## Check it works
+
+```bash
+curl -s -o /dev/null -w "%{http_code} in %{time_total}s\n" -X POST http://localhost:3000/password/forgot -H "Content-Type: application/json" -d '{"email":"asha@example.com"}'
+```
+
+PowerShell:
+
+```powershell
+'{"email":"asha@example.com"}' | Set-Content body.json
+curl.exe -s -o NUL -w "%{http_code} in %{time_total}s`n" -X POST http://localhost:3000/password/forgot -H "Content-Type: application/json" --data "@body.json"
+```
+
+You see `202 in 0.01s` (or similar, far below 2 seconds). Two seconds later the worker terminal prints the `[fake mailer]` line, then `Done send-reset-email`.
+
+## Try it
+
+1. Stop the worker. Send the request three times, then run `docker compose exec redis redis-cli llen jobs`. Start the worker again and watch it catch up.
+2. Make the handler fail: add `throw new Error("mail server down")` / `raise RuntimeError("mail server down")` at the start of the fake mailer. Send one request and watch the three attempts. Then run `docker compose exec redis redis-cli lrange jobs:failed 0 -1`.
+3. In production you would use a library that never loses a job when a worker crashes: **BullMQ** for Node or **Celery** for Python. Read the first page of its docs and find the word it uses for "I finished this job".
