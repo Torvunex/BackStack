@@ -1,0 +1,318 @@
+---
+slug: "35-sign-in-with-google"
+order: 35
+section: 8
+title:
+  en: "Sign in with Google (OAuth)"
+summary: "Let users sign in with their Google account: send them to Google, check the state value when they come back, exchange the code for their email, and give them a normal T11 token."
+estimatedMinutes: 25
+quiz:
+  - q: "What does the state value stop?"
+    options: ["Google from reading your database","An attacker sending a victim to your callback with the attacker's own code, which would sign the victim into the attacker's account","Users signing in twice"]
+    answer: 1
+    why: "Only a browser that started the sign-in on your site has the matching state cookie. A callback whose state doesn't match was not started by this user, so it's refused."
+  - q: "Why check email_verified before trusting the email?"
+    options: ["Google requires it","An unverified email may belong to someone else, so it must not be used to identify a person","It makes the request faster"]
+    answer: 1
+    why: "A verified email is one Google has confirmed the person controls. Without that, anyone could claim any address."
+  - q: "Why does the server, not the browser, exchange the code for a token?"
+    options: ["The exchange needs the client secret, which must never be sent to a browser","Browsers can't send POST requests","Google only answers servers in the same country"]
+    answer: 0
+    why: "The secret proves the request comes from your app. Anything sent to the browser can be read by the user, so the secret stays on the server."
+---
+
+**Goal:** add `GET /auth/google`, which sends the user to Google, and `GET /auth/google/callback`, which checks the answer, finds or creates the user, and returns a T11 token: `{"token":"..."}`.
+
+**OAuth** lets a user prove who they are with another account (here, Google) without giving you that account's password. The steps:
+
+1. Your API sends the browser to Google with your app's id, the address to come back to, and a random **state** value.
+2. The user signs in at Google and agrees.
+3. Google sends the browser back to your **callback** with a one-time **code** and the same state.
+4. Your server exchanges the code (plus your secret) for an access token, and uses it to read the user's email.
+
+## Steps
+
+### 1. Create credentials at Google
+
+1. Open `console.cloud.google.com` and create a project, for example `notes-api`.
+2. Open **APIs & Services → OAuth consent screen** (also called **Google Auth Platform**). Choose **External**, give the app a name and your email, and add your own Google address as a **test user**.
+3. Open **Credentials → Create credentials → OAuth client ID**. Choose **Web application**. Under **Authorized redirect URIs**, add `http://localhost:3000/auth/google/callback`.
+4. Copy the **Client ID** and **Client secret** into `.env`:
+
+```bash
+GOOGLE_CLIENT_ID=paste-the-client-id-here
+GOOGLE_CLIENT_SECRET=paste-the-client-secret-here
+```
+
+The menu names in the console change from time to time. If you can't find one, search the console for "OAuth client".
+
+### 2. Add the settings and a column
+
+<Code node>
+
+```ts
+// config.ts: inside the config object
+googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+googleRedirectUri: process.env.GOOGLE_REDIRECT_URI ?? "http://localhost:3000/auth/google/callback",
+```
+
+</Code>
+
+<Code python>
+
+```python
+# config.py
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "http://localhost:3000/auth/google/callback")
+```
+
+Add the three names to your `from config import ...` line in `main.py`.
+
+</Code>
+
+Like `WEBHOOK_SECRET` in T25, the settings are optional: without them, the Google routes answer `503` and everything else works.
+
+Create `migrations/012_google_sign_in.sql` and run the T19 runner for both databases:
+
+```sql
+alter table users add column google_sub text unique;
+```
+
+`sub` is Google's permanent id for the person. Emails can change; `sub` doesn't, so it's what you match on.
+
+### 3. Read the user from Google
+
+A Google user gets a random password nobody knows, so `password_hash` stays required and your T11 login and T17 password change work as before. (Such a user can still set a real password with "forgot password" from T17.)
+
+<Code node>
+
+```ts
+// app.ts: near the other helpers
+const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
+
+type GoogleUser = { sub: string; email: string; email_verified: boolean; name?: string };
+
+async function fetchGoogleUser(code: string): Promise<GoogleUser> {
+  const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
+    method: "POST",
+    body: new URLSearchParams({
+      code,
+      client_id: config.googleClientId,
+      client_secret: config.googleClientSecret,
+      redirect_uri: config.googleRedirectUri,
+      grant_type: "authorization_code",
+    }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!tokenResponse.ok) throw new HttpError(502, "Google rejected the sign-in");
+  const { access_token } = (await tokenResponse.json()) as { access_token: string };
+  const userResponse = await fetch(GOOGLE_USERINFO_URL, {
+    headers: { Authorization: `Bearer ${access_token}` },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!userResponse.ok) throw new HttpError(502, "Google rejected the sign-in");
+  return (await userResponse.json()) as GoogleUser;
+}
+
+async function findOrCreateGoogleUser(google: GoogleUser): Promise<number> {
+  const email = google.email.toLowerCase();
+  const known = await pool.query<{ id: number }>("select id from users where google_sub = $1", [google.sub]);
+  if (known.rows.length > 0) return known.rows[0].id;
+  const taken = await pool.query("select 1 from users where email = $1", [email]);
+  if (taken.rows.length > 0) {
+    throw new HttpError(409, "An account with this email already exists. Sign in with your password.");
+  }
+  const unusablePassword = await argon2.hash(randomBytes(32).toString("hex"));
+  const created = await pool.query<{ id: number }>(
+    "insert into users (email, password_hash, name, google_sub) values ($1, $2, $3, $4) returning id",
+    [email, unusablePassword, google.name ?? email, google.sub],
+  );
+  return created.rows[0].id;
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: with the other imports
+from urllib.parse import urlencode
+
+from fastapi.responses import RedirectResponse
+
+
+# main.py: near the other helpers
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+
+def fetch_google_user(code: str) -> dict:
+    token_response = httpx.post(
+        GOOGLE_TOKEN_URL,
+        data={
+            "code": code,
+            "client_id": GOOGLE_CLIENT_ID,
+            "client_secret": GOOGLE_CLIENT_SECRET,
+            "redirect_uri": GOOGLE_REDIRECT_URI,
+            "grant_type": "authorization_code",
+        },
+        timeout=5,
+    )
+    if token_response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Google rejected the sign-in")
+    access_token = token_response.json()["access_token"]
+    user_response = httpx.get(GOOGLE_USERINFO_URL, headers={"Authorization": f"Bearer {access_token}"}, timeout=5)
+    if user_response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Google rejected the sign-in")
+    return user_response.json()
+
+
+def find_or_create_google_user(google: dict) -> int:
+    email = google["email"].lower()
+    with connect() as conn:
+        known = conn.execute("select id from users where google_sub = %s", (google["sub"],)).fetchone()
+        if known:
+            return known["id"]
+        if conn.execute("select 1 from users where email = %s", (email,)).fetchone():
+            raise HTTPException(
+                status_code=409, detail="An account with this email already exists. Sign in with your password."
+            )
+        unusable_password = hasher.hash(secrets.token_hex(32))
+        created = conn.execute(
+            "insert into users (email, password_hash, name, google_sub) values (%s, %s, %s, %s) returning id",
+            (email, unusable_password, google.get("name") or email, google["sub"]),
+        ).fetchone()
+    return created["id"]
+```
+
+</Code>
+
+If the email already belongs to a password account, the code refuses instead of joining the two. Joining sounds friendly, but if someone else had signed up with that email and a password first, they would keep a way into the account.
+
+### 4. Add the two routes
+
+The state is saved in a short-lived cookie that only your server can read (`HttpOnly`). When the user comes back, the state in the address must match the cookie.
+
+<Code node>
+
+```ts
+app.get("/auth/google", (req, res) => {
+  if (!config.googleClientId) throw new HttpError(503, "Google sign-in is not set up");
+  const state = randomBytes(16).toString("hex");
+  res.cookie("oauth_state", state, { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: 10 * 60 * 1000 });
+  const params = new URLSearchParams({
+    client_id: config.googleClientId,
+    redirect_uri: config.googleRedirectUri,
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+  });
+  res.redirect(`${GOOGLE_AUTH_URL}?${params}`);
+});
+
+app.get("/auth/google/callback", async (req, res) => {
+  const { code, state } = req.query;
+  const saved = /(?:^|;\s*)oauth_state=([0-9a-f]+)/.exec(req.get("Cookie") ?? "")?.[1];
+  res.clearCookie("oauth_state");
+  if (typeof code !== "string" || typeof state !== "string" || !saved || state !== saved) {
+    throw new HttpError(400, "Sign-in expired or did not start here. Try again.");
+  }
+  const google = await fetchGoogleUser(code);
+  if (!google.email_verified) throw new HttpError(403, "Your Google email address is not verified");
+  const userId = await findOrCreateGoogleUser(google);
+  const token = randomBytes(32).toString("hex");
+  await pool.query(
+    "insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '30 days')",
+    [hashToken(token), userId],
+  );
+  res.json({ token });
+});
+```
+
+The regular expression reads `oauth_state` from the `Cookie` header, so no extra package is needed.
+
+</Code>
+
+<Code python>
+
+```python
+@app.get("/auth/google")
+def google_start(request: Request):
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Google sign-in is not set up")
+    state = secrets.token_hex(16)
+    params = urlencode(
+        {
+            "client_id": GOOGLE_CLIENT_ID,
+            "redirect_uri": GOOGLE_REDIRECT_URI,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+        }
+    )
+    response = RedirectResponse(f"{GOOGLE_AUTH_URL}?{params}")
+    response.set_cookie(
+        "oauth_state", state, max_age=600, httponly=True, samesite="lax", secure=request.url.scheme == "https"
+    )
+    return response
+
+
+@app.get("/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = ""):
+    saved = request.cookies.get("oauth_state", "")
+    if not code or not saved or state != saved:
+        raise HTTPException(status_code=400, detail="Sign-in expired or did not start here. Try again.")
+    google = fetch_google_user(code)
+    if not google.get("email_verified"):
+        raise HTTPException(status_code=403, detail="Your Google email address is not verified")
+    user_id = find_or_create_google_user(google)
+    token = secrets.token_hex(32)
+    with connect() as conn:
+        conn.execute(
+            "insert into sessions (token_hash, user_id, expires_at) values (%s, %s, now() + interval '30 days')",
+            (hash_token(token), user_id),
+        )
+    response = JSONResponse({"token": token})
+    response.delete_cookie("oauth_state")
+    return response
+```
+
+</Code>
+
+`SameSite=Lax` lets the browser send the cookie when Google sends it back to your site, but not with requests that other sites start in the background.
+
+## Check it works
+
+Restart the server. Open `http://localhost:3000/auth/google` **in your browser** (not curl: Google's page needs a real browser). Choose your Google account (the one you added as a test user) and agree. The browser ends up at the callback and shows:
+
+```text
+{"token":"5f1c...e9"}
+```
+
+Use that token as in T11 (on Windows, type `curl.exe`):
+
+```bash
+curl http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE"
+```
+
+You get `200` and an empty list: a new user. Sign in with Google a second time and run `select id, email, google_sub from users;` in the Neon SQL Editor: there is still one row for your Google account.
+
+A callback that didn't start on your site is refused:
+
+```bash
+curl -i "http://localhost:3000/auth/google/callback?code=abc&state=123"
+```
+
+The answer is `400` with `{"error":"Sign-in expired or did not start here. Try again."}`.
+
+## Try it
+
+1. Sign up with a password using your Google email (T10), then try Google sign-in. What do you get, and what would you need to build to let the user link the two safely? (Hint: they would have to be signed in with the password first.)
+2. Real front ends don't want JSON in the browser window. Change the callback to redirect to `CORS_ORIGIN` (T34) instead. Why is putting the token in the URL (`?token=`) risky, and what is safer?
+3. On Render, add `https://YOUR-APP.onrender.com/auth/google/callback` as a second redirect URI at Google, and set `GOOGLE_REDIRECT_URI` to it. Why must the two match exactly?

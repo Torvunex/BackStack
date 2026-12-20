@@ -1,0 +1,185 @@
+---
+slug: "36-graceful-shutdown-and-health-checks"
+order: 36
+section: 8
+title:
+  en: "Graceful shutdown and health checks"
+summary: "Split /health (the process is alive) from /ready (it can reach Postgres and Redis), and let requests in progress finish when the server is told to stop."
+estimatedMinutes: 20
+quiz:
+  - q: "Redis is down. What should /health and /ready answer?"
+    options: ["Both 503","/health 200, because the process is alive; /ready 503, because it can't do its job right now","Both 200"]
+    answer: 1
+    why: "A failing liveness check makes the host restart the process, which won't fix Redis. A failing readiness check only stops traffic until Redis is back."
+  - q: "Why does a host send SIGTERM first and SIGKILL only later?"
+    options: ["SIGKILL is slower","SIGTERM asks the app to stop: it can finish requests in progress and close connections. SIGKILL ends it at once.","They mean the same"]
+    answer: 1
+    why: "The gap (often 10 to 30 seconds) is the app's chance to shut down cleanly, so no user gets a cut-off request."
+---
+
+**Goal:** add `GET /ready`, which answers `503` when Postgres or Redis can't be reached, and make the server finish requests in progress (up to 10 s) when it is stopped, then close its connections and exit.
+
+Hosts like Render and Docker stop your app by sending the signal **SIGTERM**, wait, and then force it with **SIGKILL**. Pressing Ctrl+C sends **SIGINT**, which you handle the same way.
+
+## Steps
+
+### 1. Add a readiness check
+
+Keep `/health` as it is: it only says the process is running. Next to it:
+
+<Code node>
+
+```ts
+app.get("/ready", async (_req, res) => {
+  try {
+    if (!redis.isReady) throw new Error("Redis is not connected");
+    await Promise.race([
+      Promise.all([pool.query("select 1"), redis.ping()]),
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error("Timed out")), 2000)),
+    ]);
+    res.json({ status: "ready" });
+  } catch {
+    res.status(503).json({ error: "Not ready" });
+  }
+});
+```
+
+While Redis is down, the client waits to reconnect instead of failing, so the check looks at `redis.isReady` first and gives up after 2 seconds either way.
+
+</Code>
+
+<Code python>
+
+```python
+@app.get("/ready")
+def ready():
+    try:
+        with connect() as conn:
+            conn.execute("select 1")
+        redis_client.ping()
+    except Exception:
+        return JSONResponse(status_code=503, content={"error": "Not ready"})
+    return {"status": "ready"}
+```
+
+</Code>
+
+### 2. Shut down cleanly
+
+<Code node>
+
+In T32's `attachWebSockets`, add `return wss;` as its last line. Then replace `server.ts`:
+
+```ts
+import { app, attachWebSockets, pool, redis } from "./app";
+import { config } from "./config";
+
+const server = app.listen(config.port, () => console.log(`Server listening on port ${config.port}`));
+const wss = attachWebSockets(server);
+
+function shutDown(signal: string) {
+  console.log(`${signal}: finishing requests in progress`);
+  for (const client of wss.clients) client.close(1001, "Server is restarting");
+  server.close(async () => {
+    await pool.end();
+    await redis.quit().catch(() => {});
+    console.log("Shut down cleanly");
+    process.exit(0);
+  });
+  setTimeout(() => {
+    console.error("Requests still running after 10 s, exiting anyway");
+    process.exit(1);
+  }, 10_000).unref();
+}
+
+process.once("SIGTERM", () => shutDown("SIGTERM"));
+process.once("SIGINT", () => shutDown("SIGINT"));
+```
+
+`server.close` stops taking new connections and calls back when the open ones are done. Open WebSockets would keep it waiting, so they are closed first with code `1001` ("going away"). `once` means a second Ctrl+C stops the server at once.
+
+The signal must reach Node. In your T18 `Dockerfile`, `npx` stands in front of Node and the signal kills it immediately, so change the last line to:
+
+```dockerfile
+CMD ["node", "--import", "tsx", "server.ts"]
+```
+
+</Code>
+
+<Code python>
+
+uvicorn already stops taking new connections on SIGTERM and Ctrl+C and waits for requests in progress. Give it a limit, and close Redis at the end with a **lifespan** function. Replace the line that creates `app`:
+
+```python
+# main.py: add "from contextlib import asynccontextmanager" to the imports
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    redis_client.close()
+    print("Shut down cleanly", flush=True)
+
+
+app = FastAPI(title="Notes API", version="2.0.0", lifespan=lifespan)
+```
+
+Code before `yield` runs at start-up and code after it at shutdown. And in the last line of `main.py`:
+
+```python
+    uvicorn.run(app, host="0.0.0.0", port=PORT, proxy_headers=True, forwarded_allow_ips="*", timeout_graceful_shutdown=10)
+```
+
+Your T18 `Dockerfile` already runs `CMD ["python", "main.py"]`, so the signal reaches Python directly.
+
+</Code>
+
+### 3. A slow route to test with
+
+Add it for the check, and remove it afterwards:
+
+<Code node>
+
+```ts
+app.get("/slow", async (_req, res) => {
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  res.json({ status: "done" });
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+@app.get("/slow")
+async def slow():
+    await asyncio.sleep(5)
+    return {"status": "done"}
+```
+
+Add `import asyncio` at the top.
+
+</Code>
+
+## Check it works
+
+Start Redis and the server (on Windows, type `curl.exe`):
+
+```bash
+curl http://localhost:3000/ready
+docker compose stop redis
+curl -i http://localhost:3000/ready
+curl -i http://localhost:3000/health
+docker compose start redis
+```
+
+You get `{"status":"ready"}`, then `503` with `{"error":"Not ready"}` while `/health` is still `200`. A few seconds after Redis starts again, `/ready` is `200` again.
+
+Now run `curl http://localhost:3000/slow` in a second terminal and, within 5 seconds, press Ctrl+C in the server's terminal. The curl still gets `{"status":"done"}`, and the server prints `Shut down cleanly` before it exits.
+
+On Render, open your service's **Settings** and set **Health Check Path** to `/ready`.
+
+## Try it
+
+1. Build your Docker image (T18), start a container, call `/slow`, and run `docker stop` on it. Does the request finish? Change the Node `CMD` back to `npx` and try again.
+2. Why would `/ready` checking another company's API (T24) be a bad idea?
+3. Make `/slow` take 15 seconds. What happens at 10 seconds, and why is a limit needed at all?

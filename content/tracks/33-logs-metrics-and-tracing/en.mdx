@@ -1,0 +1,239 @@
+---
+slug: "33-logs-metrics-and-tracing"
+order: 33
+section: 8
+title:
+  en: "Logs, metrics and tracing"
+summary: "Turn the T13 log line into JSON with a request id, and add a /metrics page with request counts and response times that a monitoring tool can read."
+estimatedMinutes: 20
+quiz:
+  - q: "A user reports an error and sends you the X-Request-Id from the response. Why is that useful?"
+    options: ["It tells you their password","You can search your logs for that one id and find exactly their request, among thousands","It restarts the request"]
+    answer: 1
+    why: "Every log line for that request carries the same id, so you can find it in seconds instead of guessing by time."
+  - q: "Why is the route label /v2/notes/:id and not /v2/notes/12?"
+    options: ["It looks nicer","Each different label value creates a new time series; with real ids there would be one per note, and the metrics would grow without limit","Prometheus can't store numbers"]
+    answer: 1
+    why: "Labels must have a small, fixed set of values. Never put user ids, note ids or emails in a label; put them in logs instead."
+  - q: "Metrics or logs: which answers 'how many requests failed in the last hour'?"
+    options: ["Metrics: a counter by status is cheap to add up over time","Logs: read every line","Neither"]
+    answer: 0
+    why: "Metrics are numbers made to be summed and graphed. Logs are for the details of one request."
+---
+
+**Goal:** every request gets a request id that comes back in `X-Request-Id` and appears in a JSON log line, and `GET /metrics` shows request counts and response times in the text format that Prometheus (and Grafana and most hosts) can read.
+
+The three kinds of signal:
+
+- **Logs** say what happened to one request.
+- **Metrics** are numbers over time: how many requests, how slow, how many failed.
+- **Traces** follow one request through several services.
+
+## Steps
+
+### 1. Count requests and time them
+
+Replace your T13 logging middleware with this. It still logs every request, but as JSON, and it also records the numbers for `/metrics`.
+
+<Code node>
+
+```ts
+// app.ts: replaces the T13 app.use(...) logger, in the same place
+const durationBuckets = [0.005, 0.01, 0.05, 0.1, 0.5, 1];
+const requestCounts = new Map<string, number>();
+const durations = new Map<string, { buckets: number[]; sum: number; count: number }>();
+
+function routeLabel(req: express.Request): string {
+  if (!req.route) return "unmatched";
+  const routeParts = String(req.route.path).split("/").filter(Boolean);
+  const pathParts = req.originalUrl.split("?")[0].split("/").filter(Boolean);
+  const mountParts = pathParts.slice(0, pathParts.length - routeParts.length);
+  return "/" + [...mountParts, ...routeParts].join("/");
+}
+
+function recordRequest(method: string, route: string, status: number, seconds: number) {
+  const countKey = `method="${method}",route="${route}",status="${status}"`;
+  requestCounts.set(countKey, (requestCounts.get(countKey) ?? 0) + 1);
+  const entry = durations.get(route) ?? { buckets: durationBuckets.map(() => 0), sum: 0, count: 0 };
+  durationBuckets.forEach((limit, i) => {
+    if (seconds <= limit) entry.buckets[i] += 1;
+  });
+  entry.sum += seconds;
+  entry.count += 1;
+  durations.set(route, entry);
+}
+
+app.use((req, res, next) => {
+  const start = performance.now();
+  const incoming = req.get("X-Request-Id");
+  const requestId = incoming && incoming.length <= 100 ? incoming : randomUUID();
+  res.set("X-Request-Id", requestId);
+  res.on("finish", () => {
+    const seconds = (performance.now() - start) / 1000;
+    recordRequest(req.method, routeLabel(req), res.statusCode, seconds);
+    console.log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        requestId,
+        method: req.method,
+        path: req.originalUrl.split("?")[0],
+        status: res.statusCode,
+        ms: Math.round(seconds * 1000),
+      }),
+    );
+  });
+  next();
+});
+```
+
+`req.route.path` is the route that answered, such as `/:id`, but it doesn't say where its router is mounted. So `routeLabel` counts: the route's own parts are the last parts of the real path (`12`), and the parts before them are the mount (`v2/notes`). The result is `/v2/notes/:id` instead of `/v2/notes/12`.
+
+</Code>
+
+<Code python>
+
+```python
+# main.py: replaces the T13 log_requests, in the same place
+DURATION_BUCKETS = [0.005, 0.01, 0.05, 0.1, 0.5, 1.0]
+request_counts: dict[str, int] = {}
+durations: dict[str, dict] = {}
+
+
+def route_label(request: Request) -> str:
+    route = request.scope.get("route")
+    if route is None:
+        return "unmatched"
+    route_parts = [part for part in route.path.split("/") if part]
+    path_parts = [part for part in request.url.path.split("/") if part]
+    mount_parts = path_parts[: len(path_parts) - len(route_parts)]
+    return "/" + "/".join(mount_parts + route_parts)
+
+
+def record_request(method: str, route: str, status: int, seconds: float) -> None:
+    count_key = f'method="{method}",route="{route}",status="{status}"'
+    request_counts[count_key] = request_counts.get(count_key, 0) + 1
+    entry = durations.setdefault(route, {"buckets": [0] * len(DURATION_BUCKETS), "sum": 0.0, "count": 0})
+    for i, limit in enumerate(DURATION_BUCKETS):
+        if seconds <= limit:
+            entry["buckets"][i] += 1
+    entry["sum"] += seconds
+    entry["count"] += 1
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.perf_counter()
+    incoming = request.headers.get("x-request-id", "")
+    request_id = incoming if 0 < len(incoming) <= 100 else str(uuid.uuid4())
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+    finally:
+        seconds = time.perf_counter() - start
+        record_request(request.method, route_label(request), status, seconds)
+        line = {
+            "time": to_iso(datetime.now(timezone.utc)),
+            "requestId": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status": status,
+            "ms": round(seconds * 1000),
+        }
+        print(json.dumps(line), flush=True)
+    response.headers["X-Request-Id"] = request_id
+    return response
+```
+
+`request.scope["route"].path` is the route that answered, such as `/{note_id}`, but it doesn't say which prefix its router was included with. So `route_label` counts: the route's own parts are the last parts of the real path (`12`), and the parts before them are the prefix (`v2/notes`). The result is `/v2/notes/{note_id}` instead of `/v2/notes/12`. `status` starts as `500`, so a crash is still logged and counted, as in T13. Add `import json` and `import uuid` at the top if they aren't there yet.
+
+</Code>
+
+The client may send its own `X-Request-Id` (for example, a front end that logs the same id). The code keeps it if it is at most 100 characters, and otherwise makes a new one.
+
+### 2. Serve the numbers
+
+Next to `/health`:
+
+<Code node>
+
+```ts
+function metricsText(): string {
+  const lines = ["# TYPE http_requests_total counter"];
+  for (const [labels, count] of requestCounts) {
+    lines.push(`http_requests_total{${labels}} ${count}`);
+  }
+  lines.push("# TYPE http_request_duration_seconds histogram");
+  for (const [route, entry] of durations) {
+    durationBuckets.forEach((limit, i) => {
+      lines.push(`http_request_duration_seconds_bucket{route="${route}",le="${limit}"} ${entry.buckets[i]}`);
+    });
+    lines.push(`http_request_duration_seconds_bucket{route="${route}",le="+Inf"} ${entry.count}`);
+    lines.push(`http_request_duration_seconds_sum{route="${route}"} ${entry.sum}`);
+    lines.push(`http_request_duration_seconds_count{route="${route}"} ${entry.count}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+app.get("/metrics", (_req, res) => {
+  res.type("text/plain").send(metricsText());
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+def metrics_text() -> str:
+    lines = ["# TYPE http_requests_total counter"]
+    for labels, count in request_counts.items():
+        lines.append(f"http_requests_total{{{labels}}} {count}")
+    lines.append("# TYPE http_request_duration_seconds histogram")
+    for route, entry in durations.items():
+        for limit, count in zip(DURATION_BUCKETS, entry["buckets"]):
+            lines.append(f'http_request_duration_seconds_bucket{{route="{route}",le="{limit}"}} {count}')
+        lines.append(f'http_request_duration_seconds_bucket{{route="{route}",le="+Inf"}} {entry["count"]}')
+        lines.append(f'http_request_duration_seconds_sum{{route="{route}"}} {entry["sum"]}')
+        lines.append(f'http_request_duration_seconds_count{{route="{route}"}} {entry["count"]}')
+    return "\n".join(lines) + "\n"
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return PlainTextResponse(metrics_text())
+```
+
+Add `PlainTextResponse` to your `fastapi.responses` import. In an f-string, `{{` and `}}` print a single `{` and `}`.
+
+</Code>
+
+A **histogram** counts how many requests finished within each limit (`le` means "less than or equal"): 5 ms, 10 ms, 50 ms, and so on. A monitoring tool turns these counts into "95% of requests took under X".
+
+`/metrics` shows how busy your API is, so on a public server, protect it the way your host suggests (a private network, or a secret token) before relying on it.
+
+### 3. Tracing, in one paragraph
+
+When one request passes through several services (your API, a queue worker, another API from T24), a **trace** links all their logs and timings with one trace id, so you can see where the time went. The standard tool is **OpenTelemetry**: its auto-instrumentation packages wrap Express or FastAPI, `pg` or `psycopg`, and HTTP clients without code changes, and send the traces to a tool such as Grafana Tempo, Jaeger or Honeycomb. The request id you just added is the same idea, inside one service.
+
+## Check it works
+
+Restart the server. Then (on Windows, type `curl.exe`):
+
+```bash
+curl -i http://localhost:3000/health
+curl -i http://localhost:3000/health -H "X-Request-Id: my-test-123"
+curl http://localhost:3000/metrics
+```
+
+- The first answer has a header like `X-Request-Id: 1b4e28ba-2fa1-11d2-883f-0016d3cca427`.
+- The second answer has `X-Request-Id: my-test-123`, and the server log has a line such as `{"time":"...","requestId":"my-test-123","method":"GET","path":"/health","status":200,"ms":1}`.
+- `/metrics` contains `http_requests_total{method="GET",route="/health",status="200"} 2` and the `http_request_duration_seconds_bucket{route="/health",...}` lines.
+
+Request `GET /v2/notes/1` and `GET /v2/notes/999` (which doesn't exist), then look at `/metrics` again: both are counted under one route, with status `200` and `404`, `/v2/notes/:id` (Node) or `/v2/notes/{note_id}` (Python).
+
+## Try it
+
+1. Add `requestId` to the JSON body of your error answers (T7). How would a user give it to you when they report a problem?
+2. Count notes created as their own metric: `notes_created_total`. Where in the code does the counter go up?
+3. Restart the server and read `/metrics`. Every number is back to 0. Why is that fine for Prometheus, which reads `/metrics` every few seconds? (Search for "Prometheus counter reset".)
