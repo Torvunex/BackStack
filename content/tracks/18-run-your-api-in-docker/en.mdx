@@ -1,0 +1,149 @@
+---
+slug: "18-run-your-api-in-docker"
+order: 18
+section: 7
+title:
+  en: "Run your API in Docker"
+summary: "Package the notes API in a container image, run it with one command, and start it next to Redis with Docker Compose."
+estimatedMinutes: 15
+quiz:
+  - q: "Why does .dockerignore list .env?"
+    options: ["Docker cannot read files that start with a dot","So your secrets are never copied into the image, where anyone with the image could read them","Because Docker makes its own .env file"]
+    answer: 1
+    why: "Everything in the build folder can end up inside the image. Secrets are passed in when the container starts, with --env-file, and never built in."
+  - q: "What does -p 3000:3000 do in docker run?"
+    options: ["It connects port 3000 on your computer to port 3000 inside the container","It limits the container to 3000 MB of memory","It starts 3000 copies of the server"]
+    answer: 0
+    why: "A container has its own network. Publishing a port forwards traffic from your computer (left number) to the container (right number)."
+  - q: "Why is node_modules (or .venv) in .dockerignore?"
+    options: ["It is too big to copy","The image installs its own packages for Linux, and your Windows or Mac copies would not work there","Docker does not allow folders"]
+    answer: 1
+    why: "Some packages, like argon2, contain compiled code for one system. The image runs Linux, so it installs its own copies during the build."
+---
+
+**Goal:** run the notes API inside a Docker container with one command, and start it together with Redis using `compose.yaml`.
+
+A container is your app plus everything it needs (the right Node or Python, the packages), packed into one **image**. It runs the same on your laptop, a teammate's laptop and a server. The database stays on Neon, as before.
+
+## Steps
+
+### 1. Check Docker is installed
+
+Install **Docker Desktop** from docker.com if you don't have it, and start it. Then:
+
+```bash
+docker --version
+```
+
+You should see something like `Docker version 29.1.0`.
+
+### 2. Write a Dockerfile
+
+Create `Dockerfile` (no extension) in your project folder.
+
+<Code node>
+
+```dockerfile
+FROM node:22-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY . .
+ENV PORT=3000
+EXPOSE 3000
+CMD ["npx", "tsx", "server.ts"]
+```
+
+`--omit=dev` skips test tools. That works because T13 moved `tsx` into `dependencies`.
+
+</Code>
+
+<Code python>
+
+```dockerfile
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+ENV PORT=3000
+EXPOSE 3000
+CMD ["python", "main.py"]
+```
+
+`main.py` already listens on `0.0.0.0`, so traffic from outside the container reaches it.
+
+</Code>
+
+Packages are copied and installed **before** the code, so changing your code does not reinstall everything.
+
+### 3. Keep secrets and junk out of the image
+
+Create `.dockerignore`:
+
+```text
+node_modules
+.venv
+__pycache__
+.env
+.env.test
+.git
+```
+
+### 4. Build and run
+
+```bash
+docker build -t notes-api .
+docker run --rm --env-file .env -p 3000:3000 notes-api
+```
+
+`--env-file .env` hands your `DATABASE_URL` to the container when it starts. `--rm` deletes the container when you stop it with Ctrl+C.
+
+### 5. Add Redis with Docker Compose
+
+T20 needs Redis. Compose starts several containers together. Create `compose.yaml`:
+
+```yaml
+services:
+  api:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - redis
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+```
+
+Inside Compose, containers reach each other by service name, so the API finds Redis at `redis:6379`. Your own computer reaches it at `localhost:6379`.
+
+```bash
+docker compose up --build
+```
+
+## Check it works
+
+In a second terminal (on Windows, type `curl.exe`, as in T6):
+
+```bash
+curl -i http://localhost:3000/health
+```
+
+You should see `HTTP/1.1 200 OK` and `{"status":"ok"}`. The Compose terminal shows your request log line, starting with `api-1`. Check Redis too:
+
+```bash
+docker compose exec redis redis-cli ping
+```
+
+You should see `PONG`. Stop everything with Ctrl+C, then `docker compose down`.
+
+## Try it
+
+1. Change the `/health` answer to `{"status":"ok","docker":true}`. Run `docker compose up --build` again. Which build steps does Docker skip this time, and why?
+2. Run `docker images notes-api`. How big is the image? Try `FROM node:22` or `FROM python:3.13` (without `-slim`) and compare.
+3. Remove `.env` from `.dockerignore`, build, and run `docker run --rm notes-api cat .env`. That is why it belongs in `.dockerignore`. Put it back.
