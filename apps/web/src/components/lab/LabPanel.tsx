@@ -90,7 +90,7 @@ export function LabPanel({ lang, id, open, signedOut, passes, onClose }: Props) 
             <div className="mt-4 flex items-center gap-2.5 border-t border-dashed border-border pt-3 text-muted">
               <span className="font-mono">{t(lang, "labPanel.summary", { done, total: rows.length })}</span>
               <div aria-hidden="true" className="h-[5px] flex-1 overflow-hidden rounded-full bg-surface-2">
-                <i className="block h-full rounded-full bg-fg transition-[width] duration-500" style={{ width: `${rows.length ? (done / rows.length) * 100 : 0}%` }} />
+                <i className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${rows.length ? (done / rows.length) * 100 : 0}%` }} />
               </div>
             </div>
           </>

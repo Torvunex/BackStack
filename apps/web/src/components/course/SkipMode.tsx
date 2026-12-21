@@ -75,7 +75,7 @@ export function SkipMode({
               >
                 <input
                   type="checkbox"
-                  className="ring-focus size-4 flex-none accent-emerald-500"
+                  className="ring-focus size-4 flex-none accent-accent"
                   checked={checked}
                   disabled={isDone}
                   onChange={() => toggle(l.slug)}

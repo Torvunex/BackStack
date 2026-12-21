@@ -39,7 +39,7 @@ describe("Button", () => {
 });
 
 describe("Tag", () => {
-  it("free has its text and the emerald outline", () => {
+  it("free has its text and the accent outline", () => {
     const html = renderToStaticMarkup(<Tag tone="free">Free preview</Tag>);
     expect(html).toContain("Free preview");
     expect(html).toMatch(/class="[^"]*\bborder-accent\b/);

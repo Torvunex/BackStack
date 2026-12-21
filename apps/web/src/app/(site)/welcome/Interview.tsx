@@ -29,12 +29,12 @@ const stagger = (i: number) => ({ "--i": i }) as CSSProperties;
 
 const botBubble = "w-fit max-w-[85%] rounded-[14px] rounded-tl-[4px] border border-border bg-surface px-3.5 py-2.5 text-sm leading-normal text-fg";
 const meBubble = "ml-auto w-fit max-w-[85%] rounded-[14px] rounded-tr-[4px] bg-fg px-3.5 py-2.5 text-sm font-medium leading-normal text-bg";
-// Hover lifts 2px with the emerald ring; .press scales in on click. The utility
+// Hover lifts 2px with the accent ring; .press scales in on click. The utility
 // transition list keeps transform, shadow and border animating together.
 const tappable =
   "ring-focus press lift transition-[transform,box-shadow,border-color] duration-(--dur-fast) ease-(--ease-out) " +
   "not-disabled:hover:border-accent not-disabled:hover:shadow-[0_0_0_3px_rgb(16_185_129/0.15)] disabled:cursor-not-allowed disabled:opacity-60";
-const chip = `${tappable} rounded-full border border-border-strong bg-bg px-3.5 py-2 text-[13px] text-[#262626] dark:text-[#d4d4d4]`;
+const chip = `${tappable} rounded-full border border-border-strong bg-bg px-3.5 py-2 text-[13px] text-fg`;
 
 function Bot({ children, i, animate = true }: { children: ReactNode; i?: number; animate?: boolean }) {
   return (

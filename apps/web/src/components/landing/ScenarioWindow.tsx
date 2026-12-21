@@ -84,7 +84,7 @@ export function ScenarioWindow({ solve }: { solve: { slug: string; checks: strin
                 return (
                   <li key={s} className={cn("flex gap-2.5 text-sm transition-colors duration-300", on ? "text-fg" : "text-subtle")}>
                     <span className={cn("grid size-[18px] shrink-0 place-items-center rounded-full border transition-colors duration-300", on ? "border-accent bg-accent" : "border-border")}>
-                      <svg viewBox="0 0 12 12" className={cn("w-2.5 transition-opacity", on ? "opacity-100" : "opacity-0")} fill="none" stroke="#fff" strokeWidth="2" aria-hidden="true"><path d="M2.5 6.5l2.2 2L9.5 3.5" /></svg>
+                      <svg viewBox="0 0 12 12" className={cn("w-2.5 transition-opacity", on ? "opacity-100" : "opacity-0")} fill="none" stroke="var(--on-accent)" strokeWidth="2" aria-hidden="true"><path d="M2.5 6.5l2.2 2L9.5 3.5" /></svg>
                     </span>
                     {s}
                     <span className="sr-only">{on ? " (done)" : ""}</span>

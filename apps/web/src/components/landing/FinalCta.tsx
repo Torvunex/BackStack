@@ -13,7 +13,7 @@ export function FinalCta({ action, actionLabel }: { action: HeroAction; actionLa
         <CommandPill />
       </div>
       <div className="mt-7">
-        <Link href={action.href} className="ring-focus press inline-block rounded-[10px] bg-fg px-5 py-2.5 text-[15px] font-medium text-bg hover:opacity-90">
+        <Link href={action.href} className="ring-focus press inline-block rounded-[10px] bg-accent px-5 py-2.5 text-[15px] font-medium text-on-accent hover:brightness-105">
           {actionLabel}
         </Link>
       </div>

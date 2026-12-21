@@ -146,7 +146,7 @@ export function ProgressCard({ start, total }: { start: boolean; total: number }
       </div>
       <div className="mt-3 h-[5px] overflow-hidden rounded-full bg-surface-2">
         <motion.div
-          className="h-full rounded-full bg-fg"
+          className="h-full rounded-full bg-accent"
           initial={{ width: 0 }}
           animate={{ width: start ? `${(done / total) * 100}%` : 0 }}
           transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 60, damping: 18 }}

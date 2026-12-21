@@ -21,7 +21,7 @@ export function isActive(pathname: string, href: string): boolean {
 }
 
 /**
- * Top-level nav row; the current section gets a 2px emerald bar on its left edge.
+ * Top-level nav row; the current section gets a 2px accent bar on its left edge.
  * `index` is its place in the list, for the drawer's staggered entrance.
  */
 export function NavLink({ href, icon, index, children }: { href: string; icon: ReactNode; index: number; children: ReactNode }) {
