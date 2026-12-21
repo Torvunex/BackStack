@@ -5,7 +5,8 @@ import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession, getTrack } from "@/lib/session";
 import { isFree, lessonLink, welcomeRedirect } from "@/lib/access";
 import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
-import { asTrackProgress, foundationDone, foundationOnly, toSkipRows, trackLessonCount, trackMinutes } from "@/lib/trackCourse";
+import { asTrackProgress, continueTarget, foundationDone, foundationOnly, toSkipRows, trackLessonCount, trackMinutes } from "@/lib/trackCourse";
+import { openStageId, stageSummaries } from "@/lib/courseMap";
 import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
 import { LessonRow } from "@/components/course/LessonRow";
@@ -13,6 +14,11 @@ import { SkipMode } from "@/components/course/SkipMode";
 import { mapNotices } from "@/components/course/mapNotices";
 import { TrackChooser } from "@/components/track/TrackChooser";
 import { TrackSections } from "@/components/track/TrackSections";
+import { CourseMap } from "@/components/course/CourseMap";
+import { ContinueCard } from "@/components/course/ContinueCard";
+import { FoldedSection } from "@/components/course/FoldedSection";
+import { HashOpener } from "@/components/course/HashOpener";
+import { WakingNote } from "@/components/course/WakingNote";
 
 type Params = { mode?: string | string[]; list?: string | string[] };
 
@@ -34,6 +40,26 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
   const trackSkipping = skipping && list === "track";
   const foundation = progress ? foundationOnly(progress) : null;
   const stateOf = rowStates(lessons, foundation);
+  // The map, the continue card and the folds only appear once there is a whole course to find your way in.
+  const mapped = !!track && signedInBar && !!progress;
+  const stages = mapped ? stageSummaries(lessons, trackLessons, progress) : [];
+  const openId = mapped ? openStageId(lessons, trackLessons, progress) : null;
+  const next = mapped ? continueTarget({ lessons, trackLessons, track, progress }) : null;
+  const foundationRows = (
+    <ol className={mapped ? "border-t border-border" : "mt-5 border-t border-border"}>
+      {lessons.map((l, i) => (
+        <LessonRow
+          key={l.slug}
+          lang={lang}
+          lesson={l}
+          index={i}
+          state={stateOf(l.slug)}
+          href={lessonLink(l.slug, signedOut)}
+          free={signedOut && isFree(l.slug)}
+        />
+      ))}
+    </ol>
+  );
 
   return (
     <section className="mx-auto max-w-3xl">
@@ -84,24 +110,27 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
               </Button>
             </div>
           ) : null}
-          {progressNote ? (
-            <p role="note" className="mt-5 text-sm text-muted">{t(lang, "learn.progressUnavailable")}</p>
-          ) : null}
-          <ol className="mt-5 border-t border-border">
-            {lessons.map((l, i) => {
-              return (
-                <LessonRow
-                  key={l.slug}
-                  lang={lang}
-                  lesson={l}
-                  index={i}
-                  state={stateOf(l.slug)}
-                  href={lessonLink(l.slug, signedOut)}
-                  free={signedOut && isFree(l.slug)}
-                />
-              );
-            })}
-          </ol>
+          {progressNote ? <WakingNote lang={lang} /> : null}
+          {next ? <ContinueCard lang={lang} href={next.href} title={next.title} /> : null}
+          {mapped ? (
+            <>
+              <HashOpener />
+              <CourseMap lang={lang} stages={stages} currentId={openId} />
+              <div className="mt-6">
+                <FoldedSection
+                  id="foundations"
+                  title={t(lang, "learn.title")}
+                  done={stages[0].done}
+                  total={stages[0].total}
+                  open={openId === "foundations"}
+                >
+                  {foundationRows}
+                </FoldedSection>
+              </div>
+            </>
+          ) : (
+            foundationRows
+          )}
 
           <section id="track" aria-labelledby="track-heading" className="mt-14 scroll-mt-20">
             <p className="text-xs font-semibold uppercase tracking-wide text-subtle">{t(lang, "nav.track")}</p>
@@ -128,7 +157,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
                     {t(lang, "learn.skipLink")}
                   </Button>
                 </div>
-                <TrackSections lang={lang} lessons={trackLessons} progress={progress} />
+                <TrackSections lang={lang} lessons={trackLessons} progress={progress} openId={openId} />
               </>
             ) : null}
           </section>
