@@ -209,7 +209,8 @@ describe("repository content: the welcome lesson", () => {
     expect(words.length).toBeGreaterThanOrEqual(350);
     expect(words.length).toBeLessThanOrEqual(650);
     for (const h of ["## What you'll learn", "## How a lesson works", "## What comes next", "## Check yourself"]) {
-      expect(r.source).toContain(`\n${h}\n`);
+      // Either line ending: Git may check the file out with CRLF on Windows.
+      expect(r.source).toMatch(new RegExp(`\\r?\\n${h}\\r?\\n`));
     }
     expect(r.source).toContain("<CommunityNote />");
   });
@@ -251,7 +252,7 @@ describe("repository content: Try it", () => {
 
       const open = fence + "```tryit\n".length;
       const body = src.slice(open, src.indexOf("\n```", open));
-      expect(body.split("\n")).not.toContain("---");
+      expect(body.split(/\r?\n/)).not.toContain("---");
       const spec = parseTryIt(body);
       expect(spec.kind).toBe(kind);
 
