@@ -37,33 +37,34 @@ describe("CourseMap", () => {
 });
 
 describe("FoldedSection", () => {
-  it("renders an open details block with its id and count when open", () => {
+  it("is an Animate UI collapsible: open, with its id, heading button, count and rows", () => {
     const html = renderToStaticMarkup(
       <FoldedSection id="section-1" title="Getting started" done={1} total={4} open>
         <p>rows</p>
       </FoldedSection>,
     );
     expect(html).toContain('id="section-1"');
-    expect(html).toMatch(/<details[^>]* open=""/);
+    expect(html).toContain('data-slot="collapsible"');
+    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*data-slot="collapsible-trigger"|<button[^>]*data-slot="collapsible-trigger"[^>]*aria-expanded="true"/);
     expect(html).toContain("1/4");
     expect(html).toContain("<p>rows</p>");
   });
-  it("is a .fold, so the panel glides open and its rows cascade in (globals.css)", () => {
+  it("starts closed otherwise, with its rows not rendered", () => {
+    const html = renderToStaticMarkup(
+      <FoldedSection id="x" title="X" done={0} total={1} open={false}>
+        <p>rows</p>
+      </FoldedSection>,
+    );
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("<p>rows</p>");
+  });
+  it("puts its rows in .fold-body, where globals.css cascades them in", () => {
     const html = renderToStaticMarkup(
       <FoldedSection id="x" title="X" done={0} total={1} open>
         <p />
       </FoldedSection>,
     );
-    expect(html).toMatch(/<details[^>]*class="[^"]*\bfold\b/);
     expect(html).toContain('class="fold-body');
-  });
-  it("starts closed otherwise", () => {
-    const html = renderToStaticMarkup(
-      <FoldedSection id="x" title="X" done={0} total={1} open={false}>
-        <p />
-      </FoldedSection>,
-    );
-    expect(html).not.toMatch(/<details[^>]* open=""/);
   });
 });
 
@@ -98,8 +99,9 @@ describe("TrackSections folded", () => {
         openId="section-7"
       />,
     );
-    expect(html.match(/<details/g)).toHaveLength(2);
-    expect(html.match(/<details[^>]* open=""/g)).toHaveLength(1);
-    expect(html).toMatch(/<details[^>]*id="section-7"[^>]* open=""|<details[^>]* open=""[^>]*id="section-7"/);
+    expect(html.match(/data-slot="collapsible"/g)).toHaveLength(2);
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
+    // The open one is section 7: its root carries the id and data-state="open".
+    expect(html).toMatch(/<div[^>]*(id="section-7"[^>]*data-state="open"|data-state="open"[^>]*id="section-7")/);
   });
 });
