@@ -32,8 +32,8 @@ const meBubble = "ml-auto w-fit max-w-[85%] rounded-[14px] rounded-tr-[4px] bg-f
 // Hover lifts 2px with the accent ring; .press scales in on click. The utility
 // transition list keeps transform, shadow and border animating together.
 const tappable =
-  "ring-focus press lift transition-[transform,box-shadow,border-color] duration-(--dur-fast) ease-(--ease-out) " +
-  "not-disabled:hover:border-accent not-disabled:hover:shadow-[0_0_0_3px_rgb(16_185_129/0.15)] disabled:cursor-not-allowed disabled:opacity-60";
+  "ring-focus press " +
+  "not-disabled:hover:border-accent not-disabled:hover:shadow-[0_0_0_3px_rgb(240_168_48/0.18)] disabled:cursor-not-allowed disabled:opacity-60";
 const chip = `${tappable} rounded-full border border-border-strong bg-bg px-3.5 py-2 text-[13px] text-fg`;
 
 function Bot({ children, i, animate = true }: { children: ReactNode; i?: number; animate?: boolean }) {
@@ -360,7 +360,7 @@ function StartStep({
               disabled={leaving !== null}
               aria-busy={leaving === o.choice || undefined}
               onClick={() => onChoose(o.choice)}
-              className={`${tappable} fade-up block w-full rounded-xl border bg-surface px-4 py-3.5 text-left aria-busy:cursor-wait ${
+              className={`${tappable} press-soft fade-up block w-full rounded-xl border bg-surface px-4 py-3.5 text-left aria-busy:cursor-wait ${
                 isSuggested ? "border-fg" : "border-border-strong"
               }`}
               style={stagger(3 + i)}

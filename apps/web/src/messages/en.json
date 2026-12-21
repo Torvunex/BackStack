@@ -55,6 +55,8 @@
   "account.password": "Change password",
   "account.redo": "Redo the interview",
   "theme.toggle": "Switch between light and dark",
+  "theme.light": "Light theme",
+  "theme.dark": "Dark theme",
   "search.open": "Search lessons…",
   "search.label": "Search lessons",
   "search.empty": "No lessons match",

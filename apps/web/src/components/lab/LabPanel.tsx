@@ -42,7 +42,7 @@ export function LabPanel({ lang, id, open, signedOut, passes, onClose }: Props) 
           type="button"
           onClick={onClose}
           aria-label={t(lang, "labPanel.close")}
-          className="ring-focus ml-auto grid size-7 place-items-center rounded-md text-subtle hover:bg-surface-2 hover:text-fg"
+          className="ring-focus press ml-auto grid size-7 place-items-center rounded-md text-subtle hover:bg-surface-2 hover:text-fg"
         >
           <Icon name="close" className="size-4" />
         </button>

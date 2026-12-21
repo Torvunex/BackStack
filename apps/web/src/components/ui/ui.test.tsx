@@ -23,11 +23,12 @@ describe("Button", () => {
     expect(html).toMatch(/class="[^"]*\binvisible\b[^"]*"[^>]*>Save</);
   });
 
-  it("only lifts on hover when motion is allowed", () => {
+  it("presses on the spring (.press) and does not move on hover", () => {
     const classes = renderToStaticMarkup(<Button variant="primary">Go</Button>).match(/class="([^"]*)"/)![1].split(" ");
-    const translates = classes.filter((c) => c.includes("translate-"));
-    expect(translates.length).toBeGreaterThan(0);
-    for (const c of translates) expect(c.startsWith("motion-safe:")).toBe(true);
+    expect(classes).toContain("press");
+    // Its own transition list would override .press's spring timing.
+    expect(classes.filter((c) => c.startsWith("transition-") || c.startsWith("duration-") || c.startsWith("ease-"))).toEqual([]);
+    expect(classes.filter((c) => c.includes("translate-"))).toEqual([]);
   });
 
   it("is neither busy nor disabled by default", () => {

@@ -51,6 +51,12 @@
   /* The sidebar collapse and the phone drawer share one curve. */
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-drawer: 400ms;
+  /* Animate UI's spring.press (stiffness 550, damping 30) as CSS: a quick press with a slight overshoot. */
+  --dur-press: 400ms;
+  /* Animate UI's spring.selection (stiffness 300, damping 30): a selection sliding between items. */
+  --dur-selection: 500ms;
+  --ease-selection: linear(0, 0.0141, 0.0509, 0.1035, 0.1663, 0.2349, 0.306, 0.3769, 0.4459, 0.5115, 0.573, 0.6297, 0.6814, 0.728, 0.7696, 0.8064, 0.8387, 0.8668, 0.8911, 0.9119, 0.9296, 0.9445, 0.957, 0.9673, 0.9758, 0.9827, 0.9882, 0.9926, 0.9961, 0.9987, 1.0007, 1.0021, 1.0031, 1.0038, 1.0041, 1, 1, 1, 1.004, 1.0038, 1.0035, 1.0032, 1.0029, 1.0026, 1.0023, 1.002, 1.0017, 1.0015, 1, 1);
+  --ease-press: linear(0, 0.0261, 0.0935, 0.188, 0.2977, 0.4132, 0.5271, 0.6343, 0.7313, 0.8159, 0.8872, 0.9452, 0.9906, 1.0244, 1.048, 1.063, 1.0709, 1.0732, 1.0713, 1.0663, 1.0594, 1.0514, 1.0429, 1.0346, 1.0267, 1.0196, 1.0134, 1.0082, 1.004, 1.0007, 0.9982, 0.9965, 1, 0.9948, 0.9946, 0.9948, 1, 1, 1, 1);
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -127,6 +133,12 @@
   --color-ring: var(--ring);
   --color-primary: var(--fg);
   --color-primary-foreground: var(--bg);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--fg);
+  --color-destructive: var(--err);
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--fg);
+  --color-accent-foreground: var(--on-accent);
 }
 
 html {
@@ -162,11 +174,21 @@ body {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* Press feedback on a spring (Animate UI's spring.press); colours change on CSS ease. */
   .press {
-    transition: transform var(--dur-fast) var(--ease-out);
+    transition:
+      transform var(--dur-press) var(--ease-press),
+      background-color var(--dur) ease,
+      border-color var(--dur) ease,
+      color var(--dur) ease,
+      box-shadow var(--dur) ease;
   }
   .press:active:not(:disabled) {
     transform: scale(0.97);
+  }
+  /* A whole row or card pressed: lighter, it's larger. */
+  .press-soft:active:not(:disabled) {
+    transform: scale(0.985);
   }
   /* Staggered entrance: set style={{ "--i": index }}; 40 ms per item, capped at 8. */
   .fade-up {
@@ -176,7 +198,8 @@ body {
 
   @media (prefers-reduced-motion: reduce) {
     .lift:hover,
-    .press:active:not(:disabled) {
+    .press:active:not(:disabled),
+    .press-soft:active:not(:disabled) {
       transform: none;
     }
     .fade-up {

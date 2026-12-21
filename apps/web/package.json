@@ -19,6 +19,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@animate-ui/react": "^2.5.2",
     "@backstack/challenges": "^0.1.0",
     "@backstack/shared": "^0.1.0",
     "class-variance-authority": "^0.7.1",

@@ -108,7 +108,7 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
         aria-label={label}
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K"
-        className="ring-focus flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-muted hover:border-border-strong hover:text-fg max-md:size-8 max-md:justify-center max-md:p-0"
+        className="ring-focus press flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-muted hover:border-border-strong hover:text-fg max-md:size-8 max-md:justify-center max-md:p-0"
       >
         <Icon name="search" className="size-4" />
         <span className="max-md:sr-only">{label}</span>
