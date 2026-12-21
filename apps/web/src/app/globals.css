@@ -210,6 +210,17 @@ body {
   .fold-body li:nth-child(7) { --row: 7; }
   .fold-body li:nth-child(8) { --row: 8; }
   .fold-body li:nth-child(9) { --row: 9; }
+  /* Closing: the rows leave in reverse, the last one first, each 30 ms before the one above
+     it (capped at 6), sinking 6px as they fade, while the panel folds up around them. */
+  [data-slot="collapsible-content"][data-state="closed"] .fold-body li {
+    animation: fold-row-out 180ms var(--ease-out) both;
+    animation-delay: calc((min(var(--row-end, 6), 6) - 1) * 30ms);
+  }
+  .fold-body li:nth-last-child(1) { --row-end: 1; }
+  .fold-body li:nth-last-child(2) { --row-end: 2; }
+  .fold-body li:nth-last-child(3) { --row-end: 3; }
+  .fold-body li:nth-last-child(4) { --row-end: 4; }
+  .fold-body li:nth-last-child(5) { --row-end: 5; }
 
   /* Staggered entrance: set style={{ "--i": index }}; 40 ms per item, capped at 8. */
   .fade-up {
@@ -224,7 +235,8 @@ body {
       transform: none;
     }
     .fade-up,
-    .fold-body li {
+    .fold-body li,
+    [data-slot="collapsible-content"][data-state="closed"] .fold-body li {
       animation: none;
     }
   }
@@ -237,6 +249,12 @@ body {
 }
 @keyframes fold-row {
   from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fold-row-out {
+  to {
     opacity: 0;
     transform: translateY(6px);
   }
