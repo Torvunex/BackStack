@@ -17,7 +17,6 @@ import { TrackSections } from "@/components/track/TrackSections";
 import { CourseMap } from "@/components/course/CourseMap";
 import { ContinueCard } from "@/components/course/ContinueCard";
 import { FoldedSection } from "@/components/course/FoldedSection";
-import { HashOpener } from "@/components/course/HashOpener";
 import { WakingNote } from "@/components/course/WakingNote";
 
 type Params = { mode?: string | string[]; list?: string | string[] };
@@ -116,7 +115,6 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
           {next ? <ContinueCard lang={lang} href={next.href} title={next.title} /> : null}
           {mapped ? (
             <>
-              <HashOpener />
               <CourseMap lang={lang} stages={stages} currentId={openId} />
               <div className="mt-6">
                 <FoldedSection

@@ -193,33 +193,11 @@ body {
   .press-soft:active:not(:disabled) {
     transform: scale(0.985);
   }
-  /* A folding section (FoldedSection), after Animate UI's disclosure recipe: the panel's
-     height glides from 0 while it fades in out of a 2px blur, and back when it closes.
-     Browsers without ::details-content or interpolate-size open it at once. */
-  .fold {
-    interpolate-size: allow-keywords;
-  }
-  .fold::details-content {
-    height: 0;
-    overflow: clip;
-    opacity: 0;
-    filter: blur(2px);
-    transition:
-      height var(--dur-disclosure) var(--ease-disclosure),
-      opacity var(--dur-disclosure) var(--ease-disclosure),
-      filter var(--dur-disclosure) var(--ease-disclosure),
-      content-visibility var(--dur-disclosure) var(--ease-disclosure) allow-discrete;
-  }
-  .fold[open]::details-content {
-    height: auto;
-    opacity: 1;
-    filter: none;
-  }
-  /* Each time it opens, its rows rise in one after another: 60 ms after the panel starts,
-     then 35 ms apart (counted inside the section, capped at the 10th row). */
-  .fold[open] .fold-body li {
-    /* Its own keyframes: the rows' load-time fade-up has already run, and an animation
-       of the same name wouldn't play again. */
+  /* A folding section's rows (FoldedSection on Animate UI's Collapsible): the rows mount
+     each time it opens and rise in one after another, 60 ms after the panel starts, then
+     35 ms apart (counted inside the section, capped at the 10th row). Own keyframes: the
+     load-time fade-up of the same name wouldn't play again. */
+  .fold-body li {
     animation: fold-row var(--dur-slow) var(--ease-out) both;
     animation-delay: calc(60ms + (min(var(--row, 10), 10) - 1) * 35ms);
   }
@@ -246,12 +224,8 @@ body {
       transform: none;
     }
     .fade-up,
-    .fold[open] .fold-body li {
+    .fold-body li {
       animation: none;
-    }
-    /* The height jumps; the fade still plays. */
-    .fold::details-content {
-      transition-property: opacity, filter, content-visibility;
     }
   }
 }
