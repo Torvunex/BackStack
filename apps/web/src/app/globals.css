@@ -52,6 +52,9 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-drawer: 400ms;
   /* Animate UI's spring.press (stiffness 550, damping 30) as CSS: a quick press with a slight overshoot. */
+  /* Animate UI's transition.disclosure: a fold opening or closing, soft ease-out. */
+  --dur-disclosure: 350ms;
+  --ease-disclosure: cubic-bezier(0.215, 0.61, 0.355, 1);
   --dur-press: 400ms;
   /* Animate UI's spring.selection (stiffness 300, damping 30): a selection sliding between items. */
   --dur-selection: 500ms;
@@ -190,6 +193,46 @@ body {
   .press-soft:active:not(:disabled) {
     transform: scale(0.985);
   }
+  /* A folding section (FoldedSection), after Animate UI's disclosure recipe: the panel's
+     height glides from 0 while it fades in out of a 2px blur, and back when it closes.
+     Browsers without ::details-content or interpolate-size open it at once. */
+  .fold {
+    interpolate-size: allow-keywords;
+  }
+  .fold::details-content {
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+    filter: blur(2px);
+    transition:
+      height var(--dur-disclosure) var(--ease-disclosure),
+      opacity var(--dur-disclosure) var(--ease-disclosure),
+      filter var(--dur-disclosure) var(--ease-disclosure),
+      content-visibility var(--dur-disclosure) var(--ease-disclosure) allow-discrete;
+  }
+  .fold[open]::details-content {
+    height: auto;
+    opacity: 1;
+    filter: none;
+  }
+  /* Each time it opens, its rows rise in one after another: 60 ms after the panel starts,
+     then 35 ms apart (counted inside the section, capped at the 10th row). */
+  .fold[open] .fold-body li {
+    /* Its own keyframes: the rows' load-time fade-up has already run, and an animation
+       of the same name wouldn't play again. */
+    animation: fold-row var(--dur-slow) var(--ease-out) both;
+    animation-delay: calc(60ms + (min(var(--row, 10), 10) - 1) * 35ms);
+  }
+  .fold-body li:nth-child(1) { --row: 1; }
+  .fold-body li:nth-child(2) { --row: 2; }
+  .fold-body li:nth-child(3) { --row: 3; }
+  .fold-body li:nth-child(4) { --row: 4; }
+  .fold-body li:nth-child(5) { --row: 5; }
+  .fold-body li:nth-child(6) { --row: 6; }
+  .fold-body li:nth-child(7) { --row: 7; }
+  .fold-body li:nth-child(8) { --row: 8; }
+  .fold-body li:nth-child(9) { --row: 9; }
+
   /* Staggered entrance: set style={{ "--i": index }}; 40 ms per item, capped at 8. */
   .fade-up {
     animation: fade-up var(--dur-slow) var(--ease-out) both;
@@ -202,12 +245,23 @@ body {
     .press-soft:active:not(:disabled) {
       transform: none;
     }
-    .fade-up {
+    .fade-up,
+    .fold[open] .fold-body li {
       animation: none;
+    }
+    /* The height jumps; the fade still plays. */
+    .fold::details-content {
+      transition-property: opacity, filter, content-visibility;
     }
   }
 }
 @keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fold-row {
   from {
     opacity: 0;
     transform: translateY(6px);

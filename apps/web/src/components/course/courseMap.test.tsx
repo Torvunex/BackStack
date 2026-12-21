@@ -48,6 +48,15 @@ describe("FoldedSection", () => {
     expect(html).toContain("1/4");
     expect(html).toContain("<p>rows</p>");
   });
+  it("is a .fold, so the panel glides open and its rows cascade in (globals.css)", () => {
+    const html = renderToStaticMarkup(
+      <FoldedSection id="x" title="X" done={0} total={1} open>
+        <p />
+      </FoldedSection>,
+    );
+    expect(html).toMatch(/<details[^>]*class="[^"]*\bfold\b/);
+    expect(html).toContain('class="fold-body');
+  });
   it("starts closed otherwise", () => {
     const html = renderToStaticMarkup(
       <FoldedSection id="x" title="X" done={0} total={1} open={false}>
