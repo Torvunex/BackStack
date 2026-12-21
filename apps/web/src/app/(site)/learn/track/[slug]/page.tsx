@@ -19,6 +19,10 @@ import { trackComponents, trackForPage } from "@/components/track/trackMdx";
 import { TrackChooser } from "@/components/track/TrackChooser";
 import { ChallengeNote } from "@/components/track/ChallengeNote";
 import { PracticeQuiz } from "@/components/track/PracticeQuiz";
+import { headingComponents } from "@/components/lesson/Headings";
+import { OnThisPage } from "@/components/lesson/OnThisPage";
+import { LessonFinish } from "@/components/lesson/LessonFinish";
+import { headingsFromSource } from "@/lib/lessonHeadings";
 
 export default async function TrackLessonPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -70,8 +74,10 @@ export default async function TrackLessonPage({ params }: { params: Promise<{ sl
   const position = lessons.findIndex((l) => l.slug === meta.slug) + 1;
   const next = nextInOrder(lessons, meta.slug);
   const key = trackKey(meta.slug);
+  const headings = headingsFromSource(source);
   return (
-    <article className="mx-auto max-w-[68ch]">
+    <div className="xl:mx-auto xl:grid xl:max-w-[calc(68ch+15rem)] xl:grid-cols-[minmax(0,68ch)_12rem] xl:gap-12">
+    <article className="mx-auto max-w-[68ch] xl:mx-0">
       {back}
       <header className="mt-5 mb-6">
         <p className="text-xs font-medium text-subtle">
@@ -80,30 +86,28 @@ export default async function TrackLessonPage({ params }: { params: Promise<{ sl
         <h1 className="mt-1.5 text-3xl font-bold tracking-tight">{title}</h1>
       </header>
       <div className="lesson">
-        <MDXRemote source={source} options={mdxOptions} components={trackComponents(shown)} />
+        <MDXRemote source={source} options={mdxOptions} components={{ ...trackComponents(shown), ...headingComponents() }} />
       </div>
       <ChallengeNote lang={lang} slugs={meta.challenges ?? []} />
       <PracticeQuiz lang={lang} questions={meta.quiz} />
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6">
-        <CompleteControl
-          lang={lang}
-          progressSlug={key}
-          pagePath={here}
-          signedIn={session.status === "signedIn"}
-          completed={!!progress?.completed.includes(key)}
-        />
-        {next ? (
-          <Link
-            href={trackHref(next.slug)}
-            transitionTypes={[PAGE_NAV]}
-            className="ring-focus inline-flex items-center gap-1.5 text-sm font-medium text-fg underline-offset-4 hover:underline"
-          >
-            {t(lang, "lesson.next", { title: next.title.en })}
-            <Icon name="arrow" className="size-3.5" />
-          </Link>
-        ) : null}
-      </div>
+      <LessonFinish
+        lang={lang}
+        complete={
+          <CompleteControl
+            lang={lang}
+            progressSlug={key}
+            pagePath={here}
+            signedIn={session.status === "signedIn"}
+            completed={!!progress?.completed.includes(key)}
+          />
+        }
+        next={next ? { href: trackHref(next.slug), title: next.title.en } : null}
+      />
       <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
     </article>
+    <aside className="hidden xl:block">
+      <OnThisPage lang={lang} headings={headings} />
+    </aside>
+    </div>
   );
 }

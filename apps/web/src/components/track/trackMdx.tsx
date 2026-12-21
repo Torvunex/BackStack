@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Track } from "@backstack/shared";
+import { CodeBlock } from "@/components/lesson/CodeBlock";
 
 type Flags = { node?: boolean; python?: boolean; children?: ReactNode };
 
@@ -15,5 +16,5 @@ export function trackForPage(t: Track | null | "unavailable"): Track | null {
 export function trackComponents(track: Track) {
   const Pick = ({ node, python, children }: Flags) =>
     (track === "node" ? node : python) ? <>{children}</> : null;
-  return { Code: Pick, Only: Pick };
+  return { Code: Pick, Only: Pick, pre: CodeBlock };
 }

@@ -63,11 +63,13 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
 
   return (
     <section className="mx-auto max-w-3xl">
-      <h1 className="text-[26px] font-bold text-fg">{t(lang, skipping ? "skip.title" : "learn.title")}</h1>
+      <h1 className="text-[26px] font-bold text-fg">{t(lang, skipping ? "skip.title" : mapped ? "learn.courseTitle" : "learn.title")}</h1>
       <p className="mt-1.5 text-sm text-muted">
         {skipping
           ? t(lang, trackSkipping ? "nav.track" : "learn.title")
-          : `${t(lang, "learn.subtitle")} · ${t(lang, "learn.minutes", { n: roundedMinutes(courseMinutes(lessons)) })}`}
+          : mapped && track
+            ? t(lang, "learn.courseLead", { track: t(lang, `track.${track}`) })
+            : `${t(lang, "learn.subtitle")} · ${t(lang, "learn.minutes", { n: roundedMinutes(courseMinutes(lessons)) })}`}
       </p>
 
       {skipping && progress ? (

@@ -361,3 +361,6 @@ body {
 [data-code-lang="node"] [data-lang="python"],
 [data-code-lang="python"] [data-lang="node"] { display: none; }
 .lesson .real-code pre { margin-top: 0.6em; }
+.lesson h2, .lesson h3 { scroll-margin-top: 5rem; }
+.lesson .code-block { margin: 0.9em 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
+.lesson .code-block pre { margin: 0; border: 0; border-radius: 0; background: none; }
