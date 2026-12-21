@@ -20,6 +20,10 @@ import { Icon } from "@/components/sidebar/parts";
 import { Code } from "@/components/lesson/Code";
 import { RealCode } from "@/components/lesson/RealCode";
 import { LessonPre } from "@/components/tryit/LessonPre";
+import { headingComponents } from "@/components/lesson/Headings";
+import { OnThisPage } from "@/components/lesson/OnThisPage";
+import { LessonFinish } from "@/components/lesson/LessonFinish";
+import { headingsFromSource } from "@/lib/lessonHeadings";
 
 /** Components lesson MDX may use. */
 const lessonComponents = { RealCode, Code, CommunityNote, pre: LessonPre };
@@ -45,8 +49,10 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
   const title = meta.title.en;
   const next = nextInOrder(lessons, meta.slug);
   const nextTitle = next ? next.title.en : null;
+  const headings = headingsFromSource(source);
   return (
-    <article className="mx-auto max-w-[68ch]">
+    <div className="xl:mx-auto xl:grid xl:max-w-[calc(68ch+15rem)] xl:grid-cols-[minmax(0,68ch)_12rem] xl:gap-12">
+    <article className="mx-auto max-w-[68ch] xl:mx-0">
       <Link href="/learn" transitionTypes={[PAGE_NAV]} className="ring-focus inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-fg">
         <Icon name="arrow" className="size-3.5 rotate-180" />
         {t(lang, "lesson.back")}
@@ -60,22 +66,18 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
       </header>
       <VideoPlayer lang={lang} title={title} videoId={meta.videoId} />
       <div className="lesson">
-        <MDXRemote source={source} options={mdxOptions} components={lessonComponents} />
+        <MDXRemote source={source} options={mdxOptions} components={{ ...lessonComponents, ...headingComponents() }} />
       </div>
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6">
-        <CompleteControl lang={lang} progressSlug={meta.slug} pagePath={here} signedIn={session.status === "signedIn"} completed={!!progress?.completed.includes(meta.slug)} />
-        {next && nextTitle ? (
-          <Link
-            href={`/learn/${next.slug}`}
-            transitionTypes={[PAGE_NAV]}
-            className="ring-focus inline-flex items-center gap-1.5 text-sm font-medium text-fg underline-offset-4 hover:underline"
-          >
-            {t(lang, "lesson.next", { title: nextTitle })}
-            <Icon name="arrow" className="size-3.5" />
-          </Link>
-        ) : null}
-      </div>
+      <LessonFinish
+        lang={lang}
+        complete={<CompleteControl lang={lang} progressSlug={meta.slug} pagePath={here} signedIn={session.status === "signedIn"} completed={!!progress?.completed.includes(meta.slug)} />}
+        next={next && nextTitle ? { href: `/learn/${next.slug}`, title: nextTitle } : null}
+      />
       <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
     </article>
+    <aside className="hidden xl:block">
+      <OnThisPage lang={lang} headings={headings} />
+    </aside>
+    </div>
   );
 }
