@@ -25,7 +25,7 @@ function RowList({ lang, rows, example = false }: { lang: Lang; rows: Row[]; exa
   };
   const tone: Record<Row["state"], string> = {
     pass: "border-ok text-ok",
-    fail: "border-red-600/50 text-red-700 dark:border-red-400/50 dark:text-red-300",
+    fail: "border-err/50 text-err",
     skipped: "border-border text-subtle",
     pending: "border-border text-subtle",
   };

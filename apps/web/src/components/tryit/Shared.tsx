@@ -32,7 +32,7 @@ export function FeedbackLine({ feedback, error }: { feedback: Feedback | null; e
           </>
         ) : (
           <>
-            <span className="text-red-600 dark:text-red-400">{t(lang, feedback.key, feedback.params)}</span>
+            <span className="text-err">{t(lang, feedback.key, feedback.params)}</span>
             {feedback.hint || feedback.hintKey ? (
               <span className="mt-0.5 block text-muted">{feedback.hint ?? t(lang, feedback.hintKey as string)}</span>
             ) : null}

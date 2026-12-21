@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { ChallengeList } from "./ChallengeList";
+import { LabProgress } from "./LabProgress";
 import { ChallengeStatement } from "./ChallengeStatement";
 import { Devices, removeErrorText } from "./Devices";
 import { normalizeUserCode } from "./LinkForm";
@@ -37,6 +38,26 @@ describe("ChallengeList", () => {
   });
   it("shows no Passed at all when nothing is passed", () => {
     expect(renderToStaticMarkup(<ChallengeList lang="en" passed={[]} />)).not.toContain(">Passed<");
+  });
+  it("numbers the challenges 01 to 07", () => {
+    const html = renderToStaticMarkup(<ChallengeList lang="en" passed={[]} />);
+    for (let i = 1; i <= 7; i++) expect(html).toContain(`>0${i}<`);
+  });
+});
+
+describe("LabProgress", () => {
+  it("counts passes and offers the first unpassed challenge as next", () => {
+    const html = renderToStaticMarkup(<LabProgress lang="en" passed={["01-health-check"]} />);
+    expect(html).toContain("1 of 7 passed");
+    expect(html).toContain("Next challenge");
+    expect(html).toContain('href="/lab/02-echo-json"');
+    expect(html).toContain("Echo JSON");
+  });
+  it("drops the next card once every challenge is passed", () => {
+    const html = renderToStaticMarkup(<LabProgress lang="en" passed={challenges.map((c) => c.slug)} />);
+    expect(html).toContain("7 of 7 passed");
+    expect(html).not.toContain("Next challenge");
+    expect(html).toContain("All seven passed");
   });
 });
 
@@ -139,6 +160,32 @@ describe("ChallengeStatement", () => {
   });
   it("links back to the lesson", () => {
     expect(render("02-echo-json")).toContain('href="/learn/track/07-status-codes-and-errors"');
+  });
+  it("puts starter code and setup SQL in labelled code boxes with Copy", () => {
+    const html = render("01-health-check", "node");
+    expect(html).toContain("JavaScript");
+    expect(html).toContain("Python");
+    expect(html).toContain(">Copy<");
+    expect(render("05-persist-notes")).toContain("SQL");
+  });
+  it("ticks the checklist only once passed", () => {
+    expect(render("01-health-check")).not.toContain('data-checked="true"');
+    const passed = render("01-health-check", null, "2026-12-14T10:00:00.000Z");
+    expect(passed.match(/data-checked="true"/g)).toHaveLength(ch("01-health-check").steps.length);
+  });
+  it("shows the database warning in the theme's error colour", () => {
+    const html = render("05-persist-notes");
+    expect(html).toContain("text-err");
+    expect(html).not.toContain("red-700");
+  });
+  it("ends with links to the next and previous challenges", () => {
+    const first = render("01-health-check");
+    expect(first).toContain('href="/lab/02-echo-json"');
+    expect(first).toContain("Next challenge");
+    const last = render("07-admin-and-paging");
+    expect(last).not.toContain("Next challenge");
+    expect(last).toContain('href="/lab/06-protected-notes"');
+    expect(last).toContain("Previous challenge");
   });
 });
 

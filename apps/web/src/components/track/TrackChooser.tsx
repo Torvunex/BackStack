@@ -71,7 +71,7 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
     );
 
   const alert = error ? (
-    <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+    <p role="alert" className="mt-3 text-sm text-err">
       {t(lang, "auth.error.generic")}
     </p>
   ) : null;
