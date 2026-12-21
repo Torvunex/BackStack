@@ -77,7 +77,7 @@ export function ResetForm({ lang, token }: { lang: Lang; token: string }) {
         {t(lang, "auth.repeatPassword")}
         <input name="repeat" type="password" required minLength={10} maxLength={128} autoComplete="new-password" className={fieldClass} />
       </label>
-      {message ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{message}</p> : null}
+      {message ? <p role="alert" className="text-sm text-err">{message}</p> : null}
       <Button type="submit" variant="primary" loading={busy} className="w-full">{t(lang, "auth.resetSubmit")}</Button>
     </form>
   );

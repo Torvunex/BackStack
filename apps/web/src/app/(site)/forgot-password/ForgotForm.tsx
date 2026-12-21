@@ -42,7 +42,7 @@ export function ForgotForm({ lang }: { lang: Lang }) {
         {t(lang, "auth.email")}
         <input name="email" type="email" required maxLength={254} autoComplete="email" className={fieldClass} />
       </label>
-      {error ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-err">{error}</p> : null}
       <Button type="submit" variant="primary" loading={busy} className="w-full">{t(lang, "auth.forgotSubmit")}</Button>
     </form>
   );

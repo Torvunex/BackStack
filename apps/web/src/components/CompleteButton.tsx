@@ -26,7 +26,7 @@ export function CompleteButton({ lang, progressSlug }: { lang: Lang; progressSlu
       <Button variant="primary" onClick={onClick} loading={busy}>
         {t(lang, "lesson.complete")}
       </Button>
-      {error ? <span role="alert" className="text-sm text-red-600 dark:text-red-400">{t(lang, "auth.error.generic")}</span> : null}
+      {error ? <span role="alert" className="text-sm text-err">{t(lang, "auth.error.generic")}</span> : null}
     </div>
   );
 }

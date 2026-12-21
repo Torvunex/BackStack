@@ -8,6 +8,7 @@ import { WakingUp } from "@/components/WakingUp";
 import { Button } from "@/components/ui/Button";
 import { ChallengeList } from "@/components/lab/ChallengeList";
 import { Devices } from "@/components/lab/Devices";
+import { LabProgress } from "@/components/lab/LabProgress";
 
 const HOW_STEPS = ["lab.how1", "lab.how2", "lab.how3"];
 
@@ -33,19 +34,27 @@ export default async function LabPage() {
       </div>
       <p className="mt-1.5 text-sm text-muted">{t(lang, "lab.intro")}</p>
 
-      <h2 className="mt-8 text-lg font-semibold tracking-tight">{t(lang, "lab.howTitle")}</h2>
-      <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-muted marker:text-subtle">
-        {HOW_STEPS.map((key) => (
-          <li key={key}>{t(lang, key)}</li>
-        ))}
-      </ol>
-
-      <h2 className="mt-8 text-lg font-semibold tracking-tight">{t(lang, "lab.challengesTitle")}</h2>
       {passes.status === "unavailable" ? (
-        <p role="status" className="mt-3 rounded-lg border border-border-strong px-3.5 py-2.5 text-sm text-muted">
+        <p role="status" className="mt-6 rounded-lg border border-border-strong px-3.5 py-2.5 text-sm text-muted">
           {t(lang, "lab.passesUnavailable")}
         </p>
-      ) : null}
+      ) : (
+        <LabProgress lang={lang} passed={passed} />
+      )}
+
+      <section aria-labelledby="lab-how" className="mt-8">
+        <h2 id="lab-how" className="sr-only">{t(lang, "lab.howTitle")}</h2>
+        <ol className="grid gap-2 sm:grid-cols-3">
+          {HOW_STEPS.map((key, i) => (
+            <li key={key} className="flex gap-2.5 rounded-lg border border-border px-3 py-2.5 text-[13px] leading-snug text-muted">
+              <span aria-hidden="true" className="font-mono text-accent-text">{i + 1}</span>
+              <span>{t(lang, key)}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <h2 className="mt-8 text-lg font-semibold tracking-tight">{t(lang, "lab.challengesTitle")}</h2>
       <ChallengeList lang={lang} passed={passed} />
 
       {devices.status === "unavailable" ? (
