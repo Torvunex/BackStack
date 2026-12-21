@@ -90,7 +90,7 @@ export function SlidingTerminal() {
             <button
               type="button"
               onClick={() => setPaused((p) => !p)}
-              className="ring-focus rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-muted hover:text-fg"
+              className="ring-focus press rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-muted hover:text-fg"
             >
               {paused ? "Play" : "Pause"}
             </button>

@@ -11,12 +11,24 @@ import { SearchPalette } from "./SearchPalette";
 import { AppShell } from "./AppShell";
 
 describe("ThemeButton", () => {
-  it("renders both icons, one shown per theme by CSS, and no option list", () => {
+  it("is a two-option switch, sun then moon, with no visible text labels", () => {
     const html = renderToStaticMarkup(<ThemeButton lang="en" theme="system" />);
+    expect(html).toContain('role="group"');
     expect(html).toContain('aria-label="Switch between light and dark"');
-    expect(html).toContain("dark:hidden"); // sun: light only
-    expect(html).toContain("dark:block"); // moon: dark only
+    expect(html).toContain('aria-label="Light theme"');
+    expect(html).toContain('aria-label="Dark theme"');
+    expect(html.indexOf("Light theme")).toBeLessThan(html.indexOf("Dark theme"));
     for (const label of [">Light<", ">Dark<", ">Auto<"]) expect(html).not.toContain(label);
+  });
+  it("places the sliding highlight by CSS, so the server render never shows the wrong side", () => {
+    const html = renderToStaticMarkup(<ThemeButton lang="en" theme="system" />);
+    expect(html).toContain('data-slot="theme-highlight"');
+    expect(html).toContain("dark:translate-x-full");
+  });
+  it("marks the chosen theme pressed when it is known", () => {
+    const dark = renderToStaticMarkup(<ThemeButton lang="en" theme="dark" />);
+    expect(dark).toMatch(/aria-label="Dark theme"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Dark theme"/);
+    expect(dark).toMatch(/aria-label="Light theme"[^>]*aria-pressed="false"|aria-pressed="false"[^>]*aria-label="Light theme"/);
   });
 });
 

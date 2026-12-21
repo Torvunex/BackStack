@@ -22,13 +22,11 @@ export type ButtonProps = LinkButtonProps | NativeButtonProps;
  */
 export const PAGE_NAV = "page-nav";
 
-// Shared look: pill shape, focus ring, press-in; hover lifts 1px via `translate`
-// (a separate property from `transform`, so it composes with .press's scale).
-// This transition list (utilities layer) wins over .press's (components layer).
+// Shared look: pill shape, focus ring, press-in on a spring (.press). Hover changes
+// colour, border or shadow only: nothing moves until it is pressed.
 const base =
   "ring-focus press relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-medium " +
-  "transition-[translate,transform,background-color,border-color,color,box-shadow] duration-(--dur-fast) ease-(--ease-out) " +
-  "motion-safe:not-disabled:hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60 aria-busy:cursor-wait";
+  "disabled:cursor-not-allowed disabled:opacity-60 aria-busy:cursor-wait";
 
 const variants: Record<Variant, string> = {
   primary: "bg-accent text-on-accent not-disabled:hover:shadow-[0_0_0_3px_rgb(240_168_48/0.3)]",

@@ -48,7 +48,7 @@ export function TryPick({ spec }: { spec: PickSpec }) {
             aria-checked={optionState(right, bad, i).checked}
             onClick={() => pick(i)}
             className={
-              "ring-focus rounded-[10px] border bg-bg px-3 py-2.5 text-left text-sm motion-safe:transition-colors motion-safe:duration-(--dur-fast) " +
+              "ring-focus press press-soft rounded-[10px] border bg-bg px-3 py-2.5 text-left text-sm " +
               { right: "border-accent", wrong: "border-err", idle: "border-border hover:border-subtle" }[
                 optionState(right, bad, i).tone
               ]

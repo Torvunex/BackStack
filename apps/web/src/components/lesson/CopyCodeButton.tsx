@@ -21,7 +21,7 @@ export function CopyCodeButton({ text }: { text: string }) {
     <button
       type="button"
       onClick={copy}
-      className="ring-focus inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+      className="ring-focus press inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-fg"
     >
       <CopyIcon state={state === "copied" ? "copied" : "idle"} size={13} />
       <span aria-live="polite">{word}</span>

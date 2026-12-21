@@ -162,7 +162,7 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, labPa
           aria-expanded={isDesktop ? !isCollapsed : open}
           aria-controls={SIDEBAR_ID}
           onClick={toggle}
-          className="ring-focus grid size-8 place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg"
+          className="ring-focus press grid size-8 place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg"
         >
           <Icon name={open ? "close" : "menu"} className="size-[18px]" />
         </button>
@@ -180,7 +180,7 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, labPa
           aria-expanded={panelOpen}
           onClick={() => setPanel(!panelOpen)}
           title="Ctrl+`"
-          className="ring-focus flex h-8 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg"
+          className="ring-focus press flex h-8 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg"
         >
           <Icon name="terminal" className="size-4" />
           <span className="max-sm:sr-only">{t(lang, "labPanel.open")}</span>

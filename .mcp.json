@@ -3,6 +3,17 @@
     "Neon": {
       "type": "http",
       "url": "https://mcp.neon.tech/mcp"
+    },
+    "shadcn": {
+      "command": "npm",
+      "args": [
+        "exec",
+        "--workspace",
+        "apps/web",
+        "--",
+        "shadcn",
+        "mcp"
+      ]
     }
   }
 }
