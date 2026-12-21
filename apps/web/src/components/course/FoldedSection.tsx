@@ -1,11 +1,23 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
+import { transition } from "@animate-ui/react/utils/motion";
 import { Icon } from "@/components/sidebar/parts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
+// Closing: the height folds on transition.disclosure as usual, but the panel's own fade and
+// blur wait until the rows have left (globals.css), so the eye sees them go, not a blank gap.
+const ease = [...transition.disclosure.ease] as [number, number, number, number];
+const closeTransition = {
+  duration: transition.disclosure.duration,
+  ease,
+  opacity: { duration: 0.12, delay: 0.23, ease },
+  filter: { duration: 0.12, delay: 0.23, ease },
+};
+
 /**
  * A course section that folds to its heading, on Animate UI's Radix Collapsible: the rows'
- * height and opacity glide open and shut, and `.fold-body` (globals.css) cascades them in.
+ * height and opacity glide open and shut, and `.fold-body` (globals.css) cascades them in,
+ * and back out from the last row when it closes.
  * A #link to its id (on load, on hash change, or clicked again) opens it.
  */
 export function FoldedSection({
@@ -55,7 +67,7 @@ export function FoldedSection({
           {done}/{total}
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent>
+      <CollapsibleContent exitTransition={closeTransition}>
         <div className="fold-body pb-4">{children}</div>
       </CollapsibleContent>
     </Collapsible>
