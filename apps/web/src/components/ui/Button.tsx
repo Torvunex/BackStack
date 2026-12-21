@@ -31,7 +31,7 @@ const base =
   "motion-safe:not-disabled:hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60 aria-busy:cursor-wait";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-fg text-bg not-disabled:hover:shadow-[0_0_0_3px_rgb(16_185_129/0.25)]",
+  primary: "bg-accent text-on-accent not-disabled:hover:shadow-[0_0_0_3px_rgb(240_168_48/0.3)]",
   secondary: "border border-border-strong text-fg not-disabled:hover:border-subtle not-disabled:hover:bg-surface",
   quiet: "text-muted not-disabled:hover:bg-surface-2 not-disabled:hover:text-fg",
 };

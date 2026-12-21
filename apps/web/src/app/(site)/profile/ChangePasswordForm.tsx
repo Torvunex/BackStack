@@ -70,7 +70,7 @@ export function ChangePasswordForm({ lang }: { lang: Lang }) {
         <input name="repeat" type="password" required minLength={10} maxLength={128} autoComplete="new-password" className={fieldClass} />
       </label>
       {message ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{message}</p> : null}
-      {outcome === "done" ? <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{t(lang, "profile.changed")}</p> : null}
+      {outcome === "done" ? <p role="status" className="text-sm text-ok">{t(lang, "profile.changed")}</p> : null}
       <Button type="submit" variant="primary" loading={busy}>{t(lang, "profile.changeSubmit")}</Button>
     </form>
   );

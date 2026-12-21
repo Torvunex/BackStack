@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { getPrefs } from "@/lib/prefsServer";
 import "./globals.css";
 
-// Self-hosted by next/font; exposed as --font-geist / --font-geist-mono and used in globals.css.
-const geist = Geist({ subsets: ["latin"], display: "swap", variable: "--font-geist" });
-const geistMono = Geist_Mono({ subsets: ["latin"], display: "swap", variable: "--font-geist-mono" });
+// Self-hosted by next/font; exposed as --font-plex / --font-plex-mono and used in globals.css.
+const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], display: "swap", variable: "--font-plex" });
+const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], display: "swap", variable: "--font-plex-mono" });
 
 export const metadata: Metadata = { title: "BackStack", description: "Learn backend development step by step." };
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "BackStack", description: "Learn back
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const { lang, theme } = await getPrefs();
   return (
-    <html lang={lang} data-theme={theme} className={`${geist.variable} ${geistMono.variable}`}>
+    <html lang={lang} data-theme={theme} className={`${plex.variable} ${plexMono.variable}`}>
       <body>{children}</body>
     </html>
   );

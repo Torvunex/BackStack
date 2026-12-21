@@ -21,7 +21,7 @@ export function Hero({ action, actionLabel }: { action: HeroAction; actionLabel:
         <CommandPill />
       </div>
       <div className="mt-7 flex flex-wrap justify-center gap-2.5">
-        <Link href={action.href} className={`${button} border-transparent bg-fg text-bg hover:opacity-90`}>
+        <Link href={action.href} className={`${button} border-transparent bg-accent text-on-accent hover:brightness-105`}>
           {actionLabel}
         </Link>
         <Link href="/lab" className={`${button} border-border bg-surface text-fg hover:bg-surface-2`}>
