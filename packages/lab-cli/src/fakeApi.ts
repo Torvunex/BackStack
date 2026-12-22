@@ -1,6 +1,6 @@
 import http from "node:http";
 
-export type Seen = { method: string; url: string; auth?: string; body: unknown };
+export type Seen = { method: string; url: string; auth?: string; body: unknown; at: number; repliedAt?: number };
 
 /** A tiny stand-in for the BackStack API, for tests. Never the real one. */
 export async function fakeApi(
@@ -13,7 +13,9 @@ export async function fakeApi(
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
       const body = raw ? JSON.parse(raw) : undefined;
-      seen.push({ method: req.method!, url: req.url!, ...(req.headers.authorization ? { auth: req.headers.authorization } : {}), body });
+      const entry: Seen = { method: req.method!, url: req.url!, ...(req.headers.authorization ? { auth: req.headers.authorization } : {}), body, at: Date.now() };
+      seen.push(entry);
+      res.on("finish", () => (entry.repliedAt = Date.now()));
       const send = (status: number, json: unknown) => {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(json));
@@ -33,7 +35,7 @@ export async function fakeApi(
       }
       if (req.url === "/api/v1/lab/passes") {
         const status = opts.passStatus ?? 201;
-        return send(status, status === 401 ? { error: "no longer linked" } : { first: status === 201 });
+        return send(status, status >= 400 ? { error: status === 401 ? "no longer linked" : "the server refused this pass" } : { first: status === 201 });
       }
       send(404, {});
     });
@@ -44,6 +46,8 @@ export async function fakeApi(
     url: `http://127.0.0.1:${port}`,
     seen,
     passes: () => seen.filter((s) => s.url === "/api/v1/lab/passes"),
+    arrived: (s: Seen) => s.at,
+    replied: (s: Seen) => s.repliedAt ?? Infinity,
     runs: () => seen.filter((s) => s.method === "PUT" && s.url.startsWith("/api/v1/lab/runs/")),
     close: () => new Promise<void>((r) => server.close(() => r())),
   };

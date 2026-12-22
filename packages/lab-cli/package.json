@@ -1,6 +1,6 @@
 {
   "name": "backstack-lab",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Check your BackStack challenge solutions against your own running server.",
   "type": "module",
   "bin": {

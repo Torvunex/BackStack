@@ -4,7 +4,7 @@ import { readConfig, tokenFor, update } from "./config.ts";
 import { httpTransport } from "./httpTransport.ts";
 import { databaseKey, describeDb, prepareLabDb, readLabDatabaseUrl, sameDatabase, sqlTransport } from "./labDb.ts";
 import { linkComputer } from "./link.ts";
-import { checksThatRan, createRunReporter, type LiveCheck } from "./liveRun.ts";
+import { checksThatRan, createRunReporter, putRun, type LiveCheck } from "./liveRun.ts";
 import { formatCheck, summaryLine } from "./output.ts";
 import { detectStart, freePort, ServerStartError, startServer, type RunningServer } from "./server.ts";
 
@@ -43,15 +43,15 @@ export function listChallenges(out: (line: string) => void): void {
   for (const c of challenges) out(`${c.slug.padEnd(22)} ${c.title}`);
 }
 
-async function savePassSafely(ch: Challenge, deps: CheckDeps): Promise<void> {
+async function savePassSafely(ch: Challenge, deps: CheckDeps, checks: LiveCheck[]): Promise<void> {
   try {
-    await savePass(ch, deps);
+    await savePass(ch, deps, checks);
   } catch (e) {
     deps.out(e instanceof Interrupted || deps.signal?.aborted ? "Not saved." : `Not saved: ${e instanceof Error ? e.message : "unknown error"}`);
   }
 }
 
-async function savePass(ch: Challenge, deps: CheckDeps): Promise<void> {
+async function savePass(ch: Challenge, deps: CheckDeps, checks: LiveCheck[]): Promise<void> {
   const { out, configDir, apiBase, signal } = deps;
   if (!deps.interactive && !tokenFor(readConfig(configDir), apiBase)) {
     out("Run this in a terminal to save the pass to your account.");
@@ -77,20 +77,30 @@ async function savePass(ch: Challenge, deps: CheckDeps): Promise<void> {
     update(configDir, (c) => ({ ...c, token: linked.token, apiUrl: apiBase }));
     out("This computer is linked.");
   }
+  const timeout = () => AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]);
+  const notSaved = async (res: Response) => {
+    if (res.status === 429) return out("Not saved: too many requests right now. Run the command again in a few minutes.");
+    if (res.status === 401) {
+      update(deps.configDir, ({ token: _gone, apiUrl: _api, ...rest }) => rest);
+      return out("Not saved: this computer is no longer linked to your account. Run the command again to link it.");
+    }
+    const reason = res.status < 500 ? ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error : undefined;
+    out(typeof reason === "string" ? `Not saved: ${reason}` : `Not saved: the BackStack server answered ${res.status}.`);
+  };
   try {
+    // The API saves a pass only with a complete run from this computer behind it, so send that first and wait for it.
+    // Live updates are best effort and may have been lost (a sleeping API) or never sent (linked just now).
+    const run = await putRun({ apiBase, token, challenge: ch.slug, version: ch.version }, { status: "running", checks }, timeout());
+    if (!run.ok) return await notSaved(run);
     const res = await fetch(`${apiBase}/api/v1/lab/passes`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ challenge: ch.slug, version: ch.version }),
-      signal: AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]),
+      signal: timeout(),
     });
     if (res.status === 201) out("First pass! Saved to your account.");
     else if (res.status === 200) out("Saved to your account.");
-    else if (res.status === 429) out("Not saved: too many requests right now. Run the command again in a few minutes.");
-    else if (res.status === 401) {
-      update(deps.configDir, ({ token: _gone, apiUrl: _api, ...rest }) => rest);
-      out("Not saved: this computer is no longer linked to your account. Run the command again to link it.");
-    } else out(`Not saved: the BackStack server answered ${res.status}.`);
+    else await notSaved(res);
   } catch {
     out(signal?.aborted ? "Not saved." : `Not saved: could not reach ${apiBase}. Your pass is real; run the command again when you are online.`);
   }
@@ -194,7 +204,11 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
       { http: httpTransport(server.baseUrl), ...(sql ? { sql } : {}) },
       {
         ...(signal ? { signal } : {}),
-        onCheck: (check) => live?.update("running", (reported = [...reported, check])),
+        // Collected even when nothing is linked yet: linking at the end still sends the whole run.
+        onCheck: (check) => {
+          reported = [...reported, check];
+          live?.update("running", reported);
+        },
       },
     );
     const ran = result.checks.filter((c) => !c.message.startsWith("stopped before this check ran"));
@@ -220,7 +234,11 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
   }
 
   if (!passed) live?.update("failed", reported);
-  if (passed && !args.noSave) await savePassSafely(ch, deps);
+  if (passed && !args.noSave) {
+    // Let earlier live updates land first, so none arrives after the complete run sent with the pass.
+    await live?.done();
+    await savePassSafely(ch, deps, reported);
+  }
   // "passed" goes last, after the pass is saved, so the page finds the pass when it refreshes.
   if (passed) live?.update("passed", reported);
   await live?.done();

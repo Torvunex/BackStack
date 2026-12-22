@@ -195,10 +195,76 @@ describe("lab", () => {
   });
 
   describe("passes", () => {
+    /** Reports a run of the challenge as the CLI does: its first `count` steps, each `ok`. */
+    const reportRun = async (token: string, slug = "01-health-check", opts: { count?: number; ok?: boolean; status?: string } = {}) => {
+      const steps = getChallenge(slug)!.steps;
+      const checks = steps.slice(0, opts.count ?? steps.length).map((s) => ({ name: s.name, ok: opts.ok ?? true, message: "" }));
+      const res = await request(app)
+        .put(`/api/v1/lab/runs/${slug}`)
+        .set("Authorization", `Bearer ${token}`)
+        .send({ version: 1, status: opts.status ?? "running", checks });
+      expect(res.status).toBe(204);
+    };
+    const NO_RUN = "No finished run of this challenge from this computer reached BackStack. Run the check again with the latest version: npx backstack-lab@latest";
+    const pass = (token: string, challenge = "01-health-check") =>
+      request(app).post("/api/v1/lab/passes").set("Authorization", `Bearer ${token}`).send({ challenge, version: 1 });
+    const expectRefused = async (token: string) => {
+      const res = await pass(token);
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe(NO_RUN);
+      expect((await pool.query("select 1 from lab_passes")).rowCount).toBe(0);
+    };
+
+    it("refuses a pass with no run behind it", async () => {
+      const { cookie } = await signUp();
+      await expectRefused(await linkDevice(cookie));
+    });
+
+    it("refuses a pass when the run has a failed check", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await reportRun(token, "01-health-check", { ok: false, status: "failed" });
+      await expectRefused(token);
+    });
+
+    it("refuses a pass when the run stopped before every check", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await reportRun(token, "01-health-check", { count: 1 });
+      await expectRefused(token);
+    });
+
+    it("refuses a pass when the run came from another of the learner's computers", async () => {
+      const { cookie } = await signUp();
+      const laptop = await linkDevice(cookie, "laptop");
+      const desktop = await linkDevice(cookie, "desktop");
+      await reportRun(laptop);
+      await expectRefused(desktop);
+    });
+
+    it("refuses a pass when the run is over 10 minutes old or for another version", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await reportRun(token);
+      await pool.query("update lab_runs set updated_at = now() - interval '11 minutes'");
+      await expectRefused(token);
+      await reportRun(token);
+      await pool.query("update lab_runs set version = 2");
+      await expectRefused(token);
+    });
+
+    it("accepts a pass right after a complete run, whether it still says running or passed", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await reportRun(token, "01-health-check", { status: "passed" });
+      expect((await pass(token)).status).toBe(201);
+    });
+
     it("saves a first pass, then reports it as not first", async () => {
       const { cookie } = await signUp();
       const token = await linkDevice(cookie);
       const auth = { Authorization: `Bearer ${token}` };
+      await reportRun(token);
 
       const first = await request(app).post("/api/v1/lab/passes").set(auth).send({ challenge: "01-health-check", version: 1 });
       expect(first.status).toBe(201);
@@ -285,7 +351,8 @@ describe("lab", () => {
       const a = await signUp();
       const b = await signUp(other);
       const token = await linkDevice(a.cookie);
-      await request(app).post("/api/v1/lab/passes").set("Authorization", `Bearer ${token}`).send({ challenge: "01-health-check", version: 1 });
+      await reportRun(token);
+      expect((await pass(token)).status).toBe(201);
       expect((await request(app).get("/api/v1/lab/passes").set("Cookie", b.cookie)).body.passes).toEqual([]);
     });
   });
