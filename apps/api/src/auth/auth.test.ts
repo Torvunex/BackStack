@@ -10,12 +10,13 @@ const app = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registe
 const creds = { email: "a@x.com", password: "correct-horse-battery", displayName: "Ann", timezone: "Asia/Dhaka" };
 const cookieOf = (res: request.Response) => (res.headers["set-cookie"] as unknown as string[])[0]!.split(";")[0]!;
 
+afterAll(async () => {
+  await pool.end();
+});
+
 describe("auth", () => {
   beforeEach(async () => {
     await pool.query("TRUNCATE users CASCADE");
-  });
-  afterAll(async () => {
-    await pool.end();
   });
 
   it("registers then /me returns the user", async () => {
@@ -163,5 +164,59 @@ describe("auth", () => {
     const bad = await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send({ language: "bn" });
     expect(bad.status).toBe(400);
     expect((await request(app).patch("/api/v1/auth/preferences").send({ theme: "dark" })).status).toBe(401);
+  });
+});
+
+describe("account deletion", () => {
+  beforeEach(async () => {
+    await pool.query("TRUNCATE users CASCADE");
+  });
+  const del = (cookie: string | undefined, password: unknown, a = app) => {
+    const r = request(a).post("/api/v1/auth/delete");
+    return (cookie ? r.set("Cookie", cookie) : r).send({ password });
+  };
+
+  it("deletes the account and everything that belongs to it, and clears the cookie", async () => {
+    const cookie = cookieOf(await request(app).post("/api/v1/auth/register").send(creds));
+    await request(app).put("/api/v1/tracks/me").set("Cookie", cookie).send({ track: "node" });
+    const res = await del(cookie, creds.password);
+    expect(res.status).toBe(204);
+    expect((res.headers["set-cookie"] as unknown as string[])[0]).toMatch(/^bs_session=;/);
+    expect((await request(app).get("/api/v1/auth/me").set("Cookie", cookie)).status).toBe(401);
+    for (const table of ["users", "sessions", "user_tracks"]) {
+      expect((await pool.query(`select 1 from ${table}`)).rowCount).toBe(0);
+    }
+    // The email can be used again.
+    expect((await request(app).post("/api/v1/auth/register").send(creds)).status).toBe(201);
+  });
+
+  it("refuses a wrong password and keeps the account", async () => {
+    const cookie = cookieOf(await request(app).post("/api/v1/auth/register").send(creds));
+    const res = await del(cookie, "not-my-password");
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Wrong password" });
+    expect((await request(app).get("/api/v1/auth/me").set("Cookie", cookie)).status).toBe(200);
+  });
+
+  it("needs a session and a password", async () => {
+    expect((await del(undefined, creds.password)).status).toBe(401);
+    const cookie = cookieOf(await request(app).post("/api/v1/auth/register").send(creds));
+    expect((await del(cookie, undefined)).status).toBe(400);
+    expect((await del(cookie, "")).status).toBe(400);
+  });
+
+  it("only deletes the signed-in account", async () => {
+    const a = cookieOf(await request(app).post("/api/v1/auth/register").send(creds));
+    const b = cookieOf(await request(app).post("/api/v1/auth/register").send({ ...creds, email: "b@x.com" }));
+    expect((await del(a, creds.password)).status).toBe(204);
+    expect((await request(app).get("/api/v1/auth/me").set("Cookie", b)).status).toBe(200);
+  });
+
+  it("is rate limited like sign-in", async () => {
+    const limited = createApp({ pingDb: async () => "now", db, loginLimit: 2, registerLimit: 1000 });
+    const cookie = cookieOf(await request(limited).post("/api/v1/auth/register").send(creds));
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) statuses.push((await del(cookie, "wrong-password-x", limited)).status);
+    expect(statuses).toEqual([400, 400, 429]);
   });
 });
