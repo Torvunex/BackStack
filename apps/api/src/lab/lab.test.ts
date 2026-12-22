@@ -114,6 +114,38 @@ describe("lab", () => {
       expect(res.body.error).toBe("No computer is waiting with this code.");
     });
 
+    it("lookup names the waiting computer without linking it", async () => {
+      const { cookie } = await signUp();
+      const { deviceCode, userCode } = await startLink("Ann's PC");
+      const res = await request(app).post("/api/v1/lab/link/lookup").set("Cookie", cookie).send({ userCode: userCode.toLowerCase() });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ deviceName: "Ann's PC" });
+      // Still waiting: nothing was linked.
+      expect((await request(app).post("/api/v1/lab/link/token").send({ deviceCode })).status).toBe(202);
+    });
+
+    it("lookup answers like confirm for unknown, expired and used codes, and needs a cookie", async () => {
+      const a = await signUp();
+      expect((await request(app).post("/api/v1/lab/link/lookup").set("Cookie", a.cookie).send({ userCode: "ZZZZ-ZZZZ" })).status).toBe(404);
+      const used = await startLink();
+      await request(app).post("/api/v1/lab/link/confirm").set("Cookie", a.cookie).send({ userCode: used.userCode });
+      expect((await request(app).post("/api/v1/lab/link/lookup").set("Cookie", a.cookie).send({ userCode: used.userCode })).status).toBe(409);
+      const old = await startLink();
+      await pool.query("UPDATE lab_link_codes SET expires_at = now() - interval '1 second' WHERE user_code = $1", [normalizeUserCode(old.userCode)]);
+      expect((await request(app).post("/api/v1/lab/link/lookup").set("Cookie", a.cookie).send({ userCode: old.userCode })).status).toBe(410);
+      expect((await request(app).post("/api/v1/lab/link/lookup").send({ userCode: old.userCode })).status).toBe(401);
+    });
+
+    it("lookups and confirms share one attempt limit per user", async () => {
+      const limited = createApp({ pingDb: async () => "now", db, registerLimit: 1000, labLinkConfirmLimit: 2 });
+      const res = await request(limited).post("/api/v1/auth/register").send(creds);
+      const cookie = (res.headers["set-cookie"] as unknown as string[])[0]!.split(";")[0]!;
+      const send = (path: string) => request(limited).post(`/api/v1/lab/link/${path}`).set("Cookie", cookie).send({ userCode: "ZZZZ-ZZZZ" });
+      expect((await send("lookup")).status).toBe(404);
+      expect((await send("confirm")).status).toBe(404);
+      expect((await send("lookup")).status).toBe(429);
+    });
+
     it("an unknown device code is 410", async () => {
       const res = await request(app).post("/api/v1/lab/link/token").send({ deviceCode: "f".repeat(64) });
       expect(res.status).toBe(410);

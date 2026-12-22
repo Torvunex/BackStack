@@ -11,7 +11,7 @@ import { ChallengeList } from "./ChallengeList";
 import { LabProgress } from "./LabProgress";
 import { ChallengeStatement } from "./ChallengeStatement";
 import { Devices, removeErrorText } from "./Devices";
-import { normalizeUserCode } from "./LinkForm";
+import { LinkReview, normalizeUserCode } from "./LinkForm";
 import { stepLine } from "./steps";
 
 const ch = (slug: string): Challenge => {
@@ -214,6 +214,21 @@ describe("normalizeUserCode", () => {
   });
   it("leaves a wrong-length code readable instead of guessing", () => {
     expect(normalizeUserCode("abc")).toBe("ABC");
+  });
+});
+
+describe("LinkReview", () => {
+  const html = (deviceName: string) =>
+    renderToStaticMarkup(<LinkReview lang="en" deviceName={deviceName} busy={false} onConfirm={() => {}} onCancel={() => {}} />);
+  it("names the waiting computer and warns before anything is linked", () => {
+    const out = html("Ann's PC");
+    expect(out).toContain("Ann&#x27;s PC");
+    expect(out).toContain("Only link it if you just ran the command yourself, on your own computer.");
+    expect(out).toContain("Link this computer");
+    expect(out).toContain("Cancel");
+  });
+  it("shows a hostile computer name as text, not markup", () => {
+    expect(html("<img src=x onerror=alert(1)>")).not.toContain("<img");
   });
 });
 
