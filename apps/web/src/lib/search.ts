@@ -23,8 +23,23 @@ export const searchHref = (item: SearchItem, signedOut: boolean): string =>
 const matchesAll = (query: string[], words: string[]) => query.every((q) => words.some((w) => w.startsWith(q)));
 
 /**
+ * How strongly a lesson's text matches, for lessons whose title and summary do not.
+ * A section headed by the words counts most, then query words in the title, then
+ * each section that holds every word. 0 means no section holds them all.
+ */
+function textMatch(query: string[], item: SearchItem, doc: SearchDoc | undefined): { score: number; section: string } | null {
+  const sections = (doc?.sections ?? []).filter((s) => matchesAll(query, s.words));
+  if (sections.length === 0) return null;
+  const headed = sections.find((s) => s.heading !== "" && matchesAll(query, toWords(s.heading)));
+  const titleWords = toWords(item.title);
+  const inTitle = query.filter((q) => titleWords.some((w) => w.startsWith(q))).length;
+  return { score: (headed ? 100 : 0) + inTitle * 10 + Math.min(sections.length, 9), section: (headed ?? sections[0]).heading };
+}
+
+/**
  * Word-prefix search. Title/summary hits come first in course order, then lessons
- * that match only inside one section (with that section's heading). Without `docs`
+ * that match only inside their text, strongest first (see textMatch) and in course
+ * order between equals, each with the heading it matched under. Without `docs`
  * only titles and summaries are searched. A query with no words lists everything.
  */
 export function searchLessons(
@@ -37,14 +52,16 @@ export function searchLessons(
   if (q.length === 0) return items.slice(0, limit);
   const bySlug = new Map((docs ?? []).map((d) => [d.slug, d]));
   const direct: SearchHit[] = [];
-  const inText: SearchHit[] = [];
+  const inText: { hit: SearchHit; score: number }[] = [];
   for (const item of items) {
     if (matchesAll(q, toWords(`${item.title} ${item.summary}`))) {
       direct.push(item);
       continue;
     }
-    const section = bySlug.get(item.slug)?.sections.find((s) => matchesAll(q, s.words));
-    if (section) inText.push({ ...item, section: section.heading });
+    const m = textMatch(q, item, bySlug.get(item.slug));
+    if (m) inText.push({ hit: { ...item, section: m.section }, score: m.score });
   }
-  return [...direct, ...inText].slice(0, limit);
+  // Array.prototype.sort is stable, so equal scores keep course order.
+  inText.sort((a, b) => b.score - a.score);
+  return [...direct, ...inText.map((t) => t.hit)].slice(0, limit);
 }
