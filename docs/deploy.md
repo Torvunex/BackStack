@@ -60,6 +60,7 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
    `npm run db:migrate --workspace=@backstack/api`
    `drizzle-kit` is a dev dependency, so run this from your machine.
 4. **Web (Vercel).** Import the repo with root directory `apps/web` and set the web env vars. The lesson MDX in `/content` is bundled by `outputFileTracingIncludes` in `next.config.ts`.
+   - Pages render in Singapore (`sin1`), set by `apps/web/vercel.json`, next to the API and database. Vercel's default is Washington (`iad1`), which put every API call from a page on a round trip to the US and back.
 5. **Redeploy both** after changing `PROXY_SECRET`, so the two sides match.
 
 ## Smoke test
