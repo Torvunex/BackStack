@@ -38,12 +38,26 @@ export type ConfirmResult =
   | { ok: true; deviceName: string }
   | { ok: false; reason: "not_found" | "expired" | "used" | "too_many" };
 
+export type LookupResult = { ok: true; deviceName: string } | { ok: false; reason: "not_found" | "expired" | "used" };
+
+async function waitingCode(db: Db, rawCode: string) {
+  const [row] = await db.select().from(labLinkCodes).where(eq(labLinkCodes.userCode, normalizeUserCode(rawCode))).limit(1);
+  if (!row) return { ok: false, reason: "not_found" } as const;
+  if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: "expired" } as const;
+  if (row.userId) return { ok: false, reason: "used" } as const;
+  return { ok: true, row } as const;
+}
+
+/** Names the computer waiting with this code, so the learner can check it is theirs before linking. Links nothing. */
+export async function lookupLink(db: Db, rawCode: string): Promise<LookupResult> {
+  const found = await waitingCode(db, rawCode);
+  return found.ok ? { ok: true, deviceName: found.row.deviceName } : found;
+}
+
 export async function confirmLink(db: Db, userId: string, rawCode: string): Promise<ConfirmResult> {
-  const userCode = normalizeUserCode(rawCode);
-  const [row] = await db.select().from(labLinkCodes).where(eq(labLinkCodes.userCode, userCode)).limit(1);
-  if (!row) return { ok: false, reason: "not_found" };
-  if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: "expired" };
-  if (row.userId) return { ok: false, reason: "used" };
+  const found = await waitingCode(db, rawCode);
+  if (!found.ok) return found;
+  const { row } = found;
 
   const hourAgo = new Date(Date.now() - 60 * 60_000);
   const [{ n }] = await db

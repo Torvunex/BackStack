@@ -5,7 +5,7 @@ import { challenges } from "@backstack/challenges";
 import type { Db } from "../db/index.js";
 import { requireUser } from "../auth/middleware.js";
 import { rateLimitKey, rateLimitSource } from "../auth/clientIp.js";
-import { confirmLink, deleteDevice, deviceForToken, exchangeDeviceCode, getRun, listDevices, listPasses, savePass, saveRun, startLink, userForDeviceToken } from "./service.js";
+import { confirmLink, deleteDevice, lookupLink, deviceForToken, exchangeDeviceCode, getRun, listDevices, listPasses, savePass, saveRun, startLink, userForDeviceToken } from "./service.js";
 
 export interface LabRouterOpts {
   proxySecret?: string;
@@ -94,22 +94,39 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
     }
   });
 
+  const linkFailure = (res: Response, reason: "not_found" | "expired" | "used" | "too_many") => {
+    switch (reason) {
+      case "not_found":
+        return res.status(404).json({ error: "No computer is waiting with this code." });
+      case "expired":
+        return res.status(410).json({ error: CODE_EXPIRED });
+      case "used":
+        return res.status(409).json({ error: "This code has already been used." });
+      case "too_many":
+        return res.status(429).json({ error: "Too many computers linked in the last hour. Try again later." });
+    }
+  };
+
+  // Shows which computer is waiting before anything is linked. Shares the confirm limit, so it can't widen code guessing.
+  r.post("/link/lookup", user, confirmLimiter, async (req, res, next) => {
+    const parsed = confirmBody.safeParse(req.body);
+    if (!parsed.success) return invalid(res);
+    try {
+      const result = await lookupLink(db, parsed.data.userCode);
+      if (result.ok) return res.status(200).json({ deviceName: result.deviceName });
+      linkFailure(res, result.reason);
+    } catch (e) {
+      next(e);
+    }
+  });
+
   r.post("/link/confirm", user, confirmLimiter, async (req, res, next) => {
     const parsed = confirmBody.safeParse(req.body);
     if (!parsed.success) return invalid(res);
     try {
       const result = await confirmLink(db, req.user!.id, parsed.data.userCode);
       if (result.ok) return res.status(200).json({ deviceName: result.deviceName });
-      switch (result.reason) {
-        case "not_found":
-          return res.status(404).json({ error: "No computer is waiting with this code." });
-        case "expired":
-          return res.status(410).json({ error: CODE_EXPIRED });
-        case "used":
-          return res.status(409).json({ error: "This code has already been used." });
-        case "too_many":
-          return res.status(429).json({ error: "Too many computers linked in the last hour. Try again later." });
-      }
+      linkFailure(res, result.reason);
     } catch (e) {
       next(e);
     }
