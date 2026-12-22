@@ -53,6 +53,10 @@ describe("LabProgress", () => {
     expect(html).toContain('href="/lab/02-echo-json"');
     expect(html).toContain("Echo JSON");
   });
+  it("says passes are self-reported by the learner's computer", () => {
+    const html = renderToStaticMarkup(<LabProgress lang="en" passed={[]} />);
+    expect(html).toContain("Passes are self-reported: the checks run on your computer, and it sends BackStack the result.");
+  });
   it("drops the next card once every challenge is passed", () => {
     const html = renderToStaticMarkup(<LabProgress lang="en" passed={challenges.map((c) => c.slug)} />);
     expect(html).toContain("7 of 7 passed");

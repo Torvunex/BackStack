@@ -5,7 +5,7 @@ import { challenges } from "@backstack/challenges";
 import type { Db } from "../db/index.js";
 import { requireUser } from "../auth/middleware.js";
 import { rateLimitKey, rateLimitSource } from "../auth/clientIp.js";
-import { confirmLink, deleteDevice, lookupLink, deviceForToken, exchangeDeviceCode, getRun, listDevices, listPasses, savePass, saveRun, startLink, userForDeviceToken } from "./service.js";
+import { confirmLink, deleteDevice, deviceForToken, exchangeDeviceCode, getRun, hasCompleteRun, listDevices, listPasses, lookupLink, savePass, saveRun, startLink } from "./service.js";
 
 export interface LabRouterOpts {
   proxySecret?: string;
@@ -26,7 +26,6 @@ const tokenBody = z.object({ deviceCode: z.string().min(1).max(200) });
 const confirmBody = z.object({ userCode: z.string().min(1).max(40) });
 const passBody = z.object({ challenge: z.string().max(100), version: z.number().int().min(1) });
 
-const challengeVersions = new Map(challenges.map((c) => [c.slug, c.version]));
 const challengeBySlug = new Map(challenges.map((c) => [c.slug, c]));
 const MAX_MESSAGE = 300;
 const runBody = z.object({
@@ -49,6 +48,8 @@ const runBody = z.object({
 });
 const CODE_EXPIRED = "This code has expired. Run the command again.";
 const NOT_LINKED = "This computer is no longer linked. Run the command again to link it.";
+// Passes are self-reported; this only refuses one sent with no run behind it (or by a CLI too old to report its run first).
+const NO_RUN = "No finished run of this challenge from this computer reached BackStack. Run the check again with the latest version: npx backstack-lab@latest";
 
 export function labRouter(db: Db, opts: LabRouterOpts) {
   const r = Router();
@@ -157,12 +158,15 @@ export function labRouter(db: Db, opts: LabRouterOpts) {
   r.post("/passes", source, passLimiter, async (req, res, next) => {
     try {
       const token = bearer(req);
-      const userId = token ? await userForDeviceToken(db, token) : null;
-      if (!userId) return res.status(401).json({ error: NOT_LINKED });
+      const device = token ? await deviceForToken(db, token) : null;
+      if (!device) return res.status(401).json({ error: NOT_LINKED });
       const parsed = passBody.safeParse(req.body);
-      const current = parsed.success ? challengeVersions.get(parsed.data.challenge) : undefined;
-      if (!parsed.success || current === undefined || parsed.data.version > current) return invalid(res);
-      const { first } = await savePass(db, userId, parsed.data.challenge, parsed.data.version);
+      const challenge = parsed.success ? challengeBySlug.get(parsed.data.challenge) : undefined;
+      if (!parsed.success || !challenge || parsed.data.version > challenge.version) return invalid(res);
+      const stepNames = challenge.steps.map((s) => s.name);
+      const ran = await hasCompleteRun(db, { ...device, challenge: challenge.slug, version: parsed.data.version, stepNames });
+      if (!ran) return res.status(409).json({ error: NO_RUN });
+      const { first } = await savePass(db, device.userId, challenge.slug, parsed.data.version);
       res.status(first ? 201 : 200).json({ first });
     } catch (e) {
       next(e);

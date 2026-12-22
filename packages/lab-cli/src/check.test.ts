@@ -95,6 +95,10 @@ describe("check, no database", () => {
     expect(lines).toContain("Open http://web.test/lab/link and enter the code ABCD-2345");
     expect(readConfig(configDir)).toMatchObject({ token: "tok-123", apiUrl: api.url });
     expect(api.passes()[0]!.auth).toBe("Bearer tok-123");
+    // Linked only at the end, it still sends the whole run before the pass, so the API can accept it.
+    const before = api.seen.slice(0, api.seen.indexOf(api.passes()[0]!)).filter((s) => s.method === "PUT");
+    expect(before.at(-1)).toMatchObject({ auth: "Bearer tok-123", body: { status: "running" } });
+    expect((before.at(-1)!.body as { checks: unknown[] }).checks).toHaveLength(getChallenge("01-health-check")!.steps.length);
   }, 60000);
 
   it("declining the save question calls nothing", async () => {
@@ -153,6 +157,13 @@ describe("check, no database", () => {
     expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
     expect(lines.some((l) => l.includes("no longer linked"))).toBe(true);
     expect(readConfig(configDir).token).toBeUndefined();
+  }, 60000);
+
+  it("a refused pass prints the server's reason", async () => {
+    api = await fakeApi({ passStatus: 409 });
+    const { deps, lines } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(lines).toContain("Not saved: the server refused this pass");
   }, 60000);
 
   it("a 429 on saving says to wait, not 'the server answered 429'", async () => {
@@ -429,18 +440,23 @@ describe("check, live run reports", () => {
     expect(api.runs()).toHaveLength(0);
   }, 60000);
 
-  it("a broken run route changes nothing the learner sees", async () => {
-    api = await fakeApi({ passStatus: 201 });
-    const good = setup({ token: true });
-    const goodCode = await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, good.deps);
-    await api.close();
+  it("sends the complete run, and waits for it to arrive, before saving the pass", async () => {
+    // A slow run route: a CLI that didn't wait would send the pass before the run was stored.
+    api = await fakeApi({ passStatus: 201, runDelayMs: 300 });
+    const { deps } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    const passAt = api.seen.indexOf(api.passes()[0]!);
+    const final = api.runs().filter((r) => api.seen.indexOf(r) < passAt).at(-1)!;
+    expect(status(final)).toBe("running");
+    expect(checkCount(final)).toBe(getChallenge("01-health-check")!.steps.length);
+    expect(api.replied(final)).toBeLessThanOrEqual(api.arrived(api.passes()[0]!));
+  }, 60000);
+
+  it("a run route that refuses the run means the pass is not saved, and says why", async () => {
     api = await fakeApi({ passStatus: 201, runStatus: 500 });
-    const bad = setup({ token: true });
-    const badCode = await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, bad.deps);
-    expect(badCode).toBe(goodCode);
-    // The checker invents a random path on every run; everything else must be identical.
-    const same = (ls: string[]) => ls.map((l) => l.replace(/no-such-path-\w+/g, "no-such-path-x"));
-    expect(same(bad.lines)).toEqual(same(good.lines));
-    expect(api.runs()).toHaveLength(1);
-  }, 90000);
+    const { deps, lines } = setup({ token: true });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir: projectWithReference() }, deps)).toBe(0);
+    expect(api.passes()).toHaveLength(0);
+    expect(lines).toContain("Not saved: the BackStack server answered 500.");
+  }, 60000);
 });

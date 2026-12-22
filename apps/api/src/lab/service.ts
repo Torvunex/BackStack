@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { and, count, desc, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { labDevices, labLinkCodes, labPasses, labRuns, type RunCheck } from "../db/schema.js";
 import { hashToken } from "../auth/service.js";
@@ -114,11 +114,6 @@ export async function deviceForToken(db: Db, token: string): Promise<{ userId: s
   return row ?? null;
 }
 
-/** The account a device token belongs to; marks the computer as just used. Null when unlinked. */
-export async function userForDeviceToken(db: Db, token: string): Promise<string | null> {
-  return (await deviceForToken(db, token))?.userId ?? null;
-}
-
 /** Saves a pass. `first` is true only the first time this account passes this challenge. */
 export async function savePass(db: Db, userId: string, challenge: string, version: number) {
   const inserted = await db
@@ -187,4 +182,33 @@ export async function getRun(db: Db, userId: string, challenge: string) {
     startedAt: row.startedAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** How recent the run behind a pass must be. */
+export const PASS_RUN_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * True when this computer recently reported a complete run of this challenge version with every check passing.
+ * Passes are self-reported by the learner's computer; this only stops a pass sent with no run behind it.
+ */
+export async function hasCompleteRun(
+  db: Db,
+  run: { userId: string; deviceId: string; challenge: string; version: number; stepNames: readonly string[] },
+): Promise<boolean> {
+  const [row] = await db
+    .select({ checks: labRuns.checks })
+    .from(labRuns)
+    .where(
+      and(
+        eq(labRuns.userId, run.userId),
+        eq(labRuns.challenge, run.challenge),
+        eq(labRuns.deviceId, run.deviceId),
+        eq(labRuns.version, run.version),
+        inArray(labRuns.status, ["running", "passed"]),
+        gt(labRuns.updatedAt, new Date(Date.now() - PASS_RUN_MAX_AGE_MS)),
+      ),
+    )
+    .limit(1);
+  if (!row) return false;
+  return row.checks.length === run.stepNames.length && row.checks.every((c, i) => c.ok && c.name === run.stepNames[i]);
 }
