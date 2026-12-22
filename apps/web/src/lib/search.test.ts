@@ -86,6 +86,47 @@ describe("searchLessons", () => {
   });
 });
 
+describe("order of lessons that match only in their text", () => {
+  // Five lessons whose titles and summaries never match, so only their text decides.
+  const plain: SearchItem[] = ["a", "b", "c", "d", "e"].map((slug) => ({ slug, title: `Lesson ${slug}`, summary: "", href: `/learn/${slug}` }));
+  const doc = (slug: string, ...sections: [string, string][]): SearchDoc => ({ slug, sections: sections.map(([heading, words]) => ({ heading, words: words.split(" ") })) });
+  const order = (items: SearchItem[], q: string, docs: SearchDoc[]) => searchLessons(items, q, docs).map((h) => h.slug);
+
+  it("puts a lesson with a section about the words before one that only mentions them", () => {
+    const docs = [doc("a", ["Steps", "run redis here"]), doc("b", ["Using redis", "using redis cache"])];
+    expect(order(plain, "redis", docs)).toEqual(["b", "a"]);
+  });
+
+  it("puts a lesson that uses the words in several sections before one that uses them once", () => {
+    const docs = [doc("a", ["Steps", "cache it"]), doc("b", ["One", "cache"], ["Two", "cache"], ["Three", "cache"])];
+    expect(order(plain, "cache", docs)).toEqual(["b", "a"]);
+  });
+
+  it("puts a lesson whose title has some of the words before one whose title has none", () => {
+    const titled = plain.map((i) => (i.slug === "b" ? { ...i, title: "Caching with Redis" } : i));
+    const docs = [doc("a", ["Steps", "redis cache"]), doc("b", ["", "redis cache"])];
+    expect(order(titled, "redis cache", docs)).toEqual(["b", "a"]);
+  });
+
+  it("keeps course order between equally strong matches", () => {
+    const docs = ["a", "b", "c"].map((slug) => doc(slug, ["Steps", "queue"]));
+    expect(order(plain, "queue", docs)).toEqual(["a", "b", "c"]);
+  });
+
+  it("names the section whose heading matched, not just the first that mentions the words", () => {
+    const docs = [doc("a", ["Steps", "redis"], ["Redis in short", "redis"])];
+    expect(searchLessons(plain, "redis", docs)[0].section).toBe("Redis in short");
+  });
+
+  it("finds the Redis lesson ahead of lessons that only run Redis in a step", async () => {
+    const found = await repo();
+    const track = await trackRepo();
+    const hits = searchLessons([...found.items, ...track.items], "redis cache", [...found.docs, ...track.docs], 50).map((h) => h.slug);
+    expect(hits.indexOf("track-20-caching-with-redis")).toBeGreaterThanOrEqual(0);
+    expect(hits.indexOf("track-20-caching-with-redis")).toBeLessThan(hits.indexOf("track-18-run-your-api-in-docker"));
+  });
+});
+
 describe("track lessons in search", () => {
   it("finds a track lesson by a word in its text, linking to the track page", async () => {
     const found = await repo();
