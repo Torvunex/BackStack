@@ -21,6 +21,24 @@ export function checksThatRan<T extends { message: string }>(checks: T[]): T[] {
   return i === -1 ? checks : checks.slice(0, i);
 }
 
+/** Sends one state of a run to the API. Throws when the API can't be reached. */
+export function putRun(
+  opts: { apiBase: string; token: string; challenge: string; version: number },
+  state: { status: LiveStatus; checks: LiveCheck[] },
+  signal: AbortSignal,
+): Promise<Response> {
+  return fetch(`${opts.apiBase}/api/v1/lab/runs/${encodeURIComponent(opts.challenge)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", authorization: `Bearer ${opts.token}` },
+    body: JSON.stringify({
+      version: opts.version,
+      status: state.status,
+      checks: state.checks.map((c) => ({ name: c.name, ok: c.ok, message: clean(c.message) })),
+    }),
+    signal,
+  });
+}
+
 export function createRunReporter(opts: {
   apiBase: string;
   token: string;
@@ -34,7 +52,6 @@ export function createRunReporter(opts: {
   /** Resolves once everything sent so far has been delivered, or given up on. */
   done(): Promise<void>;
 } {
-  const url = `${opts.apiBase}/api/v1/lab/runs/${encodeURIComponent(opts.challenge)}`;
   let pending: { status: LiveStatus; checks: LiveCheck[] } | null = null;
   let sending: Promise<void> | null = null;
   let givenUp = false;
@@ -45,16 +62,7 @@ export function createRunReporter(opts: {
     const controller = (inflight = new AbortController());
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(url, {
-        method: "PUT",
-        headers: { "content-type": "application/json", authorization: `Bearer ${opts.token}` },
-        body: JSON.stringify({
-          version: opts.version,
-          status: state.status,
-          checks: state.checks.map((c) => ({ name: c.name, ok: c.ok, message: clean(c.message) })),
-        }),
-        signal: controller.signal,
-      });
+      const res = await putRun(opts, state, controller.signal);
       // Old API, unlinked computer, rate limit: all mean "stop trying", not "tell the learner".
       if (!res.ok) givenUp = true;
     } catch {
