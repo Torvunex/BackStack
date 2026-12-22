@@ -61,7 +61,9 @@ export default function PrivacyPage() {
         <li>
           <strong>Neon</strong> hosts the database, in Singapore.
         </li>
-        <li>An email provider will send password reset emails once that is switched on; this page will name it.</li>
+        <li>
+          <strong>Brevo</strong> sends password reset emails: it receives your email address and the reset link.
+        </li>
       </ul>
 
       <h2>Your choices</h2>

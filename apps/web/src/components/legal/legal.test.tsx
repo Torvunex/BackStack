@@ -30,7 +30,7 @@ describe("privacy policy", () => {
   const html = renderToStaticMarkup(<PrivacyPage />);
   it("names what is stored, the cookies, where it is kept and how to delete it", () => {
     expect(html).toMatch(/<h1[^>]*>Privacy policy<\/h1>/);
-    for (const text of ["bs_session", "bs_theme", "Neon", "Render", "Vercel", "Singapore", "Delete account"]) expect(html).toContain(text);
+    for (const text of ["bs_session", "bs_theme", "Neon", "Render", "Vercel", "Brevo", "Singapore", "Delete account"]) expect(html).toContain(text);
   });
 });
 
