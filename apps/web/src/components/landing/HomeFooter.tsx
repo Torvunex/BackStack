@@ -8,9 +8,11 @@ export function HomeFooter({ community }: { community: string | null }) {
     <footer className="border-t border-border">
       <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-4 px-5 py-6 text-[13px] text-muted">
         <span>Built by Rafi, a CS student at CUET.</span>
-        <nav aria-label="Footer" className="flex gap-5">
+        <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
           <Link href="/learn" className="ring-focus rounded hover:text-fg">Learn</Link>
           <Link href="/lab" className="ring-focus rounded hover:text-fg">Lab</Link>
+          <Link href="/privacy" className="ring-focus rounded hover:text-fg">Privacy</Link>
+          <Link href="/terms" className="ring-focus rounded hover:text-fg">Terms</Link>
           <CommunityLink lang="en" url={community} variant="footer" />
         </nav>
       </div>

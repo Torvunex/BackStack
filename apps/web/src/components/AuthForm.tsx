@@ -96,6 +96,19 @@ export function AuthForm({
         </p>
       ) : null}
       {error ? <p role="alert" className="text-sm text-err">{error}</p> : null}
+      {register ? (
+        <p className="text-xs text-subtle">
+          {t(lang, "auth.agree")}{" "}
+          <Link href="/terms" className="ring-focus text-muted underline underline-offset-4 hover:text-fg">
+            {t(lang, "auth.terms")}
+          </Link>{" "}
+          {t(lang, "auth.and")}{" "}
+          <Link href="/privacy" className="ring-focus text-muted underline underline-offset-4 hover:text-fg">
+            {t(lang, "auth.privacy")}
+          </Link>
+          .
+        </p>
+      ) : null}
       <Button type="submit" variant="primary" loading={busy} className="w-full">
         {t(lang, register ? "auth.submitRegister" : "auth.submitSignIn")}
       </Button>
