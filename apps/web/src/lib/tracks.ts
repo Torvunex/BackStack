@@ -52,7 +52,8 @@ export async function getTrackLesson(
 
 /**
  * Check that every `<Code node>` block is followed (blank lines only) by a `<Code python>` block,
- * that no `<Code python>` block stands alone, and that `<Only x>` uses node or python.
+ * that no `<Code python>` block stands alone, and that `<Only x>` uses node, python, ts or js
+ * (ts and js: Node prose for one version of the code, see remarkJsFlavor).
  * Returns one message per problem, each naming the 1-based line; empty when fine.
  */
 export function findCodePairProblems(source: string): string[] {
@@ -63,8 +64,8 @@ export function findCodePairProblems(source: string): string[] {
     const line = lines[i].trim();
     const only = /^<Only (\w+)>$/.exec(line);
     if (only) {
-      if (only[1] !== "node" && only[1] !== "python") {
-        problems.push(`line ${i + 1}: <Only ${only[1]}> must be <Only node> or <Only python>`);
+      if (!["node", "python", "ts", "js"].includes(only[1]!)) {
+        problems.push(`line ${i + 1}: <Only ${only[1]}> must be <Only node>, <Only python>, <Only ts> or <Only js>`);
       }
       i++;
       continue;

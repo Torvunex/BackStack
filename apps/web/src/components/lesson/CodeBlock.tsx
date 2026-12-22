@@ -1,4 +1,4 @@
-import { isValidElement, type ComponentProps } from "react";
+import { isValidElement, type ComponentProps, type ReactNode } from "react";
 import { textOf } from "@/lib/lessonHeadings";
 import { CopyCodeButton } from "./CopyCodeButton";
 
@@ -35,15 +35,18 @@ export function codeLabel(className: string | undefined): string | null {
   return LABELS[lang.toLowerCase()] ?? lang;
 }
 
-/** A lesson code block: language label and copy button above the code. */
-export function CodeBlock(props: ComponentProps<"pre">) {
+/**
+ * A lesson code block: language label and copy button above the code. `switcher` (Node lessons'
+ * TypeScript | JavaScript buttons) takes the label's place.
+ */
+export function CodeBlock({ switcher, ...props }: ComponentProps<"pre"> & { switcher?: ReactNode }) {
   const child = props.children;
   const className = isValidElement<{ className?: string }>(child) ? child.props.className : undefined;
   const label = codeLabel(className);
   return (
     <figure className="code-block">
       <figcaption className="flex items-center justify-between gap-3 border-b border-border px-3 py-1.5 text-xs text-subtle">
-        <span>{label ?? ""}</span>
+        {switcher ?? <span>{label ?? ""}</span>}
         <CopyCodeButton text={textOf(child).replace(/\n$/, "")} />
       </figcaption>
       <pre {...props} />

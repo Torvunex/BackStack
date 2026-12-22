@@ -116,6 +116,7 @@ describe("findCodePairProblems", () => {
   it("accepts Only node and rejects unknown Only languages", () => {
     expect(findCodePairProblems("<Only node>\nx\n</Only>")).toEqual([]);
     expect(findCodePairProblems("<Only python>\nx\n</Only>")).toEqual([]);
+    expect(findCodePairProblems("<Only ts>\nx\n</Only>\n<Only js>\ny\n</Only>")).toEqual([]);
     expect(findCodePairProblems("<Only ruby>\nx\n</Only>")).toHaveLength(1);
   });
 });

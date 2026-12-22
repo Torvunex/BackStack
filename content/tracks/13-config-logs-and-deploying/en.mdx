@@ -227,7 +227,17 @@ Deploying means copying your project to a computer on the internet that runs it 
 
 <Only node>
 
+<Only ts>
+
 **1. Your dependencies in `package.json`.** Open it. Packages are listed in two groups. `dependencies` are what the running server needs: `express`, `zod`, `pg`, `argon2`. `devDependencies` are tools for you: `typescript`, `@types/...`, `vitest`, `supertest`. A host may skip the second group when it installs, to save time. But you start the server with `tsx`, so the host needs it. Move the `"tsx"` line from `devDependencies` into `dependencies` by hand. Then run `npm install` once, so `package-lock.json` is updated. Commit both files. The lock file pins exact versions, so Render installs what you tested.
+
+</Only>
+
+<Only js>
+
+**1. Your dependencies in `package.json`.** Open it. Packages are listed in two groups. `dependencies` are what the running server needs: `express`, `zod`, `pg`, `argon2`. `devDependencies` are tools for you: `vitest`, `supertest`. A host may skip the second group when it installs, to save time. That is fine: the server runs with plain `node` and needs nothing from it. Commit `package.json` and `package-lock.json`. The lock file pins exact versions, so Render installs what you tested.
+
+</Only>
 
 </Only>
 

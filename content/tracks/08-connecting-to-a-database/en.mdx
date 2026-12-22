@@ -50,7 +50,7 @@ The connection string is one line of text that tells your server where the datab
 
 ## Keep the secret in a .env file
 
-You learned in T4 that an environment variable is a setting that lives outside your code. For a long value like this one, it is easier to keep it in a file called `.env`. Make a new project folder (copy the setup from T1: `package.json`, `tsx` and `tsconfig.json` for Node, a `.venv` for Python) and create a file named `.env` in it with one line:
+You learned in T4 that an environment variable is a setting that lives outside your code. For a long value like this one, it is easier to keep it in a file called `.env`. Make a new project folder (set it up as in T1) and create a file named `.env` in it with one line:
 
 ```text
 DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
@@ -106,7 +106,13 @@ pip install fastapi uvicorn "psycopg[binary]" python-dotenv
 
 <Only node>
 
-`pg` is the PostgreSQL library for Node. `@types/pg` only helps your editor understand it. Node 24 can read a `.env` file by itself: you will start the server with `--env-file=.env`.
+`pg` is the PostgreSQL library for Node. Node 24 can read a `.env` file by itself: you will start the server with `--env-file=.env`.
+
+<Only ts>
+
+`@types/pg` only helps your editor understand it.
+
+</Only>
 
 </Only>
 
