@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { and, count, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { changePasswordSchema, forgotSchema, resetSchema } from "@backstack/shared";
 import type { Db } from "../db/index.js";
-import { passwordResets, sessions, users } from "../db/schema.js";
+import { labDevices, passwordResets, sessions, users } from "../db/schema.js";
 import { COOKIE, requireUser } from "./middleware.js";
 import { rateLimitKey, rateLimitSource } from "./clientIp.js";
 import { hashPassword, hashToken } from "./service.js";
@@ -115,6 +115,8 @@ export function passwordRouter(db: Db, opts: PasswordRouterOptions) {
       await db.transaction(async (tx) => {
         await tx.update(users).set({ passwordHash }).where(eq(users.id, claimed.userId));
         await tx.delete(sessions).where(eq(sessions.userId, claimed.userId));
+        // A linked computer keeps saving passes; unlink them all, as a hijacker may have linked one.
+        await tx.delete(labDevices).where(eq(labDevices.userId, claimed.userId));
         await tx
           .update(passwordResets)
           .set({ usedAt: now })
@@ -141,6 +143,7 @@ export function passwordRouter(db: Db, opts: PasswordRouterOptions) {
       await db.transaction(async (tx) => {
         await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
         await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.tokenHash, currentTokenHash)));
+        await tx.delete(labDevices).where(eq(labDevices.userId, userId));
         // A reset link requested before the change shouldn't be able to undo it.
         await tx
           .update(passwordResets)
