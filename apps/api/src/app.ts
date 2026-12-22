@@ -51,6 +51,12 @@ export function createApp(deps: AppDeps) {
   app.use(cookieParser());
   app.use(express.json({ limit: "100kb" }));
 
+  // Liveness only: no database query. The keep-awake job (.github/workflows/keep-api-awake.yml) calls this,
+  // so Render's free instance stays up without also keeping Neon's database compute awake around the clock.
+  app.get("/api/v1/live", (_req, res) => {
+    res.status(200).json({ status: "ok" });
+  });
+
   app.get("/api/v1/health", async (_req, res) => {
     try {
       const dbTime = await deps.pingDb();
