@@ -55,6 +55,7 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
    - Build: `npm ci --include=dev && npm run build --workspace=@backstack/api`
      Keep `--include=dev`. Render sets `NODE_ENV=production`, which makes a plain `npm ci` skip dev dependencies, including TypeScript, and the build then fails with `tsc` not found.
    - Start: `npm run start --workspace=@backstack/api`
+   - The free instance sleeps after about 15 idle minutes. `.github/workflows/keep-api-awake.yml` calls `/api/v1/live` every 10 minutes to keep it up; `/live` skips the database so Neon can still suspend. If you move to a paid Render plan, delete that workflow.
    - Set the API env vars above.
 3. **Migrate** (once, and after every schema change), using the Neon **direct** (unpooled) URL:
    `npm run db:migrate --workspace=@backstack/api`

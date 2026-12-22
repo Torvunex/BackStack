@@ -1,0 +1,29 @@
+# Keeps the API on Render's free tier from going to sleep. Render stops a free instance after
+# about 15 minutes without requests, and the next visitor then waits ~30-50 s for it to start.
+# A request every 10 minutes keeps it up. Render's free 750 instance hours a month cover one
+# service running all month.
+#
+# It calls /api/v1/live, which doesn't query the database, so Neon can still suspend when idle.
+# GitHub may run scheduled jobs late or skip a run when busy, so a rare wake-up wait can remain.
+# GitHub also pauses scheduled workflows in a repository with no activity for 60 days.
+name: Keep API awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call the API
+        run: |
+          # A sleeping instance can take up to a minute to answer. Any answer below 500 means it is
+          # running (a 404 too, before the /live route is deployed); no answer or a 5xx fails the run.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 https://backstack.onrender.com/api/v1/live || true)
+          echo "API answered: $code"
+          if [ "$code" = "000" ] || [ "$code" -ge 500 ]; then exit 1; fi

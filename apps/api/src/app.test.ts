@@ -17,6 +17,17 @@ describe("GET /api/v1/health", () => {
   });
 });
 
+describe("GET /api/v1/live", () => {
+  test("answers 200 without touching the database", async () => {
+    let pinged = false;
+    const app = createApp({ pingDb: async () => ((pinged = true), "now") });
+    const res = await request(app).get("/api/v1/live");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "ok" });
+    expect(pinged).toBe(false);
+  });
+});
+
 describe("fallback handlers", () => {
   const app = createApp({ pingDb: async () => "now" });
   test("unknown routes return a JSON 404", async () => {
