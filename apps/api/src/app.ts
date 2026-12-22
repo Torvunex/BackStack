@@ -16,6 +16,8 @@ export interface AppDeps {
   webOrigin?: string;
   db?: Db;
   loginLimit?: number;
+  /** Failed logins allowed per account per 15 minutes, from any IP. */
+  loginAccountLimit?: number;
   /** Sign-ups allowed per IP per hour. */
   registerLimit?: number;
   /** Real lesson slugs; progress for any other slug is rejected. */
@@ -70,7 +72,7 @@ export function createApp(deps: AppDeps) {
         proxySecret: deps.proxySecret,
       }),
     );
-    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit, registerLimit: deps.registerLimit ?? 10, proxySecret: deps.proxySecret }));
+    app.use("/api/v1/auth", authRouter(deps.db, { secure: process.env.NODE_ENV === "production", loginLimit, loginAccountLimit: deps.loginAccountLimit ?? 20, registerLimit: deps.registerLimit ?? 10, proxySecret: deps.proxySecret }));
     app.use("/api/v1/onboarding", onboardingRouter(deps.db));
     app.use("/api/v1/progress", progressRouter(deps.db, deps.lessonSlugs));
     app.use("/api/v1/tracks", tracksRouter(deps.db));

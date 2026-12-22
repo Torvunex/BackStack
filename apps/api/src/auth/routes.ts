@@ -26,7 +26,7 @@ const prefsBody = z
   .strict();
 const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(128) });
 
-export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; registerLimit: number; proxySecret?: string }) {
+export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; loginAccountLimit: number; registerLimit: number; proxySecret?: string }) {
   const r = Router();
   const setCookie = (res: Response, token: string, expiresAt: Date) =>
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: opts.secure, expires: expiresAt, path: "/" });
@@ -37,6 +37,21 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: rateLimitKey(opts.proxySecret),
+    message: { error: "Too many attempts, try again later" },
+  });
+
+  // Per IP alone lets many addresses share the guessing on one account, so also cap failures per account.
+  // Successful logins don't count, so the owner signing in normally never uses it up.
+  const loginAccountLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: opts.loginAccountLimit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => {
+      const email = (req.body as { email?: unknown } | undefined)?.email;
+      return `account:${typeof email === "string" ? email.trim().toLowerCase() : ""}`;
+    },
     message: { error: "Too many attempts, try again later" },
   });
 
@@ -64,7 +79,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
     }
   });
 
-  r.post("/login", rateLimitSource(opts.proxySecret), loginLimiter, async (req, res, next) => {
+  r.post("/login", rateLimitSource(opts.proxySecret), loginLimiter, loginAccountLimiter, async (req, res, next) => {
     const parsed = loginBody.safeParse(req.body);
     const fail = () => res.status(401).json({ error: "Invalid email or password" });
     if (!parsed.success) return fail();
