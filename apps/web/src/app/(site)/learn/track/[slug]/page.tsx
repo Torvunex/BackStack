@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { lessonMetadata } from "@/lib/site";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { MDXRemote } from "next-mdx-remote/rsc";
@@ -26,6 +28,12 @@ import { headingComponents } from "@/components/lesson/Headings";
 import { OnThisPage } from "@/components/lesson/OnThisPage";
 import { LessonFinish } from "@/components/lesson/LessonFinish";
 import { headingsFromSource } from "@/lib/lessonHeadings";
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const lesson = await getTrackLesson(slug);
+  return lesson ? lessonMetadata(lesson.meta, `/learn/track/${slug}`) : {};
+}
 
 export default async function TrackLessonPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

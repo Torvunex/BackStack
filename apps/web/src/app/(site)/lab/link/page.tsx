@@ -5,6 +5,10 @@ import { lessonGate, loginHref, welcomeRedirect } from "@/lib/access";
 import { t } from "@/lib/i18n";
 import { WakingUp } from "@/components/WakingUp";
 import { LinkForm } from "@/components/lab/LinkForm";
+import type { Metadata } from "next";
+import { NO_INDEX } from "@/lib/site";
+
+export const metadata: Metadata = { title: "Link this computer", robots: NO_INDEX };
 
 export default async function LabLinkPage() {
   const session = await getSession();

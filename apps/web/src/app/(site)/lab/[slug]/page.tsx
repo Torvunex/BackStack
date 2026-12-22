@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getChallenge } from "@backstack/challenges";
@@ -10,6 +11,11 @@ import { WakingUp } from "@/components/WakingUp";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
 import { ChallengeStatement } from "@/components/lab/ChallengeStatement";
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const challenge = getChallenge((await params).slug);
+  return challenge ? { title: challenge.title } : {};
+}
 
 export default async function LabChallengePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

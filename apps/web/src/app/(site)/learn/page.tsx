@@ -18,6 +18,15 @@ import { CourseMap } from "@/components/course/CourseMap";
 import { ContinueCard } from "@/components/course/ContinueCard";
 import { FoldedSection } from "@/components/course/FoldedSection";
 import { WakingNote } from "@/components/course/WakingNote";
+import type { Metadata } from "next";
+import { OG_BASE } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: "Learn",
+  description: "Every BackStack lesson in order: Foundations first, then your Node or Python track.",
+  alternates: { canonical: "/learn" },
+  openGraph: { ...OG_BASE, title: "Learn", description: "Every BackStack lesson in order: Foundations first, then your Node or Python track.", url: "/learn" },
+};
 
 type Params = { mode?: string | string[]; list?: string | string[] };
 

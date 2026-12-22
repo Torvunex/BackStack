@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { OG_BASE } from "@/lib/site";
 import { LegalPage } from "@/components/legal/LegalPage";
 
-export const metadata: Metadata = { title: "Terms of use · BackStack" };
+export const metadata: Metadata = { title: "Terms of use", description: "The rules for using BackStack.", alternates: { canonical: "/terms" }, openGraph: { ...OG_BASE, title: "Terms of use", description: "The rules for using BackStack.", url: "/terms" } };
 
 // DRAFT for the owner to review before launch. Replace [contact email] with a real address.
 export default function TermsPage() {

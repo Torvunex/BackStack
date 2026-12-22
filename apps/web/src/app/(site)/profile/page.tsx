@@ -8,6 +8,10 @@ import { WakingUp } from "@/components/WakingUp";
 import { Button } from "@/components/ui/Button";
 import { ChangePasswordForm } from "./ChangePasswordForm";
 import { DeleteAccountForm } from "./DeleteAccountForm";
+import type { Metadata } from "next";
+import { NO_INDEX } from "@/lib/site";
+
+export const metadata: Metadata = { title: "Your profile", robots: NO_INDEX };
 
 const heading = "text-sm font-semibold uppercase tracking-wide text-subtle";
 const card = "rounded-[var(--radius-lg)] border border-border bg-surface p-6 shadow-sm";

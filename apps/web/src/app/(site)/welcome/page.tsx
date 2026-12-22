@@ -8,6 +8,10 @@ import { loginHref } from "@/lib/access";
 import { safeNext, SERVER_API_URL } from "@/lib/api";
 import { WakingUp } from "@/components/WakingUp";
 import { Interview } from "./Interview";
+import type { Metadata } from "next";
+import { NO_INDEX } from "@/lib/site";
+
+export const metadata: Metadata = { title: "Welcome", robots: NO_INDEX };
 
 const OFFERED_TIMEOUT_MS = 5_000;
 
