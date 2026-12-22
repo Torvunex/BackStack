@@ -200,7 +200,7 @@
   "profile.passwordTitle": "Change password",
   "profile.currentPassword": "Current password",
   "profile.wrongCurrent": "That's not your current password",
-  "profile.changed": "Password changed. Other devices have been signed out.",
+  "profile.changed": "Password changed. Other devices have been signed out and linked computers unlinked.",
   "profile.changeSubmit": "Change password",
   "try.kicker": "Try it",
   "try.kind.pick": "Pick",

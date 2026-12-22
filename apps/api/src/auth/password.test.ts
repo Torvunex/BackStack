@@ -3,7 +3,7 @@ import request from "supertest";
 import { eq } from "drizzle-orm";
 import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
-import { passwordResets, users } from "../db/schema.js";
+import { labDevices, passwordResets, users } from "../db/schema.js";
 import { ConsoleMailer, pickMailer, resetEmail, type Mailer } from "./mailer.js";
 import { deleteExpiredResets, hashToken } from "./service.js";
 
@@ -26,6 +26,11 @@ const makeApp = (extra: Partial<Parameters<typeof createApp>[0]> = {}) =>
   createApp({ pingDb: async () => "now", db, webOrigin: WEB, loginLimit: 1000, registerLimit: 1000, forgotLimit: 1000, mailer, ...extra });
 
 const register = async () => request(app).post("/api/v1/auth/register").send(creds);
+const linkComputer = async () => {
+  const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, creds.email));
+  await db.insert(labDevices).values({ userId: u!.id, tokenHash: hashToken("device-token"), name: "laptop" });
+};
+const computers = async () => (await db.select().from(labDevices)).length;
 const forgot = (email: string, a = app) => request(a).post("/api/v1/auth/password/forgot").send({ email });
 
 describe("password reset and change", () => {
@@ -145,6 +150,27 @@ describe("password reset and change", () => {
     const again = await request(app).post("/api/v1/auth/password/reset").send({ token, password: "another-password-9" });
     expect(again.status).toBe(400);
     expect(again.body).toEqual({ error: "Invalid or expired link" });
+  });
+
+  it("unlinks every computer when the password is reset", async () => {
+    await register();
+    await linkComputer();
+    await forgot("a@x.com");
+    const token = tokenOf(mailer.sent[0]!.link);
+    const res = await request(app).post("/api/v1/auth/password/reset").send({ token, password: NEW_PASSWORD });
+    expect(res.status).toBe(204);
+    expect(await computers()).toBe(0);
+  });
+
+  it("unlinks every computer when the password is changed", async () => {
+    const current = cookieOf(await register());
+    await linkComputer();
+    const res = await request(app)
+      .post("/api/v1/auth/password/change")
+      .set("Cookie", current)
+      .send({ currentPassword: creds.password, newPassword: NEW_PASSWORD });
+    expect(res.status).toBe(204);
+    expect(await computers()).toBe(0);
   });
 
   it("marks the user's other unused reset links used after a reset", async () => {
