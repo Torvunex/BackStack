@@ -54,7 +54,19 @@ EXPOSE 3000
 CMD ["node", "--import", "tsx", "server.ts"]
 ```
 
-`--omit=dev` skips test tools. That works because T13 moved `tsx` into `dependencies`.
+`--omit=dev` skips test tools.
+
+<Only ts>
+
+That works because T13 moved `tsx` into `dependencies`.
+
+</Only>
+
+<Only js>
+
+The server runs with plain `node`, so it needs none of them.
+
+</Only>
 
 </Code>
 

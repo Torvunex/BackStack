@@ -47,8 +47,12 @@ export default function PrivacyPage() {
           <strong>bs_theme</strong> and <strong>bs_sidebar</strong>: remember your light or dark theme and whether the sidebar
           is open, for up to a year.
         </li>
+        <li>
+          <strong>bs_code</strong>: remembers whether you read the Node track&apos;s code in TypeScript or JavaScript, for up to
+          a year.
+        </li>
       </ul>
-      <p>All three are needed for the site to work; none track you on other sites.</p>
+      <p>All of them are needed for the site to work; none track you on other sites.</p>
 
       <h2>Where it is kept</h2>
       <ul>

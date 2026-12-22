@@ -131,6 +131,6 @@ Now break it on purpose. Create a branch, change one expected value in a test, p
 
 ## Try it
 
-1. Add a step `- run: npx tsc --noEmit` (Node) or `- run: python -m py_compile main.py` (Python) before the tests. What kind of mistake does it catch that tests might not?
+1. Add a step before the tests that checks the code without running it: `- run: npx tsc --noEmit` (TypeScript), `- run: node --check app.js` (JavaScript) or `- run: python -m py_compile main.py` (Python). What kind of mistake does it catch that tests might not?
 2. Add a migration that alters a table no earlier migration creates (`alter table tags add column x int;`), and push. Which step fails? Delete the file afterwards.
 3. Add `workflow_dispatch:` under `on:`. What new button appears on the Actions tab?

@@ -141,7 +141,21 @@ python -m venv .venv
 
 <Only node>
 
-`npm` comes with Node. It installs packages, which are code that other people wrote and shared. `npm init -y` creates a `package.json` file, which is the list of things your project needs. `tsx` is a small tool that runs TypeScript files directly, so there is no build step. `@types/node` only helps the editor understand Node's built-in names. A `node_modules` folder appears: that is where the packages live.
+`npm` comes with Node. It installs packages, which are code that other people wrote and shared. `npm init -y` creates a `package.json` file, which is the list of things your project needs.
+
+<Only ts>
+
+`tsx` is a small tool that runs TypeScript files directly, so there is no build step. `@types/node` only helps the editor understand Node's built-in names. A `node_modules` folder appears: that is where the packages live.
+
+</Only>
+
+<Only js>
+
+`npm pkg set type=module` tells Node that the files in this project share code with `import` and `export`, the modern way. Every Node project in this track starts with these two lines.
+
+</Only>
+
+<Only ts>
 
 One more file helps your editor. Create a file named `tsconfig.json` in the `hello` folder with this content:
 
@@ -160,6 +174,8 @@ One more file helps your editor. Create a file named `tsconfig.json` in the `hel
 ```
 
 It tells VS Code how to read your TypeScript, so it does not show false red underlines. It does not change how `tsx` runs your code. Copy this file into every Node project folder you make in this track.
+
+</Only>
 
 </Only>
 
@@ -235,7 +251,19 @@ You should see:
 Hello from BackStack!
 ```
 
-If you see that line, your tools work. `npx tsx hello.ts` means: run the `tsx` tool that you installed in this project, and give it `hello.ts`.
+If you see that line, your tools work.
+
+<Only ts>
+
+`npx tsx hello.ts` means: run the `tsx` tool that you installed in this project, and give it `hello.ts`.
+
+</Only>
+
+<Only js>
+
+`node hello.js` means: run Node and give it `hello.js`.
+
+</Only>
 
 ## Try it
 
