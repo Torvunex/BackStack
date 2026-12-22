@@ -439,6 +439,12 @@ body {
 /* Node lessons: show only the chosen version of the code (FlavorRoot sets data-code-flavor). */
 [data-code-flavor="ts"] [data-flavor="js"],
 [data-code-flavor="js"] [data-flavor="ts"] { display: none; }
+/* Right after a switch, the version that appears fades in from a slight blur (transition.swap, blur.icon).
+   Nothing moves, so it stays when the device asks for less motion. */
+[data-flavor-switching] [data-flavor] { animation: flavor-in 0.15s cubic-bezier(0.23, 1, 0.32, 1); }
+/* FlavorSwitch keeps the clicked block in place itself; the browser's own scroll anchoring would fight it. */
+[data-code-flavor] { overflow-anchor: none; }
+@keyframes flavor-in { from { opacity: 0; filter: blur(2px); } }
 .lesson .real-code pre { margin-top: 0.6em; }
 .lesson h2, .lesson h3 { scroll-margin-top: 5rem; }
 .lesson .code-block { margin: 0.9em 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
