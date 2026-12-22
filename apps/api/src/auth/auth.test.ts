@@ -102,6 +102,30 @@ describe("auth", () => {
     expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
     expect(statuses[4]).toBe(429);
   });
+  it("rate limits failed logins per account, whatever the IP", async () => {
+    const secret = "k".repeat(40);
+    const limited = createApp({ pingDb: async () => "now", db, loginLimit: 1000, loginAccountLimit: 3, proxySecret: secret });
+    const attempt = (ip: string, email = "n@x.com") =>
+      request(limited)
+        .post("/api/v1/auth/login")
+        .set({ "x-proxy-secret": secret, "x-client-ip": ip })
+        .send({ email, password: "wrong-password-1" });
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) statuses.push((await attempt(`203.0.113.${i + 1}`)).status);
+    expect(statuses).toEqual([401, 401, 401, 429]);
+    // The same address in other letter case is the same account.
+    expect((await attempt("203.0.113.9", " N@X.com")).status).toBe(429);
+    // Another account is unaffected.
+    expect((await attempt("203.0.113.9", "other@x.com")).status).toBe(401);
+  });
+  it("does not count successful logins towards the per-account limit", async () => {
+    const limited = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000, loginAccountLimit: 2 });
+    await request(limited).post("/api/v1/auth/register").send(creds);
+    for (let i = 0; i < 3; i++) {
+      const res = await request(limited).post("/api/v1/auth/login").send({ email: creds.email, password: creds.password });
+      expect(res.status).toBe(200);
+    }
+  });
   it("reports which address the rate limits use, including on 429s", async () => {
     const secret = "k".repeat(40);
     const proxied = createApp({ pingDb: async () => "now", db, loginLimit: 1, registerLimit: 1000, proxySecret: secret });
