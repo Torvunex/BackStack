@@ -112,3 +112,33 @@ describe("every Node lesson renders in both versions", async () => {
     expect(jsPanes).not.toMatch(/npx tsx|\.ts\b|@types\//);
   });
 });
+
+describe("keeping the clicked switch in place", () => {
+  type P = { dataset: { flavor: string }; previousElementSibling: P | null; nextElementSibling: P | null };
+  /** A row of sibling panes, as in a lesson: each block's two versions sit next to each other. */
+  const row = (...flavors: string[]) => {
+    const panes: P[] = flavors.map((flavor) => ({ dataset: { flavor }, previousElementSibling: null, nextElementSibling: null }));
+    panes.forEach((p, i) => { p.previousElementSibling = panes[i - 1] ?? null; p.nextElementSibling = panes[i + 1] ?? null; });
+    return panes;
+  };
+
+  it("anchors on the block's own twin, right next to it, not an earlier pane of the other version", async () => {
+    const { anchorAfterSwitch } = await import("./FlavorSwitch");
+    // An <Only ts> paragraph, then a block's TypeScript and JavaScript panes.
+    const [, ts, js] = row("ts", "ts", "js");
+    expect(anchorAfterSwitch(ts as never, "js")).toBe(js);
+    expect(anchorAfterSwitch(js as never, "ts")).toBe(ts);
+  });
+
+  it("looks back from a JavaScript pane even when an <Only ts> paragraph follows it", async () => {
+    const { anchorAfterSwitch } = await import("./FlavorSwitch");
+    const [ts, js] = row("ts", "js", "ts");
+    expect(anchorAfterSwitch(js as never, "ts")).toBe(ts);
+  });
+
+  it("keeps the same pane when it has no twin", async () => {
+    const { anchorAfterSwitch } = await import("./FlavorSwitch");
+    const [only] = row("ts");
+    expect(anchorAfterSwitch(only as never, "js")).toBe(only);
+  });
+});
