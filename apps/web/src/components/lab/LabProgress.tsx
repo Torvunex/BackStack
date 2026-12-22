@@ -14,6 +14,7 @@ export function LabProgress({ lang, passed }: { lang: Lang; passed: string[] }) 
           <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
         </span>
       </div>
+      <p className="mt-2 text-xs text-subtle">{t(lang, "lab.selfReported")}</p>
       {next ? (
         <ContinueCard lang={lang} href={`/lab/${next.slug}`} title={`${challengeNumber(next.slug)} ${next.title}`} label={t(lang, "lab.next")} />
       ) : (
