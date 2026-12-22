@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
 import { labDevices, passwordResets, users } from "../db/schema.js";
-import { ConsoleMailer, pickMailer, resetEmail, type Mailer } from "./mailer.js";
+import { BrevoMailer, ConsoleMailer, pickMailer, resetEmail, type Mailer } from "./mailer.js";
 import { deleteExpiredResets, hashToken } from "./service.js";
 
 class CapturingMailer implements Mailer {
@@ -52,6 +52,40 @@ describe("password reset and change", () => {
     expect(mail.text).toContain("If you didn't ask for this, ignore this email");
     expect(mail.html).not.toContain("<b>");
     expect(mail.html).toContain("&amp;x=&lt;b&gt;");
+  });
+
+  describe("Brevo mailer", () => {
+    const LINK = "http://web.test/reset-password?token=abc";
+    it("posts the reset email to Brevo's API with the key, sender and both bodies", async () => {
+      const calls: { url: string; init: RequestInit }[] = [];
+      const fake = async (url: string | URL | Request, init?: RequestInit) => (calls.push({ url: String(url), init: init! }), new Response("{}", { status: 201 }));
+      await new BrevoMailer("key-123", "rafi@example.com", fake as typeof fetch).sendPasswordReset("ann@example.com", LINK);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.url).toBe("https://api.brevo.com/v3/smtp/email");
+      expect(calls[0]!.init.method).toBe("POST");
+      expect((calls[0]!.init.headers as Record<string, string>)["api-key"]).toBe("key-123");
+      const body = JSON.parse(String(calls[0]!.init.body));
+      expect(body.sender).toEqual({ email: "rafi@example.com", name: "BackStack" });
+      expect(body.to).toEqual([{ email: "ann@example.com" }]);
+      expect(body.subject).toBe(resetEmail(LINK).subject);
+      expect(body.htmlContent).toBe(resetEmail(LINK).html);
+      expect(body.textContent).toBe(resetEmail(LINK).text);
+    });
+    it("throws on a refusal, naming only the status: never the link or Brevo's reply", async () => {
+      const fake = async () => new Response(`{"message":"bad ${LINK}"}`, { status: 401 });
+      const send = new BrevoMailer("k", "rafi@example.com", fake as typeof fetch).sendPasswordReset("ann@example.com", LINK);
+      await expect(send).rejects.toThrow("Brevo answered 401");
+      await expect(send).rejects.not.toThrow(/token=abc/);
+    });
+  });
+
+  it("picks Brevo whenever EMAIL_API_KEY and EMAIL_FROM are both set, Render included", () => {
+    const keys = { EMAIL_API_KEY: "k", EMAIL_FROM: "rafi@example.com" };
+    expect(pickMailer({ ...keys, RENDER: "true", NODE_ENV: "production" })).toBeInstanceOf(BrevoMailer);
+    expect(pickMailer({ ...keys, NODE_ENV: "development" })).toBeInstanceOf(BrevoMailer);
+    // Half configured is not configured.
+    expect(pickMailer({ EMAIL_API_KEY: "k", RENDER: "true" })).toBeNull();
+    expect(pickMailer({ EMAIL_FROM: "rafi@example.com", RENDER: "true" })).toBeNull();
   });
 
   it("picks the console mailer only in development, test, or a plain local run", () => {

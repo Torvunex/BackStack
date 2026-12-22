@@ -33,6 +33,8 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 | `PROXY_SECRET` | random string, at least 32 characters | **Must match the web app's `PROXY_SECRET`.** Without it, all visitors share one rate limit |
 | `PORT` | injected by Render | Defaults to 4000 |
 | `SESSION_TTL_DAYS` | optional, default 30 | |
+| `EMAIL_API_KEY` | Brevo API key (SMTP & API → API keys) | Secret. With `EMAIL_FROM`, turns on password reset email |
+| `EMAIL_FROM` | the sender address verified in Brevo | Must be verified in Brevo (Senders), or Brevo refuses the email |
 
 ### Web (Vercel)
 
@@ -87,7 +89,7 @@ Settings to check on Render before the merge:
 
 - **`NODE_ENV=production`.** Confirm `NODE_ENV=production` is set in the Render dashboard. The API also refuses the console mailer whenever Render's own `RENDER` variable is set, so live password-reset links are never printed to the logs; with no email provider, the reset page shows "temporarily unavailable" and no link is written anywhere.
 - **Node 22.18 or newer.** The API imports the shared TypeScript package (`packages/shared`) directly and relies on Node's built-in type stripping, which is on by default from 22.18. The repo pins Node 24 in `engines`, which satisfies this. Keep `packages/shared` as a real workspace directory: do not copy it into `node_modules` or publish it, because type stripping does not run on files under `node_modules`.
-- **Leave `EMAIL_API_KEY` and `EMAIL_FROM` unset** until the domain and an email provider exist. They are reserved: `pickMailer` returns no mailer in production whatever their value, so reset stays "temporarily unavailable" until a real provider mailer is added.
+- **Password reset email goes through Brevo.** Set both `EMAIL_API_KEY` and `EMAIL_FROM` to turn it on; with either missing, reset stays "temporarily unavailable". Render's free tier blocks SMTP, which is why it uses Brevo's HTTP API. Until there is a domain of our own, the sender is a verified personal address, so some reset emails may land in spam.
 - **Nothing new on Vercel.** No new env vars, no new build settings.
 
 Before the first release after this change, check on a local API that `npm run build -w @backstack/api` and then `node -e 'import("./dist/app.js").then(() => console.log("ok"))'` from `apps/api` prints `ok`.

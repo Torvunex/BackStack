@@ -16,9 +16,9 @@ const schema = z.object({
   NODE_ENV: z.string().optional(),
   // Render sets RENDER on its services; used to keep the console mailer off there.
   RENDER: z.string().optional(),
-  // Reserved for a real email provider; password reset is off in production until one is added.
+  // Brevo (password reset email): both set turns reset on. EMAIL_FROM must be a sender verified in Brevo.
   EMAIL_API_KEY: z.string().min(1).optional(),
-  EMAIL_FROM: z.string().min(1).optional(),
+  EMAIL_FROM: z.string().email().optional(),
 });
 
 export const loadEnv = (source: NodeJS.ProcessEnv = process.env) => schema.parse(source);

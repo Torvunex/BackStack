@@ -41,12 +41,42 @@ export class ConsoleMailer implements Mailer {
   }
 }
 
+const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
+const SEND_TIMEOUT_MS = 10_000;
+
+/** Sends through Brevo's HTTP API (Render's free tier blocks SMTP). `from` must be a sender verified in Brevo. */
+export class BrevoMailer implements Mailer {
+  constructor(
+    private readonly apiKey: string,
+    private readonly from: string,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async sendPasswordReset(to: string, link: string) {
+    const mail = resetEmail(link);
+    const res = await this.fetchImpl(BREVO_URL, {
+      method: "POST",
+      headers: { "api-key": this.apiKey, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        sender: { email: this.from, name: "BackStack" },
+        to: [{ email: to }],
+        subject: mail.subject,
+        htmlContent: mail.html,
+        textContent: mail.text,
+      }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    // Only the status: Brevo's reply could echo the message, and with it the reset link.
+    if (!res.ok) throw new Error(`Brevo answered ${res.status}`);
+  }
+}
+
 /**
  * The mailer for this environment, or null when password reset email is unavailable.
- * Production has no provider yet (EMAIL_API_KEY + EMAIL_FROM are reserved for it),
- * so it returns null there rather than print reset links to the logs.
- * Fails safe: the console mailer is used only for NODE_ENV "development" or "test", or when
- * NODE_ENV is unset on a local run. Anything on Render (RENDER is set) or any other NODE_ENV gets null.
+ * With EMAIL_API_KEY and EMAIL_FROM both set it sends through Brevo, anywhere.
+ * Otherwise it fails safe: the console mailer is used only for NODE_ENV "development" or "test", or when
+ * NODE_ENV is unset on a local run. Anything on Render (RENDER is set) or any other NODE_ENV gets null,
+ * so reset links are never printed to production logs.
  */
 export function pickMailer(env: {
   NODE_ENV?: string;
@@ -54,6 +84,7 @@ export function pickMailer(env: {
   EMAIL_API_KEY?: string;
   EMAIL_FROM?: string;
 }): Mailer | null {
+  if (env.EMAIL_API_KEY && env.EMAIL_FROM) return new BrevoMailer(env.EMAIL_API_KEY, env.EMAIL_FROM);
   if (env.RENDER) return null;
   const local = env.NODE_ENV === undefined || env.NODE_ENV === "development" || env.NODE_ENV === "test";
   return local ? new ConsoleMailer() : null;
