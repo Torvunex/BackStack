@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Wordmark } from "@/components/landing/HomeNav";
 import { NotFoundState } from "@/components/states/NotFoundState";
 
-export const metadata: Metadata = { title: "Page not found · BackStack" };
+export const metadata: Metadata = { title: { absolute: "Page not found · BackStack" }, robots: { index: false } };
 
 /** Any address that matches no page. Site pages that call notFound() use (site)/not-found.tsx, inside the sidebar layout. */
 export default function NotFound() {

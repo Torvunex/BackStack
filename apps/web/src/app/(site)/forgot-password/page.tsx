@@ -3,6 +3,10 @@ import { getPrefs } from "@/lib/prefsServer";
 import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
 import { ForgotForm } from "./ForgotForm";
+import type { Metadata } from "next";
+import { NO_INDEX } from "@/lib/site";
+
+export const metadata: Metadata = { title: "Reset your password", robots: NO_INDEX };
 
 /** Reset is available only when the API can send mail; an unreachable API counts as unavailable. */
 async function resetAvailable(): Promise<boolean> {

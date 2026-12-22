@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { lessonMetadata } from "@/lib/site";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MDXRemote } from "next-mdx-remote/rsc";
@@ -27,6 +29,12 @@ import { headingsFromSource } from "@/lib/lessonHeadings";
 
 /** Components lesson MDX may use. */
 const lessonComponents = { RealCode, Code, CommunityNote, pre: LessonPre };
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const meta = (await listLessons()).find((l) => l.slug === slug);
+  return meta ? lessonMetadata(meta, `/learn/${slug}`) : {};
+}
 
 export default async function LessonPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

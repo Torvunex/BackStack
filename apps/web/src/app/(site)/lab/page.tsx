@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/Button";
 import { ChallengeList } from "@/components/lab/ChallengeList";
 import { Devices } from "@/components/lab/Devices";
 import { LabProgress } from "@/components/lab/LabProgress";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Lab", description: "Challenges your own server has to pass, checked on your computer." };
 
 const HOW_STEPS = ["lab.how1", "lab.how2", "lab.how3"];
 

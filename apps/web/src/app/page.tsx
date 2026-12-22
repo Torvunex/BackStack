@@ -15,6 +15,10 @@ import { ReviewLane } from "@/components/landing/ReviewLane";
 import { RollingWindows } from "@/components/landing/RollingWindows";
 import { ScenarioWindow } from "@/components/landing/ScenarioWindow";
 import { TaskCards } from "@/components/landing/TaskCards";
+import type { Metadata } from "next";
+import { OG_BASE } from "@/lib/site";
+
+export const metadata: Metadata = { alternates: { canonical: "/" }, openGraph: { ...OG_BASE, url: "/" } };
 
 /** The home page. It has its own thin nav instead of the sidebar every other page uses. */
 export default async function Home() {

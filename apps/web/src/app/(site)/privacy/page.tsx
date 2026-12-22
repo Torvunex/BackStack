@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { OG_BASE } from "@/lib/site";
 import { LegalPage } from "@/components/legal/LegalPage";
 
-export const metadata: Metadata = { title: "Privacy policy · BackStack" };
+export const metadata: Metadata = { title: "Privacy policy", description: "What BackStack stores about you, why, and how to delete it.", alternates: { canonical: "/privacy" }, openGraph: { ...OG_BASE, title: "Privacy policy", description: "What BackStack stores about you, why, and how to delete it.", url: "/privacy" } };
 
 // DRAFT for the owner to review before launch. Replace [contact email] with a real address.
 export default function PrivacyPage() {
