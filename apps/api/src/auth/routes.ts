@@ -5,7 +5,7 @@ import type { Db } from "../db/index.js";
 import { passwordSchema } from "@backstack/shared";
 import { COOKIE, requireUser } from "./middleware.js";
 import { rateLimitKey, rateLimitSource } from "./clientIp.js";
-import { createSession, updatePreferences, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
+import { createSession, deleteAccount, updatePreferences, destroySession, DuplicateEmailError, register, verifyLogin } from "./service.js";
 
 const registerBody = z.object({
   email: z.string().trim().email().max(254),
@@ -25,6 +25,7 @@ const prefsBody = z
   .partial()
   .strict();
 const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(128) });
+const deleteBody = z.object({ password: z.string().min(1).max(128) });
 
 export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; loginAccountLimit: number; registerLimit: number; proxySecret?: string }) {
   const r = Router();
@@ -106,6 +107,27 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
   });
 
   r.get("/me", requireUser(db), (req, res) => res.json({ user: req.user }));
+
+  // Deleting asks for the password again, so a stolen session alone can't do it; limited like sign-in against guessing.
+  const deleteLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: opts.loginLimit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: rateLimitKey(opts.proxySecret),
+    message: { error: "Too many attempts, try again later" },
+  });
+  r.post("/delete", rateLimitSource(opts.proxySecret), deleteLimiter, requireUser(db), async (req, res, next) => {
+    const parsed = deleteBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Enter your password" });
+    try {
+      if (!(await deleteAccount(db, req.user!.id, parsed.data.password))) return res.status(400).json({ error: "Wrong password" });
+      res.clearCookie(COOKIE, { path: "/" });
+      res.status(204).end();
+    } catch (e) {
+      next(e);
+    }
+  });
 
   r.patch("/preferences", requireUser(db), async (req, res, next) => {
     const parsed = prefsBody.safeParse(req.body);

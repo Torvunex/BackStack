@@ -7,6 +7,7 @@ import { t, type Lang } from "@/lib/i18n";
 import { WakingUp } from "@/components/WakingUp";
 import { Button } from "@/components/ui/Button";
 import { ChangePasswordForm } from "./ChangePasswordForm";
+import { DeleteAccountForm } from "./DeleteAccountForm";
 
 const heading = "text-sm font-semibold uppercase tracking-wide text-subtle";
 const card = "rounded-[var(--radius-lg)] border border-border bg-surface p-6 shadow-sm";
@@ -66,6 +67,13 @@ export default async function Profile() {
         <h2 className={heading}>{t(lang, "profile.passwordTitle")}</h2>
         <div className="mt-4">
           <ChangePasswordForm lang={lang} />
+        </div>
+      </section>
+      <section id="delete" className={card}>
+        <h2 className={heading}>{t(lang, "profile.deleteTitle")}</h2>
+        <p className="mt-2 text-sm text-muted">{t(lang, "profile.deleteLead")}</p>
+        <div className="mt-4">
+          <DeleteAccountForm lang={lang} />
         </div>
       </section>
     </div>

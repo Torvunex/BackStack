@@ -116,3 +116,14 @@ export async function deleteExpiredResets(db: Db, now = new Date()) {
     .returning({ id: passwordResets.id });
   return deleted.length;
 }
+
+/**
+ * Deletes the account if `password` is right. Every other table that belongs to a user references it with
+ * ON DELETE CASCADE, so this removes their sessions, progress, Lab computers, passes and runs too.
+ */
+export async function deleteAccount(db: Db, userId: string, password: string): Promise<boolean> {
+  const [row] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId));
+  if (!row || !(await argon2.verify(row.passwordHash, password))) return false;
+  await db.delete(users).where(eq(users.id, userId));
+  return true;
+}
