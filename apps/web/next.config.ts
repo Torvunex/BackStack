@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import { buildCsp, CSP_REPORT_PATH } from "./src/lib/csp";
 
 // NEXT_PUBLIC_API_URL is inlined at build time and falls back to localhost, so a
 // production build without it would deploy a site that can't reach the API. Fail loudly.
@@ -15,10 +16,19 @@ if (process.env.VERCEL && apiUrlMissing && !isVercelPreview) {
 // Repo root: lessons live in /content there, outside this app.
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-// Sent on every page. No full Content-Security-Policy yet: only frame-ancestors,
-// which stops other sites from framing the login page (clickjacking).
+// Sent on every page. The enforced policy is only frame-ancestors, which stops other sites
+// from framing the login page (clickjacking). The full policy runs in report-only mode
+// (src/lib/csp.ts): the browser blocks nothing and posts what it would block to /csp-report.
+const cspReportOnly = buildCsp({
+  dev: process.env.NODE_ENV !== "production",
+  // Same fallback as src/lib/api.ts; an empty value means this site's own /api path.
+  apiUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000",
+  videoBase: process.env.NEXT_PUBLIC_VIDEO_EMBED_BASE,
+});
 const securityHeaders = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "Content-Security-Policy-Report-Only", value: cspReportOnly },
+  { key: "Reporting-Endpoints", value: `csp="${CSP_REPORT_PATH}"` },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
