@@ -66,7 +66,7 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 ## Smoke test
 
-1. `GET https://back-stack.vercel.app/api/v1/health` returns `db: "connected"`.
+1. `GET https://back-stack.vercel.app/api/health` returns 200 with `db: "ok"`, and `commit` matches the commit Render shows for the deploy.
 2. Open `https://back-stack.vercel.app/register` and create an account.
 3. Open a lesson, press Complete, and check that it shows as completed and a reload keeps it.
 4. In devtools, check that `bs_session` belongs to `back-stack.vercel.app` and has `HttpOnly`, `Secure` and `SameSite=Lax`.

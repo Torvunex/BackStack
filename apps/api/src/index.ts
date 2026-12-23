@@ -18,6 +18,8 @@ const app = createApp({
   lessonSlugs,
   mailer,
   db,
+  // Render sets this on every deploy; elsewhere it is unset and /api/health shows commit: null.
+  commit: process.env.RENDER_GIT_COMMIT,
   pingDb: async () => {
     const r = await pool.query("select now() as now");
     return String(r.rows[0].now);

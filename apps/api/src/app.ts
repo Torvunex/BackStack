@@ -13,6 +13,10 @@ import { labRouter } from "./lab/routes.js";
 
 export interface AppDeps {
   pingDb: () => Promise<string>;
+  /** Deployed git commit (Render sets RENDER_GIT_COMMIT); shown shortened on /api/health. */
+  commit?: string;
+  /** How long /api/health waits for the database before answering 503. Default 3000 ms. */
+  healthTimeoutMs?: number;
   webOrigin?: string;
   db?: Db;
   loginLimit?: number;
@@ -57,14 +61,29 @@ export function createApp(deps: AppDeps) {
     res.status(200).json({ status: "ok" });
   });
 
-  app.get("/api/v1/health", async (_req, res) => {
+  // Readiness: the API is up and the database answers. 503 when it doesn't, within healthTimeoutMs,
+  // so an uptime monitor gets an answer instead of a hang. `commit` shows which version Render runs.
+  const commit = deps.commit ? deps.commit.slice(0, 7) : null;
+  const healthTimeoutMs = deps.healthTimeoutMs ?? 3000;
+  const health = async (_req: Request, res: Response) => {
+    res.set("Cache-Control", "no-store");
+    let timer: NodeJS.Timeout | undefined;
     try {
-      const dbTime = await deps.pingDb();
-      res.status(200).json({ status: "ok", service: "backstack-api", db: "connected", dbTime });
+      await Promise.race([
+        deps.pingDb(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("database ping timed out")), healthTimeoutMs);
+        }),
+      ]);
+      res.status(200).json({ status: "ok", db: "ok", commit });
     } catch {
-      res.status(500).json({ status: "error", db: "disconnected" });
+      res.status(503).json({ status: "error", db: "down", commit });
+    } finally {
+      clearTimeout(timer);
     }
-  });
+  };
+  app.get("/api/health", health);
+  app.get("/api/v1/health", health);
 
   if (deps.db) {
     const loginLimit = deps.loginLimit ?? 10;
