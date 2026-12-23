@@ -16,10 +16,10 @@ const track = [
 const progress = (completed: string[], skipped: string[] = []) => ({ completed, skipped });
 
 describe("stageSummaries", () => {
-  it("lists Foundations then each track section that has lessons, with done counts", () => {
+  it("lists Foundations (without the welcome) then each track section that has lessons, with done counts", () => {
     const stages = stageSummaries(foundations, track, progress(["welcome", "internet", "track-first-server"], ["http"]));
     expect(stages).toEqual([
-      { id: "foundations", section: 0, done: 3, total: 3 },
+      { id: "foundations", section: 0, done: 2, total: 2 },
       { id: "section-1", section: 1, done: 1, total: 2 },
       { id: "section-7", section: 7, done: 0, total: 1 },
     ]);

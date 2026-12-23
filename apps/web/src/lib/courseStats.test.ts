@@ -31,11 +31,13 @@ describe("courseStats", () => {
 
     expect(stats).toEqual({
       languages: TRACKS.length,
-      foundationLessons: lessons.length,
+      foundationLessons: lessons.filter((l) => l.order > 0).length,
       trackLessons: trackLessons.length,
       challenges: challenges.length,
       tryIt,
     });
     expect(stats.tryIt).toBeGreaterThan(0);
+    // The welcome is "Start here", not one of the numbered Foundations lessons.
+    expect(stats.foundationLessons).toBe(lessons.length - 1);
   });
 });

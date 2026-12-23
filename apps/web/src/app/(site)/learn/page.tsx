@@ -4,7 +4,7 @@ import { listTrackLessons } from "@/lib/tracks";
 import { getPrefs } from "@/lib/prefsServer";
 import { getProgress, getSession, getTrack } from "@/lib/session";
 import { isFree, lessonLink, welcomeRedirect } from "@/lib/access";
-import { courseMinutes, roundedMinutes, rowStates } from "@/lib/course";
+import { courseMinutes, numbered, numberedCount, roundedMinutes, rowStates } from "@/lib/course";
 import { asTrackProgress, continueTarget, foundationDone, foundationOnly, toSkipRows, trackLessonCount, trackMinutes } from "@/lib/trackCourse";
 import { openStageId, stageSummaries } from "@/lib/courseMap";
 import { t } from "@/lib/i18n";
@@ -114,7 +114,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
           ) : null}
           {signedInBar && progress ? (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
-              <span>{t(lang, "learn.progress", { done: foundationDone(progress, lessons), total: lessons.length })}</span>
+              <span>{t(lang, "learn.progress", { done: foundationDone(progress, numbered(lessons)), total: numberedCount(lessons) })}</span>
               <Button variant="quiet" size="sm" href="/learn?mode=skip">
                 {t(lang, "learn.skipLink")}
               </Button>

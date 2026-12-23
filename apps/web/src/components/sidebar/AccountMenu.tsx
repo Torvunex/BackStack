@@ -5,6 +5,7 @@ import type { LessonMeta, Track } from "@backstack/shared";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { SignOutButton } from "@/components/SignOutButton";
 import { PAGE_NAV } from "@/components/ui/Button";
+import { numbered } from "@/lib/course";
 import { t, type Lang } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
 import type { Progress } from "@/lib/session";
@@ -34,16 +35,18 @@ export function MenuProgress({
   trackLine: TrackLine | null;
 }) {
   if (!progress) return null;
-  const slugs = new Set(lessons.map((l) => l.slug));
+  // The welcome is "Start here", not one of the counted lessons (same as the lesson pages).
+  const counted = numbered(lessons);
+  const slugs = new Set(counted.map((l) => l.slug));
   const done = progress.completed.filter((s) => slugs.has(s)).length;
-  const pct = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
+  const pct = counted.length ? Math.round((done / counted.length) * 100) : 0;
   const trackPct = trackLine && trackLine.total ? Math.round((trackLine.done / trackLine.total) * 100) : 0;
   return (
     <div className="px-2.5 pt-1.5 pb-2 text-xs text-muted">
       {/* Without lessons (content error) there is no course to count. */}
-      {lessons.length > 0 ? (
+      {counted.length > 0 ? (
         <>
-          {t(lang, "sidebar.course", { n: done, total: lessons.length })}
+          {t(lang, "sidebar.course", { n: done, total: counted.length })}
           <div aria-hidden="true" className="mt-1.5 h-[3px] rounded-full bg-border">
             <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
           </div>

@@ -1,5 +1,5 @@
 import type { TrackLessonMeta } from "@backstack/shared";
-import { nextUp } from "./course";
+import { nextUp, numbered } from "./course";
 import { asTrackProgress } from "./trackCourse";
 
 type Ordered = { slug: string; order: number };
@@ -16,14 +16,15 @@ export interface Stage {
 const finishedSet = (progress: Finished) => new Set(progress ? [...progress.completed, ...progress.skipped] : []);
 const sectionId = (n: number) => (n === 0 ? "foundations" : `section-${n}`);
 
-/** Foundations, then every track section that has lessons. A lesson counts once completed or skipped. */
+/** Foundations (its numbered lessons, without the welcome), then every track section that has
+ *  lessons. A lesson counts once completed or skipped. */
 export function stageSummaries(foundations: Ordered[], track: TrackLessonMeta[], progress: Finished): Stage[] {
   const finished = finishedSet(progress);
   const count = (slugs: string[]) => slugs.filter((s) => finished.has(s)).length;
   const keyed = asTrackProgress(track);
   const sections = [...new Set(keyed.map((l) => l.section))].sort((a, b) => a - b);
   return [
-    { id: sectionId(0), section: 0, done: count(foundations.map((l) => l.slug)), total: foundations.length },
+    { id: sectionId(0), section: 0, done: count(numbered(foundations).map((l) => l.slug)), total: numbered(foundations).length },
     ...sections.map((n) => {
       const slugs = keyed.filter((l) => l.section === n).map((l) => l.slug);
       return { id: sectionId(n), section: n, done: count(slugs), total: slugs.length };
