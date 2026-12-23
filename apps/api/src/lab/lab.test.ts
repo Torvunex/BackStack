@@ -3,7 +3,7 @@ import request from "supertest";
 import { getChallenge } from "@backstack/challenges";
 import { createApp } from "../app.js";
 import { db, pool } from "../db/index.js";
-import { normalizeUserCode, savePass } from "./service.js";
+import { confirmLink, normalizeUserCode, savePass } from "./service.js";
 
 const app = createApp({
   pingDb: async () => "now",
@@ -97,6 +97,57 @@ describe("lab", () => {
         const res = await request(app).post("/api/v1/lab/link/confirm").set("Cookie", cookie).send({ userCode: shape(userCode) });
         expect(res.status).toBe(200);
       }
+    });
+
+    it("when several people confirm the same code at once, only one links it, and the computer goes to them", async () => {
+      const people = await Promise.all(Array.from({ length: 8 }, (_, i) => signUp({ ...creds, email: `p${i}@x.com` })));
+      const { deviceCode, userCode } = await startLink();
+      // Called directly, not over HTTP, so the confirms overlap as tightly as possible.
+      const results = await Promise.all(people.map((u) => confirmLink(db, u.id, userCode)));
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(results.filter((r) => !r.ok && r.reason === "used")).toHaveLength(people.length - 1);
+      const winner = people[results.findIndex((r) => r.ok)]!;
+      expect((await request(app).post("/api/v1/lab/link/token").send({ deviceCode })).status).toBe(200);
+      const owners = await pool.query("select user_id from lab_devices");
+      expect(owners.rows).toEqual([{ user_id: winner.id }]);
+    });
+
+    it("two token polls at once give out one token and link one computer", async () => {
+      const { cookie } = await signUp();
+      const { deviceCode, userCode } = await startLink();
+      await request(app).post("/api/v1/lab/link/confirm").set("Cookie", cookie).send({ userCode });
+      const polls = await Promise.all(Array.from({ length: 4 }, () => request(app).post("/api/v1/lab/link/token").send({ deviceCode })));
+      expect(polls.filter((p) => p.status === 200)).toHaveLength(1);
+      expect(polls.filter((p) => p.status === 410)).toHaveLength(3);
+      expect((await pool.query("select 1 from lab_devices")).rowCount).toBe(1);
+    });
+
+    it("stores only a hash of the device code, never the code itself", async () => {
+      const { deviceCode } = await startLink();
+      const { rows } = await pool.query("select * from lab_link_codes");
+      expect(rows).toHaveLength(1);
+      expect(JSON.stringify(rows)).not.toContain(deviceCode);
+    });
+
+    it("starting a link clears codes that expired over an hour ago, and keeps the rest", async () => {
+      await startLink("old");
+      await startLink("recent");
+      await pool.query("update lab_link_codes set expires_at = now() - interval '2 hours' where device_name = 'old'");
+      await pool.query("update lab_link_codes set expires_at = now() - interval '30 minutes' where device_name = 'recent'");
+      await startLink("new");
+      const { rows } = await pool.query("select device_name from lab_link_codes order by device_name");
+      expect(rows.map((r) => r.device_name)).toEqual(["new", "recent"]);
+    });
+
+    it("the computer list shows only your own computers, and never their tokens", async () => {
+      const ann = await signUp();
+      const bob = await signUp(other);
+      const token = await linkDevice(ann.cookie, "Ann's PC");
+      await linkDevice(bob.cookie, "Bob's PC");
+      const res = await request(app).get("/api/v1/lab/devices").set("Cookie", ann.cookie);
+      expect(res.body.devices.map((d: { name: string }) => d.name)).toEqual(["Ann's PC"]);
+      expect(Object.keys(res.body.devices[0]).sort()).toEqual(["createdAt", "id", "lastUsedAt", "name"]);
+      expect(JSON.stringify(res.body)).not.toContain(token);
     });
 
     it("rejects bad input on start", async () => {
@@ -282,6 +333,13 @@ describe("lab", () => {
       await expectRefused(token);
       await reportRun(token);
       await pool.query("update lab_runs set version = 2");
+      await expectRefused(token);
+    });
+
+    it("refuses a pass for a different challenge than the one that ran", async () => {
+      const { cookie } = await signUp();
+      const token = await linkDevice(cookie);
+      await reportRun(token, "02-echo-json");
       await expectRefused(token);
     });
 
