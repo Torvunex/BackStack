@@ -213,6 +213,43 @@ describe("progress", () => {
     expect(rows.map((r) => r.day)).toEqual(["2026-03-06"]);
   });
 
+  it("a new learner starts with nothing completed or skipped and no streak", async () => {
+    const { cookie } = await signUp();
+    const res = await request(app).get("/api/v1/progress").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ completed: [], skipped: [], streak: 0 });
+  });
+
+  it("one learner's progress and skips never show up for another", async () => {
+    const ann = await signUp();
+    await request(app).post("/api/v1/progress/lessons/a/complete").set("Cookie", ann.cookie);
+    await request(app).put("/api/v1/progress/skips").set("Cookie", ann.cookie).send({ scope: "foundation", slugs: ["b"] });
+    const bob = (await request(app).post("/api/v1/auth/register").send({ ...creds, email: "bob@x.com" })).headers["set-cookie"] as unknown as string[];
+    const bobCookie = bob[0]!.split(";")[0]!;
+    expect((await request(app).get("/api/v1/progress").set("Cookie", bobCookie)).body).toEqual({ completed: [], skipped: [], streak: 0 });
+    // Bob clearing his skips leaves Ann's alone.
+    await request(app).put("/api/v1/progress/skips").set("Cookie", bobCookie).send({ scope: "foundation", slugs: [] });
+    expect((await request(app).get("/api/v1/progress").set("Cookie", ann.cookie)).body).toMatchObject({ completed: ["a"], skipped: ["b"], streak: 1 });
+  });
+
+  it("progress belongs to the account, so it is still there after signing out and back in", async () => {
+    const { cookie } = await signUp();
+    await request(app).post("/api/v1/progress/lessons/l1/complete").set("Cookie", cookie);
+    await request(app).post("/api/v1/auth/logout").set("Cookie", cookie);
+    const login = await request(app).post("/api/v1/auth/login").send({ email: creds.email, password: creds.password });
+    const fresh = (login.headers["set-cookie"] as unknown as string[])[0]!.split(";")[0]!;
+    expect((await request(app).get("/api/v1/progress").set("Cookie", fresh)).body).toMatchObject({ completed: ["l1"], streak: 1 });
+  });
+
+  it("refuses a lesson name over 100 characters, or with capitals, dots or slashes", async () => {
+    const { cookie } = await signUp();
+    for (const slug of ["a".repeat(101), "What-Is", "a..b", "a%2Fb", "-a", "a-"]) {
+      const res = await request(app).post(`/api/v1/progress/lessons/${slug}/complete`).set("Cookie", cookie);
+      expect(res.status, slug.slice(0, 20)).toBe(400);
+    }
+    expect((await db.select().from(lessonProgress)).length).toBe(0);
+  });
+
   it("builds a streak across consecutive local days", async () => {
     const { id } = await signUp("Asia/Dhaka");
     const u = { id, timezone: "Asia/Dhaka" };

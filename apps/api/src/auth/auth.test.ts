@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { eq } from "drizzle-orm";
 import { createApp } from "../app.js";
@@ -218,5 +218,102 @@ describe("account deletion", () => {
     const statuses: number[] = [];
     for (let i = 0; i < 3; i++) statuses.push((await del(cookie, "wrong-password-x", limited)).status);
     expect(statuses).toEqual([400, 400, 429]);
+  });
+});
+
+describe("auth edge cases", () => {
+  beforeEach(async () => {
+    await pool.query("TRUNCATE users CASCADE");
+  });
+  const register = (body: object = creds) => request(app).post("/api/v1/auth/register").send(body);
+  const login = (email: string, password = creds.password) => request(app).post("/api/v1/auth/login").send({ email, password });
+  const me = (cookie: string) => request(app).get("/api/v1/auth/me").set("Cookie", cookie);
+
+  it("signs in whatever the capitals or surrounding spaces in the email", async () => {
+    await register({ ...creds, email: "Ann.Lee@Example.com" });
+    for (const email of ["ann.lee@example.com", "ANN.LEE@EXAMPLE.COM", "  Ann.Lee@Example.com  "]) {
+      expect((await login(email)).status).toBe(200);
+    }
+  });
+
+  it("refuses bad sign-up input with 400 and stores nothing", async () => {
+    const bad = [
+      { ...creds, email: "not-an-email" },
+      { ...creds, email: `${"a".repeat(250)}@x.com` },
+      { ...creds, displayName: "   " },
+      { ...creds, displayName: "x".repeat(61) },
+      { ...creds, timezone: "Mars/Olympus" },
+      { email: creds.email, password: creds.password },
+      {},
+    ];
+    for (const body of bad) {
+      const res = await register(body);
+      expect(res.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+      expect(res.headers["set-cookie"]).toBeUndefined();
+    }
+    expect((await pool.query("select 1 from users")).rowCount).toBe(0);
+  });
+
+  it("refuses a made-up or altered session cookie", async () => {
+    const cookie = cookieOf(await register());
+    const token = cookie.split("=")[1]!;
+    const altered = token.slice(0, -1) + (token.endsWith("0") ? "1" : "0");
+    for (const value of ["bs_session=", "bs_session=nope", `bs_session=${altered}`, `bs_session=${"0".repeat(64)}`]) {
+      expect((await me(value)).status).toBe(401);
+    }
+    expect((await me(cookie)).status).toBe(200);
+  });
+
+  it("signing out ends only that session, and works without one", async () => {
+    await register();
+    const phone = cookieOf(await login(creds.email));
+    const laptop = cookieOf(await login(creds.email));
+    expect((await request(app).post("/api/v1/auth/logout").set("Cookie", phone)).status).toBe(204);
+    expect((await me(phone)).status).toBe(401);
+    expect((await me(laptop)).status).toBe(200);
+    expect((await request(app).post("/api/v1/auth/logout")).status).toBe(204);
+  });
+
+  it("never returns or stores the password itself", async () => {
+    const reg = await register();
+    const signedIn = await login(creds.email);
+    for (const res of [reg, signedIn]) {
+      expect(JSON.stringify(res.body)).not.toContain(creds.password);
+      expect(res.body.user.passwordHash).toBeUndefined();
+    }
+    const { rows } = await pool.query("select password_hash from users");
+    expect(rows[0].password_hash).toMatch(/^\$argon2id\$/);
+    expect(rows[0].password_hash).not.toContain(creds.password);
+  });
+
+  it("gives the session cookie a 30-day life", async () => {
+    const reg = await register();
+    const header = (reg.headers["set-cookie"] as unknown as string[])[0]!;
+    const expires = Date.parse(header.match(/Expires=([^;]+)/i)![1]!);
+    const days = (expires - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThanOrEqual(30);
+    expect(header).toMatch(/Path=\//);
+  });
+
+  it("marks the session cookie Secure in production only", async () => {
+    expect((await register()).headers["set-cookie"]![0]).not.toMatch(/Secure/i);
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const prod = createApp({ pingDb: async () => "now", db, loginLimit: 1000, registerLimit: 1000 });
+      const res = await request(prod).post("/api/v1/auth/login").send({ email: creds.email, password: creds.password });
+      expect(res.status).toBe(200);
+      expect(res.headers["set-cookie"]![0]).toMatch(/; Secure/i);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("preferences refuse any other field and leave the account as it was", async () => {
+    const cookie = cookieOf(await register());
+    for (const body of [{ email: "evil@x.com" }, { displayName: "Mallory" }, { theme: "dark", email: "evil@x.com" }, { theme: "neon" }]) {
+      expect((await request(app).patch("/api/v1/auth/preferences").set("Cookie", cookie).send(body)).status).toBe(400);
+    }
+    expect((await me(cookie)).body.user).toMatchObject({ email: creds.email, displayName: creds.displayName, theme: "system" });
   });
 });
