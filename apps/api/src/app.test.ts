@@ -2,18 +2,44 @@ import { describe, test, expect } from "vitest";
 import request from "supertest";
 import { createApp } from "./app";
 
-describe("GET /api/v1/health", () => {
-  test("returns 200 ok with db time when the ping succeeds", async () => {
-    const app = createApp({ pingDb: async () => "2026-01-01T00:00:00Z" });
-    const res = await request(app).get("/api/v1/health");
+describe("GET /api/health", () => {
+  test("answers 200 with the database up, never cached", async () => {
+    const app = createApp({ pingDb: async () => "now" });
+    const res = await request(app).get("/api/health");
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: "ok", db: "connected" });
+    expect(res.body).toEqual({ status: "ok", db: "ok", commit: null });
+    expect(res.headers["cache-control"]).toBe("no-store");
   });
-  test("returns 500 error when the ping rejects", async () => {
+  test("answers 503 when the database ping fails", async () => {
+    const app = createApp({ pingDb: async () => { throw new Error("down"); } });
+    const res = await request(app).get("/api/health");
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ status: "error", db: "down", commit: null });
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+  test("answers 503 instead of hanging when the database stalls", async () => {
+    const app = createApp({ pingDb: () => new Promise<string>(() => {}), healthTimeoutMs: 50 });
+    const started = Date.now();
+    const res = await request(app).get("/api/health");
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ status: "error", db: "down" });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+  test("names the deployed commit, shortened", async () => {
+    const app = createApp({ pingDb: async () => "now", commit: "d7c29f932039d451679aef9c2addb249247cd948" });
+    const res = await request(app).get("/api/health");
+    expect(res.body.commit).toBe("d7c29f9");
+  });
+  test("does not reveal the database server's time", async () => {
+    const app = createApp({ pingDb: async () => "Wed Dec 23 2026 10:42:32 GMT+0000" });
+    const res = await request(app).get("/api/health");
+    expect(JSON.stringify(res.body)).not.toMatch(/2026/);
+  });
+  test("the old /api/v1/health path gives the same answer", async () => {
     const app = createApp({ pingDb: async () => { throw new Error("down"); } });
     const res = await request(app).get("/api/v1/health");
-    expect(res.status).toBe(500);
-    expect(res.body).toMatchObject({ status: "error", db: "disconnected" });
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ status: "error", db: "down" });
   });
 });
 
