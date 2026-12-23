@@ -1,4 +1,4 @@
-import express, { type NextFunction, type Request, type Response } from "express";
+import express, { type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
@@ -10,6 +10,7 @@ import { onboardingRouter } from "./onboarding/routes.js";
 import { progressRouter } from "./progress/routes.js";
 import { tracksRouter } from "./tracks/routes.js";
 import { labRouter } from "./lab/routes.js";
+import { errorHandler } from "./errorLog.js";
 
 export interface AppDeps {
   pingDb: () => Promise<string>;
@@ -44,6 +45,8 @@ export interface AppDeps {
   labLinkConfirmLimit?: number;
   /** Lab run updates allowed per visitor per minute. */
   labRunLimit?: number;
+  /** Where unexpected errors are written, one line each. Default console.error. */
+  logError?: (line: string) => void;
 }
 
 export function createApp(deps: AppDeps) {
@@ -118,15 +121,7 @@ export function createApp(deps: AppDeps) {
   app.use((_req: Request, res: Response) => {
     res.status(404).json({ error: "Not found" });
   });
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const status = (err as { status?: number })?.status;
-    if (typeof status === "number" && status >= 400 && status < 500) {
-      // Body-parser errors: malformed JSON, oversized body, etc.
-      return res.status(status).json({ error: "Invalid request body" });
-    }
-    console.error(err);
-    res.status(500).json({ error: "Internal server error" });
-  });
+  app.use(errorHandler(deps.logError));
 
   return app;
 }
