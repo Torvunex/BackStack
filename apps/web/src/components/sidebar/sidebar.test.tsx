@@ -105,7 +105,7 @@ describe("Sidebar", () => {
 describe("AccountMenu progress", () => {
   it("MenuProgress shows the course line, bar and streak", () => {
     const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: slugs.slice(0, 3), skipped: [], streak: 4 }} lessons={lessons} trackLine={null} />);
-    expect(html).toContain("Foundations · 3 of 11");
+    expect(html).toContain("Foundations · 2 of 10");
     expect(html).toContain("4-day streak");
     expect(html).not.toContain("XP");
   });
@@ -114,7 +114,7 @@ describe("AccountMenu progress", () => {
     const html = renderToStaticMarkup(
       <MenuProgress lang="en" progress={{ completed: [...slugs.slice(0, 3), "track-t1"], skipped: [], streak: 1 }} lessons={lessons.slice(0, 3)} trackLine={{ track: "python", done: 1, total: 3 }} />,
     );
-    expect(html).toContain("Foundations · 3 of 3");
+    expect(html).toContain("Foundations · 2 of 2");
     expect(html).toContain("Python track · 1 of 3");
   });
 
@@ -123,7 +123,12 @@ describe("AccountMenu progress", () => {
       <MenuProgress lang="en" progress={{ completed: ["l0", "track-t1"], skipped: [], streak: 1 }} lessons={lessons} trackLine={null} />,
     );
     expect(html).not.toContain("track ·");
-    expect(html).toContain("Foundations · 1 of 11");
+    expect(html).toContain("Foundations · 0 of 10");
+  });
+
+  it("MenuProgress leaves the welcome out of the Foundations count, like the lesson pages", () => {
+    const html = renderToStaticMarkup(<MenuProgress lang="en" progress={{ completed: ["l0"], skipped: [], streak: 1 }} lessons={lessons.slice(0, 1)} trackLine={null} />);
+    expect(html).not.toContain("Foundations ·");
   });
 
   it("MenuProgress renders nothing without progress", () => {
