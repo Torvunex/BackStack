@@ -98,6 +98,14 @@ describe("LessonFinish", () => {
     expect(html).toContain("Next lesson");
     expect(html).toContain("HTTP");
   });
+  it("previews the next lesson on hover when its summary is known", () => {
+    const html = renderToStaticMarkup(
+      <LessonFinish lang="en" complete={null} next={{ href: "/learn/http", title: "HTTP", summary: "Requests and responses", minutes: 8 }} />,
+    );
+    // The link is the hover card's trigger; the card itself only renders on hover.
+    expect(html).toMatch(/<a[^>]*data-state="closed"[^>]*href="\/learn\/http"|<a[^>]*href="\/learn\/http"[^>]*data-state="closed"/);
+    expect(html).not.toContain("Requests and responses");
+  });
   it("shows only the complete control on the last lesson", () => {
     const html = renderToStaticMarkup(<LessonFinish lang="en" complete={<button>Done</button>} next={null} />);
     expect(html).not.toContain("Next lesson");

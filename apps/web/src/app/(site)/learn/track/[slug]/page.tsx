@@ -120,7 +120,7 @@ export default async function TrackLessonPage({ params }: { params: Promise<{ sl
             completed={!!progress?.completed.includes(key)}
           />
         }
-        next={next ? { href: trackHref(next.slug), title: next.title.en } : null}
+        next={next ? { href: trackHref(next.slug), title: next.title.en, summary: next.summary, minutes: next.estimatedMinutes } : null}
       />
       <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
     </article>
