@@ -18,10 +18,11 @@ describe("challengeSchema", () => {
   it("accepts a minimal challenge", () => expect(ok({})).toBe(true));
 
   it("starter required iff help is starter", () => {
-    const starter = { node: "n", python: "p" };
+    const starter = { node: "n", python: "p", go: "g" };
     expect(ok({ help: "starter" })).toBe(false);
     expect(ok({ help: "starter", starter })).toBe(true);
     expect(ok({ help: "own", starter })).toBe(false);
+    expect(ok({ help: "starter", starter: { node: "n", python: "p" } })).toBe(false);
   });
 
   it("hints (2-3) iff help is hints", () => {

@@ -48,7 +48,7 @@ export default async function LabChallengePage({ params }: { params: Promise<{ s
       <ChallengeStatement
         lang={lang}
         challenge={challenge}
-        track={track === "node" || track === "python" ? track : null}
+        track={track === "unavailable" ? null : track}
         passedAt={passedAt}
         deviceName={deviceName}
         initialRun={labRun.run}

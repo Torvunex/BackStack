@@ -52,7 +52,7 @@ export const challengeSchema = z
     summary: z.string().min(1),
     needsDatabase: z.boolean(),
     setupSql: z.string().min(1).optional(),
-    starter: z.object({ node: z.string().min(1), python: z.string().min(1) }).optional(),
+    starter: z.object({ node: z.string().min(1), python: z.string().min(1), go: z.string().min(1) }).optional(),
     hints: z.array(z.string().min(1)).min(2).max(3).optional(),
     steps: z.array(stepSchema).min(1),
   })

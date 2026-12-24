@@ -40,6 +40,12 @@ describe("challenges 01 to 07", () => {
         expect(text).toContain(`slug: "${c.lesson.slug}"`);
         expect(text).toContain(`en: "${c.lesson.title}"`);
       });
+      if (c.help === "starter") {
+        it("has a Go starter that reads the port from PORT", () => {
+          expect(c.starter?.go).toBeTruthy();
+          expect(c.starter?.go).toContain('os.Getenv("PORT")');
+        });
+      }
       it("needs a database exactly for 05 to 07", () => {
         expect(c.needsDatabase).toBe(Number(c.slug.slice(0, 2)) >= 5);
       });

@@ -1,5 +1,7 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import type { Challenge } from "@backstack/challenges";
+import { TRACKS, type Track } from "@backstack/shared";
 import { Tag } from "@/components/ui/Tag";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { Icon } from "@/components/sidebar/parts";
@@ -11,7 +13,7 @@ import { Hints } from "./Hints";
 import type { LiveRun } from "./liveRun";
 import { formatDate, stepLine } from "./steps";
 
-type TrackChoice = "node" | "python" | null;
+type TrackChoice = Track | null;
 
 const heading = "mt-8 text-lg font-semibold tracking-tight";
 /** A code box with its language (or "Config") above and a Copy button, like the lesson code blocks. */
@@ -29,7 +31,7 @@ function Code({ label, children }: { label: string; children: string }) {
   );
 }
 
-const LANG_LABEL = { node: "JavaScript", python: "Python" } as const;
+const LANG_LABEL = { node: "JavaScript", python: "Python", go: "Go" } as const;
 
 /** The Lab database box, for the challenges that save data. */
 function DatabaseBox({ lang, setupSql }: { lang: Lang; setupSql: string }) {
@@ -48,25 +50,27 @@ function DatabaseBox({ lang, setupSql }: { lang: Lang; setupSql: string }) {
   );
 }
 
-/** Node and Python starters: the learner's track first; with no track both are open, Node first. */
-function Starter({ lang, starter, track }: { lang: Lang; starter: { node: string; python: string }; track: TrackChoice }) {
-  const first = track ?? "node";
-  const second = first === "node" ? "python" : "node";
-  const name = (k: "node" | "python") => t(lang, `track.${k}`);
+/** One starter per language: the learner's track first and the others folded away; with no track all are open. */
+function Starter({ lang, starter, track }: { lang: Lang; starter: Record<Track, string>; track: TrackChoice }) {
+  const first = track ?? TRACKS[0];
+  const rest = TRACKS.filter((k) => k !== first);
+  const name = (k: Track) => t(lang, `track.${k}`);
   return (
     <>
       <h3 className="mt-3 text-sm font-medium text-fg">{name(first)}</h3>
       <Code label={LANG_LABEL[first]}>{starter[first]}</Code>
-      {track ? (
-        <details className="mt-3">
-          <summary className="ring-focus cursor-pointer text-sm text-muted hover:text-fg">{t(lang, "lab.otherLang", { lang: name(second) })}</summary>
-          <Code label={LANG_LABEL[second]}>{starter[second]}</Code>
-        </details>
-      ) : (
-        <>
-          <h3 className="mt-5 text-sm font-medium text-fg">{name(second)}</h3>
-          <Code label={LANG_LABEL[second]}>{starter[second]}</Code>
-        </>
+      {rest.map((k) =>
+        track ? (
+          <details key={k} className="mt-3">
+            <summary className="ring-focus cursor-pointer text-sm text-muted hover:text-fg">{t(lang, "lab.otherLang", { lang: name(k) })}</summary>
+            <Code label={LANG_LABEL[k]}>{starter[k]}</Code>
+          </details>
+        ) : (
+          <Fragment key={k}>
+            <h3 className="mt-5 text-sm font-medium text-fg">{name(k)}</h3>
+            <Code label={LANG_LABEL[k]}>{starter[k]}</Code>
+          </Fragment>
+        ),
       )}
     </>
   );
