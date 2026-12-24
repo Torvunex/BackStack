@@ -23,7 +23,7 @@ func echo(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 100<<10))
 	if err != nil {
-		writeJSON(w, 500, []byte(`{"error":"Internal Server Error"}`))
+		writeJSON(w, 413, []byte(`{"error":"Request body is too large"}`))
 		return
 	}
 	if len(body) == 0 {
