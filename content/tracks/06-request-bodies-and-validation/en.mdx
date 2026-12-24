@@ -88,9 +88,23 @@ pip install pydantic
 
 </Code>
 
+<Code go>
+
+```bash
+# Nothing to install: encoding/json is part of Go.
+```
+
+</Code>
+
 <Only python>
 
 Pydantic came along with FastAPI, so this command only makes sure it is there.
+
+</Only>
+
+<Only go>
+
+Go needs no validation library here: you describe the body with a struct and write the checks yourself, so the error words are yours.
 
 </Only>
 
@@ -136,6 +150,31 @@ class TodoUpdate(BaseModel):
 
 </Code>
 
+<Code go>
+
+```go
+// A pointer stays nil when the client did not send the field.
+type createTodoBody struct {
+	Title *string `json:"title"`
+}
+
+type updateTodoBody struct {
+	Title *string `json:"title"`
+	Done  *bool   `json:"done"`
+}
+
+// checkTitle trims a title and checks its length.
+func checkTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if n := utf8.RuneCountInString(title); n < 1 || n > 200 {
+		return "", errors.New("title: must be 1 to 200 characters")
+	}
+	return title, nil
+}
+```
+
+</Code>
+
 <Only node>
 
 `z.string().trim().min(1).max(200)` reads left to right: text, trimmed, at least 1 character, at most 200. `.optional()` means the key may be missing. `z.object({ ... })` describes an object with those keys. Keys the client sends that are not in the schema are dropped, so a client cannot sneak in an `id`.
@@ -145,6 +184,12 @@ class TodoUpdate(BaseModel):
 <Only python>
 
 A Pydantic **model** is a `class` that lists the fields you accept, with their types. Think of it as a template for a valid body. `Title` is a text type with the same rules as in Node: trimmed, 1 to 200 characters. `| None = None` makes a field optional. `StrictBool` accepts only real `true` and `false`, not `"yes"` or `1`. Fields the client sends that are not in the model are dropped, so a client cannot sneak in an `id`.
+
+</Only>
+
+<Only go>
+
+The struct says which keys you accept; other keys are dropped, so a client cannot sneak in an `id`. A pointer (`*string`, `*bool`) stays `nil` when the key is missing.
 
 </Only>
 
@@ -387,6 +432,230 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+)
+
+type Todo struct {
+	ID    int    `json:"id"`
+	Title string `json:"title"`
+	Done  bool   `json:"done"`
+}
+
+// A pointer stays nil when the client did not send the field.
+type createTodoBody struct {
+	Title *string `json:"title"`
+}
+
+type updateTodoBody struct {
+	Title *string `json:"title"`
+	Done  *bool   `json:"done"`
+}
+
+// Go runs requests at the same time, so a lock guards the list.
+var (
+	mu     sync.Mutex
+	todos  = []Todo{}
+	nextID = 1
+)
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+func badRequest(w http.ResponseWriter, message string) {
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": message})
+}
+
+// readBody reads a JSON body into target. Fields the struct does not have are dropped.
+func readBody(r *http.Request, target any) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 100_000))
+	if err == nil {
+		err = json.Unmarshal(body, target)
+	}
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) && wrongType.Field != "" {
+		return fmt.Errorf("%s: wrong type, got %s", wrongType.Field, wrongType.Value)
+	}
+	if err != nil {
+		return errors.New("Request body is not valid JSON")
+	}
+	return nil
+}
+
+// checkTitle trims a title and checks its length.
+func checkTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if n := utf8.RuneCountInString(title); n < 1 || n > 200 {
+		return "", errors.New("title: must be 1 to 200 characters")
+	}
+	return title, nil
+}
+
+// findTodo returns the position of the todo in the list, or -1.
+func findTodo(id int) int {
+	return slices.IndexFunc(todos, func(todo Todo) bool { return todo.ID == id })
+}
+
+func health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func listTodos(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	defer mu.Unlock()
+	if !r.URL.Query().Has("done") {
+		writeJSON(w, http.StatusOK, todos)
+		return
+	}
+	done := r.URL.Query().Get("done")
+	if done != "true" && done != "false" {
+		badRequest(w, "done must be true or false")
+		return
+	}
+	matching := []Todo{} // empty, not nil, so it prints [] and not null
+	for _, todo := range todos {
+		if todo.Done == (done == "true") {
+			matching = append(matching, todo)
+		}
+	}
+	writeJSON(w, http.StatusOK, matching)
+}
+
+func getTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		badRequest(w, "id must be a whole number")
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	i := findTodo(id)
+	if i < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Todo not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, todos[i])
+}
+
+func createTodo(w http.ResponseWriter, r *http.Request) {
+	var body createTodoBody
+	if err := readBody(r, &body); err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if body.Title == nil {
+		badRequest(w, "title: is required")
+		return
+	}
+	title, err := checkTitle(*body.Title)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	todo := Todo{ID: nextID, Title: title}
+	nextID++
+	todos = append(todos, todo)
+	writeJSON(w, http.StatusOK, todo)
+}
+
+func updateTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		badRequest(w, "id must be a whole number")
+		return
+	}
+	var body updateTodoBody
+	if err := readBody(r, &body); err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if body.Title != nil {
+		title, err := checkTitle(*body.Title)
+		if err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+		body.Title = &title
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	i := findTodo(id)
+	if i < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Todo not found"})
+		return
+	}
+	if body.Title != nil {
+		todos[i].Title = *body.Title
+	}
+	if body.Done != nil {
+		todos[i].Done = *body.Done
+	}
+	writeJSON(w, http.StatusOK, todos[i])
+}
+
+func deleteTodo(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		badRequest(w, "id must be a whole number")
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	i := findTodo(id)
+	if i < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Todo not found"})
+		return
+	}
+	todo := todos[i]
+	todos = slices.Delete(todos, i, i+1)
+	writeJSON(w, http.StatusOK, todo)
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", health)
+	mux.HandleFunc("GET /todos", listTodos)
+	mux.HandleFunc("GET /todos/{id}", getTodo)
+	mux.HandleFunc("POST /todos", createTodo)
+	mux.HandleFunc("PATCH /todos/{id}", updateTodo)
+	mux.HandleFunc("DELETE /todos/{id}", deleteTodo)
+	mux.HandleFunc("/", http.NotFound)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	fmt.Println("Server listening on port " + port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
 The two sample todos are gone: the list now starts empty, and a counter hands out ids 1, 2, 3, and so on. An id is never used twice, even after a delete.
 
 Read what is new.
@@ -416,6 +685,13 @@ If the body is not even valid JSON, such as `{bad`, `express.json()` rejects it 
 <Only python>
 
 FastAPI answers failed validation with status `422` and its own `{"detail": [...]}` body. To make both tracks answer the same, the file adds an **exception handler**: a function that FastAPI calls when a `RequestValidationError` happens. The handler takes the first problem from `error.errors()`. Its `loc` says where the problem is, such as `("body", "title")`, and `loc[1:]` skips the first part. It then builds a message like `title: String should have at least 1 character`, and answers `400` with `{"error": ...}`. Copy the `async def` as it is: FastAPI wants error handlers written that way. The handler also catches the `/todos/abc` and `?done=maybe` mistakes, and malformed JSON, so they answer `400` as well.
+
+</Only>
+
+<Only go>
+
+1. `readBody` parses the JSON into the struct. It names the field when the type is wrong, and answers `Request body is not valid JSON` for broken JSON.
+2. `badRequest` sends `400` with `{"error": ...}`, and the `return` after it stops the handler. In `PATCH`, the id and body are checked before the todo is looked up.
 
 </Only>
 
