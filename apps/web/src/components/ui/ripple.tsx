@@ -1,6 +1,14 @@
 "use client";
 
-import { Children, cloneElement, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  type ComponentProps,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   RippleButton,
   RippleButtonRipples,
@@ -25,6 +33,20 @@ type Props = Omit<ComponentProps<"button">, "children"> & {
   children?: ReactNode;
 };
 
+type PointerDown = (e: PointerEvent<HTMLButtonElement>) => void;
+
+/**
+ * Motion's press animation answers Enter by dispatching a fake pointerdown. A Radix menu trigger
+ * opens on Enter and toggles again on pointerdown, so the fake one shut the menu at once. Cancel
+ * pointerdowns the browser didn't produce; Radix skips cancelled events, and Motion's press still runs.
+ */
+export function guardPointerDown(next?: PointerDown): PointerDown {
+  return (e) => {
+    if (!e.nativeEvent.isTrusted) e.preventDefault();
+    next?.(e);
+  };
+}
+
 /**
  * Every button on the site: a ripple spreads from where it was pressed and the button presses in on a
  * spring (Animate UI's Ripple Button). With `asChild` the single child (a `<Link>`) becomes the button.
@@ -46,6 +68,7 @@ export function Ripple({ tone = "fg", soft = false, className, children, asChild
   }
   const props = {
     ...rest,
+    onPointerDown: guardPointerDown(rest.onPointerDown),
     asChild,
     tapScale: soft ? 0.985 : 0.97,
     className: cn(tones[tone], className),
