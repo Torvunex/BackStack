@@ -79,7 +79,7 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
       <LessonFinish
         lang={lang}
         complete={<CompleteControl lang={lang} progressSlug={meta.slug} pagePath={here} signedIn={session.status === "signedIn"} completed={!!progress?.completed.includes(meta.slug)} />}
-        next={next && nextTitle ? { href: `/learn/${next.slug}`, title: nextTitle } : null}
+        next={next && nextTitle ? { href: `/learn/${next.slug}`, title: nextTitle, summary: next.summary, minutes: next.estimatedMinutes } : null}
       />
       <CommunityLink lang={lang} url={communityUrl()} variant="lesson" />
     </article>
