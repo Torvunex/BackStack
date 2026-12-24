@@ -28,14 +28,14 @@ quiz:
 To write a backend you need three things:
 
 - A **runtime**: the program that reads your code and runs it. For the Node.js track it is Node.js. For the Python track it is Python.
+- An **editor**: a program for writing code. We use Visual Studio Code (VS Code). It is free.
+- A **terminal**: a text window where you type commands. You will use it all the time.
+
 <Only go>
 
 For the Go track, the runtime is the Go toolchain: it builds your code into a program and runs it.
 
 </Only>
-
-- An **editor**: a program for writing code. We use Visual Studio Code (VS Code). It is free.
-- A **terminal**: a text window where you type commands. You will use it all the time.
 
 New to backend ideas such as servers and requests? Do the free [Foundations](/learn) lessons first. They take about 80 minutes to read, and this track builds on them.
 
@@ -281,13 +281,13 @@ func main() {
 
 </Code>
 
+The first line starts with `//` (Node) or `#` (Python). That is a **comment**: a note for humans that the computer ignores. The second line stores some text in a **variable** called `name`. The third line prints text to the terminal, filling in the variable. T2 explains these properly.
+
 <Only go>
 
-A Go file also starts with `package main` and imports what it uses, here `fmt` for printing. The code to run goes inside `func main()`, `:=` creates the variable, and `%s` is where `Printf` puts it.
+In Go, the file starts with `package main` and imports `fmt` for printing, and the lines that store and print the text sit inside `func main()`. `:=` creates the variable, and `%s` is where `Printf` puts it.
 
 </Only>
-
-The first line starts with `//` (Node) or `#` (Python). That is a **comment**: a note for humans that the computer ignores. The second line stores some text in a **variable** called `name`. The third line prints text to the terminal, filling in the variable. T2 explains these properly.
 
 Run it from the terminal:
 
