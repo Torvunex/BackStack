@@ -44,7 +44,7 @@ BackStack teaches backend in Node (TypeScript or JavaScript) and Python. The own
 - **The Lab CLI** (`packages/lab-cli`, published as `backstack-lab`) learns to start Go and Rust servers: `detectStart` recognises `go.mod` (`go run .`) and `Cargo.toml` (`cargo run`), and the start timeout grows for these so a first `cargo run` compile isn't cut off. This needs a new CLI release that **the owner publishes**; until it's out, Go and Rust learners pass `--start` themselves, and the Lab pages say so.
 
 ## Verification
-- Go and Rust toolchains are needed on the build machine to compile lesson code; neither is installed today. Installing them is the owner's call (one `winget` command each).
+- Go and Rust code is built and run in Docker with the official images (`golang:1.24-alpine`, `rust:1-slim`), chosen by the owner; nothing is installed on Windows.
 - Each lesson's Go and Rust programs are extracted to a scratch folder and built (`go build`, `cargo build`); servers are started and hit with the lesson's own curl check where the lesson has one.
 - The 7 Lab solutions in Go and Rust are run against the Lab's checks.
 - Site checks (type check, tests, builds) run on every PR as now.
