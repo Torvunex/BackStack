@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PICKABLE_TRACKS, TRACKS, trackLessonMetaSchema, trackPutSchema, type Track } from "./track.ts";
+import { TRACKS, trackLessonMetaSchema, trackPutSchema } from "./track.ts";
 
 const q = { q: "What?", options: ["a", "b", "c"], answer: 1, why: "Because." };
 const valid = {
@@ -45,7 +45,7 @@ describe("trackPutSchema", () => {
   it("accepts only pickable tracks", () => {
     expect(trackPutSchema.safeParse({ track: "node" }).success).toBe(true);
     expect(trackPutSchema.safeParse({ track: "python" }).success).toBe(true);
-    expect(trackPutSchema.safeParse({ track: "go" }).success).toBe((PICKABLE_TRACKS as readonly Track[]).includes("go"));
+    expect(trackPutSchema.safeParse({ track: "go" }).success).toBe(false);
   });
   it("TRACKS lists node, python and go in that order", () => {
     expect(TRACKS).toEqual(["node", "python", "go"]);

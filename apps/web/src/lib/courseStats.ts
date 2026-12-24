@@ -1,5 +1,5 @@
 import path from "node:path";
-import { TRACKS } from "@backstack/shared";
+import { PICKABLE_TRACKS } from "@backstack/shared";
 import { challenges } from "@backstack/challenges";
 import { numberedCount } from "./course";
 import { defaultContentRoot, listLessons, readIfExists } from "./content";
@@ -24,7 +24,7 @@ export async function courseStats(root = defaultContentRoot()): Promise<CourseSt
   const [lessons, trackLessons] = await Promise.all([listLessons(root), listTrackLessons(root)]);
   const files = await Promise.all(lessons.map((l) => readIfExists(path.join(root, "foundation", l.slug, "en.mdx"))));
   return {
-    languages: TRACKS.length,
+    languages: PICKABLE_TRACKS.length,
     foundationLessons: numberedCount(lessons), // the welcome is "Start here", not counted
     trackLessons: trackLessons.length,
     challenges: challenges.length,

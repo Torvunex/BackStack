@@ -76,6 +76,11 @@ describe("RollingWindows", () => {
     for (const n of [2, 11, 17, 7, 10]) expect(html).toContain(`<span class="sr-only">${n}</span>`);
     expect(html).toContain("Progress (example)");
   });
+  it("names one language chip per pickable track: Node.js and Python only", () => {
+    const html = renderToStaticMarkup(<RollingWindows stats={{ languages: 2, foundationLessons: 11, trackLessons: 17, challenges: 7, tryIt: 10 }} />);
+    const chips = [...html.matchAll(/<span class="rounded-full border border-border px-2 py-0\.5 text-xs text-muted">([^<]*)<\/span>/g)].map((m) => m[1]);
+    expect(chips).toEqual(["Node.js", "Python"]);
+  });
 });
 
 describe("TaskCards", () => {
