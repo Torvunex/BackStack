@@ -1,11 +1,14 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp";
 import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 
-const fieldClass =
-  "ring-focus mt-1.5 w-full rounded-lg border border-border-strong bg-transparent px-3 py-2 font-mono text-base uppercase tracking-widest text-fg transition-colors placeholder:text-subtle hover:border-subtle";
+/** What the eight boxes keep from typing or a paste: letters and digits, uppercased, so "abcd-2345" fills them all. */
+export function codeChars(text: string): string {
+  return text.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 8);
+}
 
 /** Lowercase, spaces and the dash all work: "abcd 2345" becomes "ABCD-2345". Anything else is left for the API to refuse. */
 export function normalizeUserCode(typed: string): string {
@@ -56,6 +59,7 @@ export function LinkForm({ lang }: { lang: Lang }) {
   const [waiting, setWaiting] = useState<{ userCode: string; deviceName: string } | null>(null);
   const [linked, setLinked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
 
   async function send(path: "lookup" | "confirm", userCode: string) {
     setBusy(true);
@@ -104,19 +108,34 @@ export function LinkForm({ lang }: { lang: Lang }) {
 
   return (
     <form onSubmit={onLookup} className="mt-6 max-w-sm space-y-4">
-      <label className="block text-sm font-medium">
-        {t(lang, "lab.linkCode")}
-        <input
+      <div>
+        <label htmlFor="lab-code" className="block text-sm font-medium">
+          {t(lang, "lab.linkCode")}
+        </label>
+        <InputOTP
+          id="lab-code"
           name="code"
-          required
-          maxLength={40}
+          maxLength={8}
+          value={code}
+          onChange={(v) => setCode(codeChars(v))}
+          pasteTransformer={codeChars}
           autoComplete="off"
           autoCapitalize="characters"
-          spellCheck={false}
-          placeholder="ABCD-2345"
-          className={fieldClass}
-        />
-      </label>
+          containerClassName="mt-1.5"
+        >
+          <InputOTPGroup>
+            {[0, 1, 2, 3].map((i) => (
+              <InputOTPSlot key={i} index={i} />
+            ))}
+          </InputOTPGroup>
+          <InputOTPSeparator />
+          <InputOTPGroup>
+            {[4, 5, 6, 7].map((i) => (
+              <InputOTPSlot key={i} index={i} />
+            ))}
+          </InputOTPGroup>
+        </InputOTP>
+      </div>
       {error ? (
         <p role="alert" className="text-sm text-err">
           {error}
