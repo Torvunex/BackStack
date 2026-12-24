@@ -14,7 +14,7 @@ quiz:
   - q: "Why put risky code, like reading a file, inside try?"
     options: ["It makes the code run faster","It repairs the error by itself, so nothing needs handling","You can handle an error instead of the program crashing"]
     answer: 2
-    why: "When an error happens inside try, the program jumps to the catch or except part, where you decide what to do."
+    why: "When an error happens inside try, the program jumps to the catch or except part, where you decide what to do. Go has no try; you check the returned err instead."
   - q: "What is a module?"
     options: ["A type of error that stops your program","A file whose code other files can import and reuse","A package that you must install first"]
     answer: 1
@@ -22,7 +22,7 @@ quiz:
   - q: "Where do packages go when you install them for a project?"
     options: ["Into the project: node_modules for npm, the virtual environment for pip","Into the Windows folder, shared by all programs","They are not stored, so you install them on every run"]
     answer: 0
-    why: "Each project keeps its own packages, so different projects can use different versions."
+    why: "Each project keeps its own packages, so different projects can use different versions. In Go, downloaded packages sit in one shared cache, and go.mod records the versions each project uses."
 ---
 
 **Goal:** turn JSON into data and back, handle errors with `try`, and use modules and packages. You will build a script that reads a `notes.json` file.
