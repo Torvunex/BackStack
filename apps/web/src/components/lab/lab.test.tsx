@@ -11,7 +11,7 @@ import { ChallengeList } from "./ChallengeList";
 import { LabProgress } from "./LabProgress";
 import { ChallengeStatement } from "./ChallengeStatement";
 import { Devices, removeErrorText } from "./Devices";
-import { LinkReview, normalizeUserCode } from "./LinkForm";
+import { LinkForm, LinkReview, codeChars, normalizeUserCode } from "./LinkForm";
 import { stepLine } from "./steps";
 
 const ch = (slug: string): Challenge => {
@@ -214,6 +214,30 @@ describe("normalizeUserCode", () => {
   });
   it("leaves a wrong-length code readable instead of guessing", () => {
     expect(normalizeUserCode("abc")).toBe("ABC");
+  });
+});
+
+describe("codeChars", () => {
+  it("keeps letters and digits, uppercased, so a pasted ABCD-2345 fills all eight boxes", () => {
+    expect(codeChars("abcd-2345")).toBe("ABCD2345");
+    expect(codeChars(" ab cd 23 45 ")).toBe("ABCD2345");
+  });
+  it("stops at eight characters", () => {
+    expect(codeChars("ABCD-2345-XYZ")).toBe("ABCD2345");
+  });
+});
+
+describe("LinkForm", () => {
+  const html = renderToStaticMarkup(<LinkForm lang="en" />);
+  it("asks for the code in eight boxes, four, a dash, then four", () => {
+    expect(html.match(/data-slot="code-slot"/g)).toHaveLength(8);
+    expect(html.match(/data-slot="code-group"/g)).toHaveLength(2);
+    expect(html).toContain('role="separator"');
+  });
+  it("keeps one real field named code, limited to eight characters", () => {
+    expect(html.match(/<input/g)).toHaveLength(1);
+    expect(html).toContain('name="code"');
+    expect(html).toContain('maxLength="8"');
   });
 });
 
