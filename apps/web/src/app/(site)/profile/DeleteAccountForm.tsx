@@ -4,6 +4,7 @@ import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 import { fieldClass } from "@/components/AuthForm";
 import { Button } from "@/components/ui/Button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 export type DeleteOutcome = "empty" | "done" | "wrong" | "limited" | "error";
 type Request = (path: string, init: { method: string; body?: unknown }) => Promise<{ status: number }>;
@@ -21,9 +22,9 @@ export async function submitDelete(password: string, request: Request = apiReque
   }
 }
 
-/** Deletes the account for good, after a second step that asks for the password. */
+/** Deletes the account for good, after a dialog that asks for the password. */
 export function DeleteAccountForm({ lang }: { lang: Lang }) {
-  const [confirming, setConfirming] = useState(false);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<DeleteOutcome | null>(null);
 
@@ -40,6 +41,12 @@ export function DeleteAccountForm({ lang }: { lang: Lang }) {
     setOutcome(result);
   }
 
+  function onOpenChange(next: boolean) {
+    if (busy) return; // Don't close halfway through deleting.
+    setOpen(next);
+    if (!next) setOutcome(null);
+  }
+
   const message =
     outcome === "empty" ? t(lang, "profile.deleteEmpty")
     : outcome === "wrong" ? t(lang, "profile.deleteWrong")
@@ -47,30 +54,36 @@ export function DeleteAccountForm({ lang }: { lang: Lang }) {
     : outcome === "error" ? t(lang, "auth.error.generic")
     : null;
 
-  if (!confirming) {
-    return (
-      <Button variant="secondary" onClick={() => setConfirming(true)} className="text-err!">
-        {t(lang, "profile.deleteStart")}
-      </Button>
-    );
-  }
-
   return (
-    <form onSubmit={onSubmit} className="max-w-sm space-y-4">
-      <p className="text-sm text-fg">{t(lang, "profile.deleteConfirm")}</p>
-      <label className="block text-sm font-medium">
-        {t(lang, "profile.currentPassword")}
-        <input name="password" type="password" required maxLength={128} autoComplete="current-password" autoFocus className={fieldClass} />
-      </label>
-      {message ? <p role="alert" className="text-sm text-err">{message}</p> : null}
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" variant="secondary" loading={busy} className="border-err! text-err!">
-          {t(lang, "profile.deleteSubmit")}
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>
+        <Button variant="secondary" className="text-err!">
+          {t(lang, "profile.deleteStart")}
         </Button>
-        <Button variant="quiet" disabled={busy} onClick={() => (setConfirming(false), setOutcome(null))}>
-          {t(lang, "profile.deleteCancel")}
-        </Button>
-      </div>
-    </form>
+      </DialogTrigger>
+      <DialogContent closeLabel={t(lang, "profile.deleteCancel")}>
+        <form onSubmit={onSubmit} className="grid gap-4">
+          <div className="grid gap-2">
+            <DialogTitle>{t(lang, "profile.deleteTitle")}</DialogTitle>
+            <DialogDescription>{t(lang, "profile.deleteLead")}</DialogDescription>
+          </div>
+          <label className="block text-sm font-medium text-fg">
+            {t(lang, "profile.deleteConfirm")}
+            <input name="password" type="password" required maxLength={128} autoComplete="current-password" autoFocus className={fieldClass} />
+          </label>
+          {message ? <p role="alert" className="text-sm text-err">{message}</p> : null}
+          <div className="-mx-5 -mb-5 flex flex-col-reverse gap-2 rounded-b-xl border-t border-border bg-surface px-5 py-4 sm:flex-row sm:justify-end">
+            <DialogClose asChild>
+              <Button variant="quiet" disabled={busy}>
+                {t(lang, "profile.deleteCancel")}
+              </Button>
+            </DialogClose>
+            <Button type="submit" variant="secondary" loading={busy} className="border-err! text-err!">
+              {t(lang, "profile.deleteSubmit")}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
