@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
+import { PgRateLimitStore } from "../db/rateLimitStore.js";
 import { z } from "zod";
 import { challenges } from "@backstack/challenges";
 import type { Db } from "../db/index.js";
@@ -53,14 +54,15 @@ const NO_RUN = "No finished run of this challenge from this computer reached Bac
 
 export function labRouter(db: Db, opts: LabRouterOpts) {
   const r = Router();
-  const limiter = (windowMs: number, limit: number, error: string) =>
-    rateLimit({ windowMs, limit, standardHeaders: true, legacyHeaders: false, keyGenerator: rateLimitKey(opts.proxySecret), message: { error } });
-  const startLimiter = limiter(60 * 60_000, opts.startLimit, "Too many link requests, try again later");
-  const tokenLimiter = limiter(60_000, opts.tokenLimit, "Too many requests, slow down");
-  const passLimiter = limiter(60_000, opts.passLimit, "Too many requests, slow down");
-  const runLimiter = limiter(60_000, opts.runLimit, "Too many requests, slow down");
+  const limiter = (name: string, windowMs: number, limit: number, error: string) =>
+    rateLimit({ store: new PgRateLimitStore(db, name), windowMs, limit, standardHeaders: true, legacyHeaders: false, keyGenerator: rateLimitKey(opts.proxySecret), message: { error } });
+  const startLimiter = limiter("lab-start", 60 * 60_000, opts.startLimit, "Too many link requests, try again later");
+  const tokenLimiter = limiter("lab-token", 60_000, opts.tokenLimit, "Too many requests, slow down");
+  const passLimiter = limiter("lab-pass", 60_000, opts.passLimit, "Too many requests, slow down");
+  const runLimiter = limiter("lab-run", 60_000, opts.runLimit, "Too many requests, slow down");
   // Keyed on the signed-in user, so it must run after the `user` middleware.
   const confirmLimiter = rateLimit({
+    store: new PgRateLimitStore(db, "lab-confirm"),
     windowMs: 10 * 60_000,
     limit: opts.confirmLimit,
     standardHeaders: true,
