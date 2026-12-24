@@ -20,10 +20,13 @@ export const trackLessonMetaSchema = lessonMetaSchema.omit({ videoId: true }).ex
 
 export type TrackLessonMeta = z.infer<typeof trackLessonMetaSchema>;
 
-export const TRACKS = ["node", "python"] as const;
+export const TRACKS = ["node", "python", "go"] as const;
 export type Track = (typeof TRACKS)[number];
+
+/** What the picker offers and the API accepts. A track joins once all its lessons exist. */
+export const PICKABLE_TRACKS = ["node", "python"] as const satisfies readonly Track[];
 
 /** Progress slugs for track lessons are `track-<content slug>`; Foundations slugs have no prefix. */
 export const TRACK_PREFIX = "track-";
 
-export const trackPutSchema = z.object({ track: z.enum(TRACKS) });
+export const trackPutSchema = z.object({ track: z.enum(PICKABLE_TRACKS) });

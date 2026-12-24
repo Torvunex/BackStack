@@ -5,7 +5,9 @@
 // The numbers come from courseStats() (lib/courseStats.ts), counted when the site builds.
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
+import { PICKABLE_TRACKS } from "@backstack/shared";
 import type { CourseStats } from "@/lib/courseStats";
+import { t } from "@/lib/i18n";
 import { LogoMark } from "./HomeNav";
 import { NumberCard, ProgressCard, StatusCard, StepsCard, ThemeCard, ToastCard } from "./OrbitCards";
 
@@ -19,7 +21,7 @@ export function RollingWindows({ stats }: { stats: CourseStats }) {
   const held = useRef(false); // keyboard focus is on the ring
 
   const cards = [
-    <NumberCard key="lang" label="Languages" value={stats.languages} start={seen} note={<span className="flex gap-1.5"><Chip>Node.js</Chip><Chip>Python</Chip></span>} />,
+    <NumberCard key="lang" label="Languages" value={stats.languages} start={seen} note={<span className="flex gap-1.5">{PICKABLE_TRACKS.map((track) => <Chip key={track}>{t("en", `track.${track}`)}</Chip>)}</span>} />,
     <NumberCard key="found" label="Foundations lessons" value={stats.foundationLessons} start={seen} note="No language needed yet" />,
     <StatusCard key="codes" running={inView && !reduce} />,
     <NumberCard key="lab" label="Lab challenges" value={stats.challenges} start={seen} note="Checked on your own computer" />,

@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import type { Track } from "@backstack/shared";
 import { defaultContentRoot } from "./content";
 import { findCodePairProblems, getTrackLesson, listTrackLessons, listTrackLessonsOrEmpty } from "./tracks";
 import en from "../messages/en.json";
@@ -119,7 +120,41 @@ describe("findCodePairProblems", () => {
     expect(findCodePairProblems("<Only ts>\nx\n</Only>\n<Only js>\ny\n</Only>")).toEqual([]);
     expect(findCodePairProblems("<Only ruby>\nx\n</Only>")).toHaveLength(1);
   });
+
+  const block = (lang: string) => `<Code ${lang}>\n\`\`\`\nx\n\`\`\`\n</Code>`;
+  const step = (...langs: string[]) => langs.map(block).join("\n\n");
+  const all = ["node", "python", "go"] as const;
+
+  it("accepts node, python and go when go is required or optional", () => {
+    expect(findCodePairProblems(step(...all), all)).toEqual([]);
+    expect(findCodePairProblems(step(...all))).toEqual([]);
+  });
+  it("reports blocks out of order once", () => {
+    const p = findCodePairProblems(step("node", "go", "python"));
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/order.*<Code node>, <Code python>, <Code go>/);
+  });
+  it("reports a missing go block when go is required", () => {
+    const p = findCodePairProblems(step("node", "python"), all);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/line 1: .*followed by a <Code go> block/);
+  });
+  it("reports a lone go block once", () => {
+    expect(findCodePairProblems(step("go"))).toHaveLength(1);
+    expect(findCodePairProblems(step("go"), all)).toHaveLength(1);
+  });
+  it("checks each code step on its own", () => {
+    expect(findCodePairProblems(`${step(...all)}\n\ntext\n\n${step(...all)}`, all)).toEqual([]);
+    expect(findCodePairProblems(`${step(...all)}\n\ntext\n\n${step("node", "python")}`, all)).toHaveLength(1);
+  });
+  it("accepts Only go and rejects Only rust", () => {
+    expect(findCodePairProblems("<Only go>\nx\n</Only>")).toEqual([]);
+    expect(findCodePairProblems("<Only rust>\nx\n</Only>")).toHaveLength(1);
+  });
 });
+
+/** Lessons up to this order must have Go code; each batch of Go lessons raises it. */
+const GO_LESSONS_THROUGH = 0;
 
 describe("repository content", () => {
   let lessons: Awaited<ReturnType<typeof listTrackLessons>> = [];
@@ -144,7 +179,8 @@ describe("repository content", () => {
       await expect(serialize(r.source, mdxOptions), l.slug).resolves.toBeTruthy();
       expect(r.source, l.slug).toMatch(/\*\*Goal:\*\*/);
       expect(r.source, l.slug).toMatch(/^## Try it\s*$/m);
-      expect(findCodePairProblems(r.source), l.slug).toEqual([]);
+      const required: Track[] = l.order <= GO_LESSONS_THROUGH ? ["node", "python", "go"] : ["node", "python"];
+      expect(findCodePairProblems(r.source, required), l.slug).toEqual([]);
       expect(r.source, l.slug).toMatch(/<Code node>/);
     }
   });

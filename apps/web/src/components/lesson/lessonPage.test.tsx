@@ -24,6 +24,8 @@ describe("codeLabel", () => {
     expect(codeLabel("language-python")).toBe("Python");
     expect(codeLabel("language-dockerfile")).toBe("Dockerfile");
     expect(codeLabel("language-toml")).toBe("toml");
+    expect(codeLabel("language-go")).toBe("Go");
+    expect(codeLabel("language-golang")).toBe("Go");
     expect(codeLabel(undefined)).toBeNull();
   });
 });

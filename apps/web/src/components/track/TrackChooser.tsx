@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
-import { TRACKS, type Track } from "@backstack/shared";
+import { PICKABLE_TRACKS, type Track } from "@backstack/shared";
 import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
 import { Button } from "../ui/Button";
@@ -88,7 +88,7 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
         {note}
         <h2 className="text-lg font-semibold">{t(lang, "track.promptTitle")}</h2>
         <p className="mt-1.5 text-sm text-muted">{t(lang, "track.promptLead")}</p>
-        <div className="mt-4 flex flex-wrap gap-3">{TRACKS.map((track) => <Fragment key={track}>{action(track)}</Fragment>)}</div>
+        <div className="mt-4 flex flex-wrap gap-3">{PICKABLE_TRACKS.map((track) => <Fragment key={track}>{action(track)}</Fragment>)}</div>
         {alert}
       </section>
     );
@@ -98,7 +98,7 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
     <div>
       {note}
       <div className="grid gap-4 sm:grid-cols-2">
-        {TRACKS.map((track) => (
+        {PICKABLE_TRACKS.map((track) => (
           <div
             key={track}
             className={`flex flex-col rounded-xl border p-5 ${track === current ? "border-border-strong bg-surface" : "border-border"}`}

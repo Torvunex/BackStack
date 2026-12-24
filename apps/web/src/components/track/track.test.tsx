@@ -10,6 +10,7 @@ import { PracticeQuiz, quizFeedback } from "./PracticeQuiz";
 import { ChallengeNote, challengeTitle } from "./ChallengeNote";
 import { TrackChooser, chooseTrack } from "./TrackChooser";
 import { TrackSections } from "./TrackSections";
+import { PICKABLE_TRACKS } from "@backstack/shared";
 import enMessages from "@/messages/en.json";
 
 describe("trackComponents", () => {
@@ -26,6 +27,22 @@ describe("trackComponents", () => {
     expect(renderToStaticMarkup(<Code python><p>python code</p></Code>)).toBe("<p>python code</p>");
     expect(renderToStaticMarkup(<Only node><p>node prose</p></Only>)).toBe("");
     expect(renderToStaticMarkup(<Only python><p>python prose</p></Only>)).toBe("<p>python prose</p>");
+  });
+  it("shows only the Go blocks on the Go track", () => {
+    const { Code, Only } = trackComponents("go");
+    expect(renderToStaticMarkup(<Code go><p>go code</p></Code>)).toBe("<p>go code</p>");
+    expect(renderToStaticMarkup(<Only go><p>go prose</p></Only>)).toBe("<p>go prose</p>");
+    expect(renderToStaticMarkup(<Code node><p>node code</p></Code>)).toBe("");
+    expect(renderToStaticMarkup(<Code python><p>python code</p></Code>)).toBe("");
+    expect(renderToStaticMarkup(<Only node><p>node prose</p></Only>)).toBe("");
+    expect(renderToStaticMarkup(<Only python><p>python prose</p></Only>)).toBe("");
+  });
+  it("hides Go blocks on the other tracks", () => {
+    for (const track of ["node", "python"] as const) {
+      const { Code, Only } = trackComponents(track);
+      expect(renderToStaticMarkup(<Code go><p>go code</p></Code>)).toBe("");
+      expect(renderToStaticMarkup(<Only go><p>go prose</p></Only>)).toBe("");
+    }
   });
 });
 
@@ -96,6 +113,12 @@ describe("TrackChooser", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn />);
     expect(html).toContain("Choose Node.js");
     expect(html).toContain("Choose Python");
+  });
+  it("renders one card per pickable track, so Go stays hidden", () => {
+    const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn />);
+    expect(html.match(/<h3/g)).toHaveLength(PICKABLE_TRACKS.length);
+    for (const track of PICKABLE_TRACKS) expect(html).toContain(`>${enMessages[`track.${track}`]}</h3>`);
+    expect(html).not.toContain("Choose Go");
   });
   it("sends signed-out visitors to sign up", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn={false} />);

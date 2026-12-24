@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { cache } from "react";
-import { trackLessonMetaSchema, type TrackLessonMeta } from "@backstack/shared";
+import { TRACKS, trackLessonMetaSchema, type Track, type TrackLessonMeta } from "@backstack/shared";
 import { SLUG_RE, assertUniqueOrder, defaultContentRoot, parseFrontmatter, readIfExists } from "./content";
 
 const tracksDir = (root: string) => path.join(root, "tracks");
@@ -50,57 +50,64 @@ export async function getTrackLesson(
   return { meta, source: body };
 }
 
+const CODE_OPEN = new RegExp(`^<Code (${TRACKS.join("|")})>$`);
+const ONLY_NAMES: readonly string[] = [...TRACKS, "ts", "js"];
+
+/** The one thing wrong with a code step (its languages as written), or null. */
+function stepProblem(step: Track[], required: readonly Track[]): string | null {
+  if (step.some((lang, n) => n > 0 && TRACKS.indexOf(lang) <= TRACKS.indexOf(step[n - 1]!))) {
+    const order = TRACKS.map((t) => `<Code ${t}>`).join(", ");
+    return `code blocks are out of order or repeated; the order is ${order}, each at most once`;
+  }
+  const missing = TRACKS.find((t) => required.includes(t) && !step.includes(t));
+  if (!missing) return null;
+  const previous = step.filter((t) => TRACKS.indexOf(t) < TRACKS.indexOf(missing)).at(-1);
+  return previous
+    ? `<Code ${previous}> block must be followed by a <Code ${missing}> block`
+    : `<Code ${step[0]}> must directly follow a <Code ${missing}> block`;
+}
+
 /**
- * Check that every `<Code node>` block is followed (blank lines only) by a `<Code python>` block,
- * that no `<Code python>` block stands alone, and that `<Only x>` uses node, python, ts or js
- * (ts and js: Node prose for one version of the code, see remarkJsFlavor).
- * Returns one message per problem, each naming the 1-based line; empty when fine.
+ * Check every code step, a run of `<Code x>` blocks separated only by blank lines: languages go in
+ * the order of TRACKS, each at most once, and every `required` one is there. Also check that
+ * `<Only x>` uses a track, ts or js (ts and js: Node prose for one version of the code, see
+ * remarkJsFlavor). Returns at most one message per step, each naming the 1-based line; empty when fine.
  */
-export function findCodePairProblems(source: string): string[] {
+export function findCodePairProblems(source: string, required: readonly Track[] = ["node", "python"]): string[] {
   const lines = source.split(/\r?\n/);
   const problems: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i].trim();
-    const only = /^<Only (\w+)>$/.exec(line);
-    if (only) {
-      if (!["node", "python", "ts", "js"].includes(only[1]!)) {
-        problems.push(`line ${i + 1}: <Only ${only[1]}> must be <Only node>, <Only python>, <Only ts> or <Only js>`);
+  let step: Track[] = [];
+  let stepLine = 0;
+  const endStep = () => {
+    const problem = step.length > 0 ? stepProblem(step, required) : null;
+    if (problem) problems.push(`line ${stepLine}: ${problem}`);
+    step = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim();
+    if (line === "") continue;
+    const lang = CODE_OPEN.exec(line)?.[1] as Track | undefined;
+    if (lang) {
+      let end = i + 1;
+      while (end < lines.length && lines[end]!.trim() !== "</Code>") end++;
+      if (end >= lines.length) {
+        // The unfinished step is not judged: its missing blocks may be inside this one.
+        problems.push(`line ${i + 1}: <Code ${lang}> is never closed`);
+        return problems;
       }
-      i++;
+      if (step.length === 0) stepLine = i + 1;
+      step.push(lang);
+      i = end;
       continue;
     }
-    const code = /^<Code (node|python)>$/.exec(line);
-    if (!code) {
-      i++;
-      continue;
+    endStep();
+    const only = /^<Only (\w+)>$/.exec(line);
+    if (only && !ONLY_NAMES.includes(only[1]!)) {
+      const names = ONLY_NAMES.map((n) => `<Only ${n}>`).join(", ");
+      problems.push(`line ${i + 1}: <Only ${only[1]}> must be one of ${names}`);
     }
-    const start = i;
-    let end = i + 1;
-    while (end < lines.length && lines[end].trim() !== "</Code>") end++;
-    if (end >= lines.length) {
-      problems.push(`line ${start + 1}: <Code ${code[1]}> is never closed`);
-      break;
-    }
-    if (code[1] === "python") {
-      problems.push(`line ${start + 1}: <Code python> must directly follow a <Code node> block`);
-      i = end + 1;
-      continue;
-    }
-    let next = end + 1;
-    while (next < lines.length && lines[next].trim() === "") next++;
-    if (next >= lines.length || lines[next].trim() !== "<Code python>") {
-      problems.push(`line ${start + 1}: <Code node> block must be followed by a <Code python> block`);
-      i = end + 1;
-      continue;
-    }
-    let pyEnd = next + 1;
-    while (pyEnd < lines.length && lines[pyEnd].trim() !== "</Code>") pyEnd++;
-    if (pyEnd >= lines.length) {
-      problems.push(`line ${next + 1}: <Code python> is never closed`);
-      break;
-    }
-    i = pyEnd + 1;
   }
+  endStep();
   return problems;
 }
