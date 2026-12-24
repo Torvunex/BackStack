@@ -29,6 +29,12 @@ quiz:
 
 You do not need to know any programming for this lesson. It teaches only what a backend needs. Every idea has one short example, shown for Node and for Python. Run each one in your `hello` folder if you like (the Node examples all work in the same folder), with `npx tsx file.ts` or `python file.py`.
 
+<Only go>
+
+For Go, run each example with `go run file.go`, always naming the file. Every example has its own `main`, so VS Code may underline the repeats in one folder; that is harmless here.
+
+</Only>
+
 ## Variables
 
 A **variable** is a name for a value you want to keep.
@@ -57,6 +63,24 @@ print(city, score)
 
 </Code>
 
+<Code go>
+
+```go
+// variables.go
+package main
+
+import "fmt"
+
+func main() {
+	const city = "Dhaka"
+	score := 10
+	score = score + 5
+	fmt.Println(city, score)
+}
+```
+
+</Code>
+
 This prints `Dhaka 15`. The `=` sign means "store this value", not "is equal to". The right side is worked out first.
 
 <Only node>
@@ -68,6 +92,12 @@ Use `const` for a value that never changes and `let` for one that will. Prefer `
 <Only python>
 
 Python has no `const` or `let`: just write the name. Text goes in quotes. An `f` before the quotes lets you put a variable inside text, like `f"Hello {city}"`.
+
+</Only>
+
+<Only go>
+
+`:=` creates a new variable and `=` changes one; `const` is for a value that never changes. Go refuses to run a program with a variable you never use.
 
 </Only>
 
@@ -101,6 +131,25 @@ print(greet("Ayesha"))
 
 </Code>
 
+<Code go>
+
+```go
+// functions.go
+package main
+
+import "fmt"
+
+func greet(name string) string {
+	return fmt.Sprintf("Hello, %s!", name)
+}
+
+func main() {
+	fmt.Println(greet("Ayesha"))
+}
+```
+
+</Code>
+
 This prints `Hello, Ayesha!`. `name` is the input (a **parameter**). `return` sends the result back to whoever called the function.
 
 <Only python>
@@ -124,6 +173,12 @@ The code of a function sits inside curly braces `{ }`.
 <Only python>
 
 The code of a function sits under the line that ends with `:`. It must be **indented** (moved right by four spaces). In Python, the indentation is the structure.
+
+</Only>
+
+<Only go>
+
+In Go the types (`name string`, and `string` for the result) are required and checked before the program runs. The code of a function sits inside curly braces `{ }`.
 
 </Only>
 
@@ -160,6 +215,27 @@ else:
 
 </Code>
 
+<Code go>
+
+```go
+// decide.go
+package main
+
+import "fmt"
+
+func main() {
+	age := 17
+
+	if age >= 18 {
+		fmt.Println("Adult")
+	} else {
+		fmt.Println("Not yet 18")
+	}
+}
+```
+
+</Code>
+
 This prints `Not yet 18`. The signs `>`, `<`, `>=` and `<=` work the same in both languages. To test whether two values are equal, the sign differs:
 
 <Only node>
@@ -169,6 +245,12 @@ Use three equals signs: `age === 18`.
 </Only>
 
 <Only python>
+
+Use two equals signs: `age == 18`.
+
+</Only>
+
+<Only go>
 
 Use two equals signs: `age == 18`.
 
@@ -203,7 +285,32 @@ for fruit in fruits:
 
 </Code>
 
+<Code go>
+
+```go
+// loops.go
+package main
+
+import "fmt"
+
+func main() {
+	fruits := []string{"mango", "banana", "lychee"}
+
+	for _, fruit := range fruits {
+		fmt.Println(fruit)
+	}
+}
+```
+
+</Code>
+
 This prints the three fruits, one per line. Each time around, `fruit` holds the next item.
+
+<Only go>
+
+`range` gives the position and the item each time around. `_` throws the position away.
+
+</Only>
 
 ## Lists
 
@@ -235,7 +342,32 @@ print(len(fruits))
 
 </Code>
 
+<Code go>
+
+```go
+// lists.go
+package main
+
+import "fmt"
+
+func main() {
+	fruits := []string{"mango", "banana"}
+	fruits = append(fruits, "lychee")
+
+	fmt.Println(fruits[0])
+	fmt.Println(len(fruits))
+}
+```
+
+</Code>
+
 This prints `mango` and then `3`. Adding to the end is `push` in Node and `append` in Python.
+
+<Only go>
+
+Go calls a list a **slice**. `append` returns the new slice, so store the result, and `len` gives its length.
+
+</Only>
 
 ## Objects and dicts
 
@@ -264,6 +396,35 @@ print(user["name"], user["age"])
 ```
 
 </Code>
+
+<Code go>
+
+```go
+// objects.go
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+	Age  int
+}
+
+func main() {
+	user := User{Name: "Ayesha", Age: 19}
+	user.Age = 20
+
+	fmt.Println(user.Name, user.Age)
+}
+```
+
+</Code>
+
+<Only go>
+
+For one thing with fixed fields, Go uses a **struct**, declared with `type`. For values looked up under any name it has a **map**, such as `map[string]int`.
+
+</Only>
 
 This prints `Ayesha 20`. If this looks like the JSON you met in Foundation, that is no accident. JSON is this same shape written as text. Lists and objects can sit inside each other: a list of users is a list of objects.
 
@@ -304,6 +465,29 @@ print(total([100, 250]))
 
 </Code>
 
+<Code go>
+
+```go
+// total.go
+package main
+
+import "fmt"
+
+func total(prices []int) int {
+	sum := 0
+	for _, price := range prices {
+		sum = sum + price
+	}
+	return sum
+}
+
+func main() {
+	fmt.Println(total([]int{100, 250}))
+}
+```
+
+</Code>
+
 This prints `350`. Read it slowly, one line at a time. Reading code in small steps is most of the skill.
 
 ## Reading an error message
@@ -326,6 +510,22 @@ console.log(totl);
 # broken.py
 total = 50
 print(totl)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// broken.go
+package main
+
+import "fmt"
+
+func main() {
+	total := 50
+	fmt.Println(totl)
+}
 ```
 
 </Code>
@@ -358,6 +558,18 @@ NameError: name 'totl' is not defined. Did you mean: 'total'?
 
 </Only>
 
+<Only go>
+
+Go checks the whole program before running it, so `go run broken.go` prints this and runs nothing:
+
+```text
+# command-line-arguments
+./broken.go:7:2: declared and not used: total
+./broken.go:8:14: undefined: totl
+```
+
+</Only>
+
 Read it in three steps:
 
 1. **The kind and message:** the line that ends in an error name and a message, such as `...Error: totl is not defined`. It says the name `totl` does not exist.
@@ -365,6 +577,12 @@ Read it in three steps:
 3. **The cause:** you misspelled `total`. Fix the spelling and run again.
 
 Long lists of lines below the message are the **stack**: the chain of calls that led to the error. Start with the message and the first line that mentions your own file. You can ignore the rest at first.
+
+<Only go>
+
+Each line is one problem: file, line, column and message. There is no stack; fix **line 8**, where `totl` is misspelled, and the unused `total` goes away too.
+
+</Only>
 
 ## Try it
 
