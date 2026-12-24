@@ -39,6 +39,7 @@ export function TrackSections({
                 state={stateOf(trackKey(l.slug))}
                 href={trackHref(l.slug)}
                 free={false}
+                progressSlug={progress ? trackKey(l.slug) : undefined}
               />
             ))}
           </ol>

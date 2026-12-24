@@ -64,6 +64,7 @@ export default async function Learn({ searchParams }: { searchParams: Promise<Pa
           state={stateOf(l.slug)}
           href={lessonLink(l.slug, signedOut)}
           free={signedOut && isFree(l.slug)}
+          progressSlug={signedOut ? undefined : l.slug}
         />
       ))}
     </ol>

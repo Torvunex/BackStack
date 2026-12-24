@@ -3,6 +3,7 @@ import type { LessonMeta } from "@backstack/shared";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { Tag } from "@/components/ui/Tag";
 import { Icon } from "@/components/sidebar/parts";
+import { LessonMenu } from "./LessonMenu";
 import type { RowState } from "@/lib/course";
 import { t, type Lang } from "@/lib/i18n";
 
@@ -33,6 +34,7 @@ export function LessonRow({
   state,
   href,
   free,
+  progressSlug,
 }: {
   lang: Lang;
   lesson: Pick<LessonMeta, "title" | "summary" | "estimatedMinutes">;
@@ -40,33 +42,37 @@ export function LessonRow({
   state: RowState;
   href: string;
   free: boolean;
+  /** The slug progress is saved under, for a signed-in reader; adds "Mark as complete" to the right-click menu. */
+  progressSlug?: string;
 }) {
   const title = lesson.title.en;
   return (
     <li className="fade-up" style={{ "--i": index } as React.CSSProperties}>
-      <Link
-        href={href}
-        transitionTypes={[PAGE_NAV]}
-        className="group ring-focus grid grid-cols-[2rem_1fr_auto] items-start gap-x-4 rounded-lg border-b border-border px-3 py-5 transition-colors hover:bg-surface-2"
-      >
-        <span aria-hidden="true" className="pt-0.5 text-sm text-subtle tabular-nums">
-          {state === "done" ? <Icon name="check" className="size-4 text-fg" /> : String(index).padStart(2, "0")}
-        </span>
-        <span className="min-w-0">
-          <span className="block text-[15px] font-semibold text-fg transition-colors group-hover:text-accent-text">{title}</span>
-          <span className="mt-1 block text-[13px] leading-relaxed text-muted">{lesson.summary}</span>
-        </span>
-        <span className="flex flex-none flex-col items-end gap-1.5 text-xs text-subtle">
-          <span className="flex items-center gap-2.5">
-            <RowTag lang={lang} state={state} free={free} />
-            {t(lang, "learn.minutes", { n: lesson.estimatedMinutes })}
+      <LessonMenu lang={lang} href={href} state={state} progressSlug={progressSlug}>
+        <Link
+          href={href}
+          transitionTypes={[PAGE_NAV]}
+          className="group ring-focus grid grid-cols-[2rem_1fr_auto] items-start gap-x-4 rounded-lg border-b border-border px-3 py-5 transition-colors hover:bg-surface-2"
+        >
+          <span aria-hidden="true" className="pt-0.5 text-sm text-subtle tabular-nums">
+            {state === "done" ? <Icon name="check" className="size-4 text-fg" /> : String(index).padStart(2, "0")}
           </span>
-          <span aria-hidden="true" className="inline-flex items-center gap-1 text-[13px] font-medium text-fg">
-            {t(lang, state === "done" ? "learn.review" : "learn.start")}
-            <Icon name="arrow" className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          <span className="min-w-0">
+            <span className="block text-[15px] font-semibold text-fg transition-colors group-hover:text-accent-text">{title}</span>
+            <span className="mt-1 block text-[13px] leading-relaxed text-muted">{lesson.summary}</span>
           </span>
-        </span>
-      </Link>
+          <span className="flex flex-none flex-col items-end gap-1.5 text-xs text-subtle">
+            <span className="flex items-center gap-2.5">
+              <RowTag lang={lang} state={state} free={free} />
+              {t(lang, "learn.minutes", { n: lesson.estimatedMinutes })}
+            </span>
+            <span aria-hidden="true" className="inline-flex items-center gap-1 text-[13px] font-medium text-fg">
+              {t(lang, state === "done" ? "learn.review" : "learn.start")}
+              <Icon name="arrow" className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </span>
+        </Link>
+      </LessonMenu>
     </li>
   );
 }
