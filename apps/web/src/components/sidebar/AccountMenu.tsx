@@ -1,20 +1,18 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import type { LessonMeta, Track } from "@backstack/shared";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { SignOutButton } from "@/components/SignOutButton";
+import { DropdownMenu } from "@animate-ui/react/primitives/radix-ui/dropdown-menu";
+import { useSignOut } from "@/components/SignOutButton";
 import { PAGE_NAV } from "@/components/ui/Button";
 import { numbered } from "@/lib/course";
 import { t, type Lang } from "@/lib/i18n";
-import { savePrefs } from "@/lib/prefs";
 import type { Progress } from "@/lib/session";
 import { Icon, type IconName } from "./parts";
 import { Ripple } from "@/components/ui/ripple";
 
 const menuItem =
-  "ring-focus flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted " +
-  "transition-colors duration-(--dur-fast) hover:bg-surface-2 hover:text-fg focus-visible:bg-surface-2 focus-visible:text-fg";
+  "flex w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted outline-none select-none " +
+  "transition-colors duration-(--dur-fast) data-highlighted:bg-surface-2 data-highlighted:text-fg";
 
 /** All the client needs of a track: never the lessons themselves (their quizzes carry answers). */
 export interface TrackLine {
@@ -82,9 +80,10 @@ export function menuLinks(next: { href: string; title: string } | null): { href:
 const initial = (name: string, email: string) => (Array.from(name.trim())[0] ?? email[0] ?? "?").toUpperCase();
 
 /**
- * Avatar button that opens the account menu: progress, Continue, Profile,
- * Change password, Redo the interview and Sign out. Arrow keys / Home / End move between items; Escape,
- * Tab and a click outside close it and hand focus back to the button.
+ * Avatar button that opens the account menu (Animate UI's Radix dropdown): progress, Continue,
+ * Profile, Change password, Redo the interview and Sign out. It springs open above the button;
+ * arrow keys, Home / End and typing a letter move between items; Escape, Tab and a click outside
+ * close it and hand focus back to the button.
  */
 export function AccountMenu({
   lang,
@@ -102,121 +101,51 @@ export function AccountMenu({
   next: { href: string; title: string } | null;
   trackLine: TrackLine | null;
 }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const focusOnOpen = useRef<"first" | "last">("first");
-  const menuId = useId();
-
-  const items = () => Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []);
-
-  const close = (returnFocus = true) => {
-    setOpen(false);
-    if (returnFocus) buttonRef.current?.focus();
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const list = items();
-    (focusOnOpen.current === "last" ? list.at(-1) : list[0])?.focus();
-
-    const onClick = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
-      setOpen(false);
-      // Hand focus back unless the click itself put it somewhere useful.
-      const active = document.activeElement;
-      if (!active || active === document.body || menuRef.current?.contains(active)) buttonRef.current?.focus();
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, [open]);
-
-  const openWith = (where: "first" | "last") => {
-    focusOnOpen.current = where;
-    setOpen(true);
-  };
-
-  const onButtonKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      openWith(e.key === "ArrowUp" ? "last" : "first");
-    }
-  };
-
-  const onMenuKeyDown = (e: KeyboardEvent) => {
-    const list = items();
-    const i = list.indexOf(document.activeElement as HTMLElement);
-    const move = (to: number) => {
-      e.preventDefault();
-      list[(to + list.length) % list.length]?.focus();
-    };
-    if (e.key === "ArrowDown") move(i + 1);
-    else if (e.key === "ArrowUp") move(i - 1);
-    else if (e.key === "Home") move(0);
-    else if (e.key === "End") move(list.length - 1);
-    else if (e.key === "Escape") {
-      // Handled here, so an enclosing drawer stays open.
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    } else if (e.key === "Tab") {
-      e.preventDefault();
-      close();
-    }
-  };
-
+  const signOut = useSignOut();
 
   return (
     <div className="relative mt-1.5 border-t border-border pt-1.5">
-      <Ripple
-        ref={buttonRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={`${t(lang, "account.menu")}: ${user.displayName}`}
-        onClick={() => (open ? close() : openWith("first"))}
-        onKeyDown={onButtonKeyDown}
-        className="ring-focus flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left transition-colors duration-(--dur-fast) hover:bg-surface-2"
-      >
-        <span
-          aria-hidden="true"
-          className="grid size-7 flex-none place-items-center rounded-full bg-fg text-xs font-bold text-bg"
-        >
-          {initial(user.displayName, user.email)}
-        </span>
-        <span className="min-w-0 text-[13px] leading-[1.3]" aria-hidden="true">
-          <span className="block truncate">{user.displayName}</span>
-          <span className="block truncate text-[11.5px] text-subtle">{user.email}</span>
-        </span>
-      </Ripple>
-
-      {open ? (
-        <div
-          ref={menuRef}
-          id={menuId}
-          role="menu"
-          aria-label={t(lang, "account.menu")}
-          onKeyDown={onMenuKeyDown}
-          className="fade-up absolute bottom-full left-0 z-50 mb-2 w-[236px] rounded-xl border border-border bg-bg p-1.5 shadow-md"
-        >
-          <MenuProgress lang={lang} progress={progress} lessons={lessons} trackLine={trackLine} />
-          {menuLinks(next).map((l) => (
-            <Link key={l.href} href={l.href} role="menuitem" tabIndex={-1} transitionTypes={[PAGE_NAV]} onClick={() => close(false)} className={menuItem}>
-              <Icon name={l.icon} />
-              <span className="truncate">{t(lang, l.key, l.params)}</span>
-            </Link>
-          ))}
-          <div className="mt-1 border-t border-border pt-1">
-            <SignOutButton lang={lang} role="menuitem" tabIndex={-1} className={menuItem}>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Ripple
+            type="button"
+            aria-label={`${t(lang, "account.menu")}: ${user.displayName}`}
+            className="ring-focus flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left transition-colors duration-(--dur-fast) hover:bg-surface-2 data-[state=open]:bg-surface-2"
+          >
+            <span aria-hidden="true" className="grid size-7 flex-none place-items-center rounded-full bg-fg text-xs font-bold text-bg">
+              {initial(user.displayName, user.email)}
+            </span>
+            <span className="min-w-0 text-[13px] leading-[1.3]" aria-hidden="true">
+              <span className="block truncate">{user.displayName}</span>
+              <span className="block truncate text-[11.5px] text-subtle">{user.email}</span>
+            </span>
+          </Ripple>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            side="top"
+            align="start"
+            sideOffset={8}
+            aria-label={t(lang, "account.menu")}
+            className="z-50 w-[236px] origin-(--radix-dropdown-menu-content-transform-origin) rounded-xl border border-border bg-bg p-1.5 shadow-md outline-none"
+          >
+            <MenuProgress lang={lang} progress={progress} lessons={lessons} trackLine={trackLine} />
+            {menuLinks(next).map((l) => (
+              <DropdownMenu.Item key={l.href} asChild className={menuItem}>
+                <Link href={l.href} transitionTypes={[PAGE_NAV]}>
+                  <Icon name={l.icon} />
+                  <span className="truncate">{t(lang, l.key, l.params)}</span>
+                </Link>
+              </DropdownMenu.Item>
+            ))}
+            <DropdownMenu.Separator className="-mx-1.5 my-1 h-px bg-border" />
+            <DropdownMenu.Item className={menuItem} onSelect={signOut}>
               <Icon name="signOut" />
               {t(lang, "nav.signOut")}
-            </SignOutButton>
-          </div>
-        </div>
-      ) : null}
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
     </div>
   );
 }
