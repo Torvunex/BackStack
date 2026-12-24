@@ -18,6 +18,7 @@ import {
   weeksText,
   type Answers,
 } from "@/lib/interview";
+import { Ripple } from "@/components/ui/ripple";
 
 const TYPING_MS = 600;
 /** Don't hold the learner on a slow or sleeping API: give up on the save and move on. */
@@ -32,7 +33,7 @@ const meBubble = "ml-auto w-fit max-w-[85%] rounded-[14px] rounded-tr-[4px] bg-f
 // Hover lifts 2px with the accent ring; .press scales in on click. The utility
 // transition list keeps transform, shadow and border animating together.
 const tappable =
-  "ring-focus press " +
+  "ring-focus press-colors " +
   "not-disabled:hover:border-accent not-disabled:hover:shadow-[0_0_0_3px_rgb(240_168_48/0.18)] disabled:cursor-not-allowed disabled:opacity-60";
 const chip = `${tappable} rounded-full border border-border-strong bg-bg px-3.5 py-2 text-[13px] text-fg`;
 
@@ -202,14 +203,14 @@ export function Interview({ lang, displayName, next, redo, alreadyCompleted = fa
             <div className="fade-up flex flex-col items-end gap-1">
               <div className={meBubble}>{answerLabel(s)}</div>
               {s === step - 1 ? (
-                <button
+                <Ripple
                   type="button"
                   onClick={changeAnswer}
                   disabled={busy}
                   className="ring-focus rounded px-1 text-xs text-muted transition-colors hover:text-fg disabled:opacity-60"
                 >
                   {t(lang, "welcome.change")}
-                </button>
+                </Ripple>
               ) : null}
             </div>
           </div>
@@ -250,7 +251,7 @@ export function Interview({ lang, displayName, next, redo, alreadyCompleted = fa
                   {step === 1
                     ? GOALS.map((g) =>
                         g === "other" ? (
-                          <button
+                          <Ripple
                             key={g}
                             type="button"
                             className={chip}
@@ -259,15 +260,15 @@ export function Interview({ lang, displayName, next, redo, alreadyCompleted = fa
                             onClick={() => setOtherOpen(true)}
                           >
                             {t(lang, "welcome.goal.other")}
-                          </button>
+                          </Ripple>
                         ) : (
-                          <button key={g} type="button" className={chip} disabled={busy} onClick={() => answer({ goal: g })}>
+                          <Ripple key={g} type="button" className={chip} disabled={busy} onClick={() => answer({ goal: g })}>
                             {t(lang, `welcome.goal.${g}`)}
-                          </button>
+                          </Ripple>
                         ),
                       )
                     : (step === 2 ? EXPERIENCE : WEEKLY_TIME).map((v) => (
-                        <button
+                        <Ripple
                           key={v}
                           type="button"
                           className={chip}
@@ -275,7 +276,7 @@ export function Interview({ lang, displayName, next, redo, alreadyCompleted = fa
                           onClick={() => answer(step === 2 ? { experience: v as Answers["experience"] } : { weeklyTime: v as Answers["weeklyTime"] })}
                         >
                           {t(lang, `welcome.${QUESTION_KEY[step]}.${v}`)}
-                        </button>
+                        </Ripple>
                       ))}
                 </div>
                 {step === 1 && otherOpen ? (
@@ -354,13 +355,14 @@ function StartStep({
         {startOptions(nextLesson, lang).map((o, i) => {
           const isSuggested = o.choice === suggested;
           return (
-            <button
+            <Ripple
+              soft
               key={o.choice}
               type="button"
               disabled={leaving !== null}
               aria-busy={leaving === o.choice || undefined}
               onClick={() => onChoose(o.choice)}
-              className={`${tappable} press-soft fade-up block w-full rounded-xl border bg-surface px-4 py-3.5 text-left aria-busy:cursor-wait ${
+              className={`${tappable} fade-up block w-full rounded-xl border bg-surface px-4 py-3.5 text-left aria-busy:cursor-wait ${
                 isSuggested ? "border-fg" : "border-border-strong"
               }`}
               style={stagger(3 + i)}
@@ -370,7 +372,7 @@ function StartStep({
                 {isSuggested ? <Tag tone="suggested">{t(lang, "tag.suggested")}</Tag> : null}
               </span>
               <span className="mt-1 block text-[13px] leading-snug text-muted">{o.body}</span>
-            </button>
+            </Ripple>
           );
         })}
       </div>

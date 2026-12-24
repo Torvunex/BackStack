@@ -6,6 +6,7 @@ import type { Feedback } from "@/lib/tryit/check";
 import type { PickSpec } from "@/lib/tryit/schema";
 import { Card, FeedbackLine, lang } from "./Shared";
 import { optionState } from "./tryState";
+import { Ripple } from "@/components/ui/ripple";
 
 /** Short questions, one at a time. Picking is the whole interaction: nothing is typed. */
 export function TryPick({ spec }: { spec: PickSpec }) {
@@ -41,21 +42,22 @@ export function TryPick({ spec }: { spec: PickSpec }) {
       <p id={`${id}-q`} className="font-semibold">{q.q}</p>
       <div role="radiogroup" aria-labelledby={`${id}-q`} className="mt-3 grid gap-2">
         {q.options.map((option, i) => (
-          <button
+          <Ripple
+            soft
             key={i}
             type="button"
             role="radio"
             aria-checked={optionState(right, bad, i).checked}
             onClick={() => pick(i)}
             className={
-              "ring-focus press press-soft rounded-[10px] border bg-bg px-3 py-2.5 text-left text-sm " +
+              "ring-focus press-colors rounded-[10px] border bg-bg px-3 py-2.5 text-left text-sm " +
               { right: "border-accent", wrong: "border-err", idle: "border-border hover:border-subtle" }[
                 optionState(right, bad, i).tone
               ]
             }
           >
             {option}
-          </button>
+          </Ripple>
         ))}
       </div>
       <FeedbackLine feedback={feedback} />

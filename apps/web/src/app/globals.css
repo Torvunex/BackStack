@@ -189,6 +189,14 @@ body {
   .press:active:not(:disabled) {
     transform: scale(0.97);
   }
+  /* Buttons on <Ripple>: Motion does the press, so only the colours ease here. */
+  .press-colors {
+    transition:
+      background-color var(--dur) ease,
+      border-color var(--dur) ease,
+      color var(--dur) ease,
+      box-shadow var(--dur) ease;
+  }
   /* A whole row or card pressed: lighter, it's larger. */
   .press-soft:active:not(:disabled) {
     transform: scale(0.985);

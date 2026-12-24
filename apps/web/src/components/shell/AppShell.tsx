@@ -11,6 +11,7 @@ import type { PanelPass } from "../lab/panel";
 import { Icon, LogoMark } from "../sidebar/parts";
 import { SearchPalette } from "./SearchPalette";
 import { ThemeButton } from "./ThemeButton";
+import { Ripple } from "@/components/ui/ripple";
 
 const SIDEBAR_ID = "sidebar";
 const PANEL_ID = "lab-panel";
@@ -154,7 +155,7 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, labPa
   return (
     <div data-collapsed={isCollapsed ? "true" : "false"} data-drawer={open ? "open" : "closed"}>
       <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-border bg-bg px-3 md:px-4">
-        <button
+        <Ripple
           ref={buttonRef}
           type="button"
           aria-label={label}
@@ -162,10 +163,10 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, labPa
           aria-expanded={isDesktop ? !isCollapsed : open}
           aria-controls={SIDEBAR_ID}
           onClick={toggle}
-          className="ring-focus press grid size-8 place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg"
+          className="ring-focus press-colors grid size-8 place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg"
         >
           <Icon name={open ? "close" : "menu"} className="size-[18px]" />
-        </button>
+        </Ripple>
         <Link href="/" transitionTypes={[PAGE_NAV]} className="ring-focus flex items-center gap-2 rounded-md text-[15px] font-bold">
           <LogoMark />
           {t(lang, "brand")}
@@ -173,18 +174,18 @@ export function AppShell({ lang, theme, collapsed, searchItems, signedOut, labPa
         <div className="flex flex-1 justify-end md:justify-center">
           <SearchPalette lang={lang} items={searchItems} signedOut={signedOut} />
         </div>
-        <button
+        <Ripple
           ref={panelButtonRef}
           type="button"
           aria-controls={PANEL_ID}
           aria-expanded={panelOpen}
           onClick={() => setPanel(!panelOpen)}
           title="Ctrl+`"
-          className="ring-focus press flex h-8 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg"
+          className="ring-focus press-colors flex h-8 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg"
         >
           <Icon name="terminal" className="size-4" />
           <span className="max-sm:sr-only">{t(lang, "labPanel.open")}</span>
-        </button>
+        </Ripple>
         <ThemeButton lang={lang} theme={theme} />
       </header>
 

@@ -10,6 +10,7 @@ import { t, type Lang } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
 import type { Progress } from "@/lib/session";
 import { Icon, type IconName } from "./parts";
+import { Ripple } from "@/components/ui/ripple";
 
 const menuItem =
   "ring-focus flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted " +
@@ -169,7 +170,7 @@ export function AccountMenu({
 
   return (
     <div className="relative mt-1.5 border-t border-border pt-1.5">
-      <button
+      <Ripple
         ref={buttonRef}
         type="button"
         aria-haspopup="menu"
@@ -190,7 +191,7 @@ export function AccountMenu({
           <span className="block truncate">{user.displayName}</span>
           <span className="block truncate text-[11.5px] text-subtle">{user.email}</span>
         </span>
-      </button>
+      </Ripple>
 
       {open ? (
         <div

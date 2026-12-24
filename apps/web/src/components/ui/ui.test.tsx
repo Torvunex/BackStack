@@ -23,12 +23,23 @@ describe("Button", () => {
     expect(html).toMatch(/class="[^"]*\binvisible\b[^"]*"[^>]*>Save</);
   });
 
-  it("presses on the spring (.press) and does not move on hover", () => {
-    const classes = renderToStaticMarkup(<Button variant="primary">Go</Button>).match(/class="([^"]*)"/)![1].split(" ");
-    expect(classes).toContain("press");
-    // Its own transition list would override .press's spring timing.
+  it("ripples and presses in on a spring (Motion), and does not move on hover", () => {
+    const html = renderToStaticMarkup(<Button variant="primary">Go</Button>);
+    expect(html).toContain('data-slot="ripple-button"');
+    expect(html).toMatch(/style="[^"]*overflow:hidden/);
+    const classes = html.match(/class="([^"]*)"/)![1].split(" ");
+    // Dark ripple on the amber fill; only colours ease in CSS, so nothing fights Motion's press.
+    expect(classes).toContain("[--ripple-button-ripple-color:var(--on-accent)]");
+    expect(classes).toContain("press-colors");
+    expect(classes).not.toContain("press");
     expect(classes.filter((c) => c.startsWith("transition-") || c.startsWith("duration-") || c.startsWith("ease-"))).toEqual([]);
     expect(classes.filter((c) => c.includes("translate-"))).toEqual([]);
+  });
+
+  it("ripples on link buttons too, in the text colour on plain buttons", () => {
+    const html = renderToStaticMarkup(<Button variant="secondary" href="/x">Go</Button>);
+    expect(html).toMatch(/^<a[^>]*data-slot="ripple-button"/);
+    expect(html).toContain("[--ripple-button-ripple-color:var(--fg)]");
   });
 
   it("is neither busy nor disabled by default", () => {

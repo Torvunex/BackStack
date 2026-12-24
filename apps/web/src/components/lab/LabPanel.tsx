@@ -8,6 +8,7 @@ import { t, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { panelRows, type PanelPass } from "./panel";
 import { formatDate } from "./steps";
+import { Ripple } from "@/components/ui/ripple";
 
 interface Props {
   lang: Lang;
@@ -38,14 +39,14 @@ export function LabPanel({ lang, id, open, signedOut, passes, onClose }: Props) 
         <Icon name="terminal" className="size-[15px]" />
         <span className="font-medium">{t(lang, "labPanel.title")}</span>
         {passes ? <span className="font-mono text-subtle">{done} of {rows.length}</span> : null}
-        <button
+        <Ripple
           type="button"
           onClick={onClose}
           aria-label={t(lang, "labPanel.close")}
-          className="ring-focus press ml-auto grid size-7 place-items-center rounded-md text-subtle hover:bg-surface-2 hover:text-fg"
+          className="ring-focus press-colors ml-auto grid size-7 place-items-center rounded-md text-subtle hover:bg-surface-2 hover:text-fg"
         >
           <Icon name="close" className="size-4" />
-        </button>
+        </Ripple>
       </div>
       <div className="overflow-auto px-[18px] pb-[18px] pt-3.5 text-[13.5px]">
         {signedOut ? (
