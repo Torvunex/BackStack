@@ -35,11 +35,11 @@ describe("HomeNav", () => {
     const html = nav({ status: "signedOut" });
     expect(html).toMatch(/<button[^>]*aria-label="Menu"[^>]*>/);
     expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>/);
-    expect(html).toMatch(/<button[^>]*aria-controls="home-menu"[^>]*>/);
+    expect(html).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*>/);
     // The button only shows below the sm breakpoint, where the inline links are hidden.
     expect(html).toMatch(/<button[^>]*class="[^"]*sm:hidden[^"]*"/);
-    // Closed: the panel isn't rendered yet.
-    expect(html).not.toContain('id="home-menu"');
+    // Closed: the drawer isn't rendered yet.
+    expect(html).not.toContain('role="dialog"');
   });
   it("signed out: Sign in; signed in: the account initial; unknown: neither", () => {
     expect(nav({ status: "signedOut" })).toContain("Sign in");

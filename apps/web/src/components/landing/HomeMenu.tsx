@@ -1,70 +1,54 @@
 "use client";
 // The home page's links on narrow screens, where the inline Learn / Lab / Review list is hidden.
+// A bottom drawer (Animate UI's Radix drawer): swipe it down, tap outside or press Escape to close.
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Drawer } from "@animate-ui/react/primitives/radix-ui/drawer";
 import { Icon } from "@/components/sidebar/parts";
 import { Ripple } from "@/components/ui/ripple";
 
-const PANEL_ID = "home-menu";
+const link = "ring-focus flex items-center justify-between rounded-lg px-3 py-3 text-[15px] text-fg hover:bg-surface-2";
 
 export function HomeMenu() {
   const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      buttonRef.current?.focus();
-    };
-    // A tap anywhere outside the button and the panel closes it.
-    const onPointer = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!panelRef.current?.contains(target) && !buttonRef.current?.contains(target)) setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
-
   const close = () => setOpen(false);
+
   return (
-    <>
-      <Ripple
-        ref={buttonRef}
-        type="button"
-        aria-label="Menu"
-        aria-expanded={open}
-        aria-controls={PANEL_ID}
-        onClick={() => setOpen((o) => !o)}
-        className="ring-focus press-colors -ml-1.5 grid size-8 flex-none place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg sm:hidden"
-      >
-        <Icon name={open ? "close" : "menu"} className="size-[18px]" />
-      </Ripple>
-      {open ? (
-        <div ref={panelRef} id={PANEL_ID} className="absolute inset-x-0 top-full border-b border-border bg-bg sm:hidden">
-          <ul className="mx-auto flex max-w-6xl flex-col px-3 py-2 text-[15px]">
+    <Drawer.Root open={open} onOpenChange={setOpen} direction="bottom">
+      <Drawer.Trigger asChild>
+        <Ripple
+          type="button"
+          aria-label="Menu"
+          className="ring-focus press-colors -ml-1.5 grid size-8 flex-none place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg sm:hidden"
+        >
+          <Icon name="menu" className="size-[18px]" />
+        </Ripple>
+      </Drawer.Trigger>
+      <Drawer.Portal>
+        <Drawer.Overlay className="fixed inset-0 z-50 bg-black/50 supports-backdrop-filter:backdrop-blur-xs sm:hidden" />
+        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-border bg-bg pb-[max(1rem,env(safe-area-inset-bottom))] outline-none sm:hidden">
+          <Drawer.Handle className="mx-auto mt-3 mb-1 h-1.5 w-12 rounded-full bg-border-strong" />
+          <Drawer.Title className="px-6 pt-2 pb-1 text-xs font-medium text-subtle">Menu</Drawer.Title>
+          <Drawer.Description className="sr-only">Pages on BackStack</Drawer.Description>
+          <ul className="flex flex-col px-3 pb-2">
             <li>
-              <Link href="/learn" onClick={close} className="ring-focus block rounded-md px-2 py-2.5 text-fg hover:bg-surface-2">
+              <Link href="/learn" onClick={close} className={link}>
                 Learn
+                <Icon name="arrow" className="size-4 text-subtle" />
               </Link>
             </li>
             <li>
-              <Link href="/lab" onClick={close} className="ring-focus block rounded-md px-2 py-2.5 text-fg hover:bg-surface-2">
+              <Link href="/lab" onClick={close} className={link}>
                 Lab
+                <Icon name="arrow" className="size-4 text-subtle" />
               </Link>
             </li>
-            <li className="flex items-center gap-1.5 px-2 py-2.5 text-muted">
+            <li className="flex items-center gap-1.5 px-3 py-3 text-[15px] text-muted">
               Review <span className="rounded-full border border-border px-1.5 text-[11px] text-subtle">Soon</span>
             </li>
           </ul>
-        </div>
-      ) : null}
-    </>
+        </Drawer.Content>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 }
