@@ -1,5 +1,6 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import { PgRateLimitStore } from "../db/rateLimitStore.js";
 import argon2 from "argon2";
 import { randomBytes } from "node:crypto";
 import { and, count, eq, gt, isNull, ne, sql } from "drizzle-orm";
@@ -30,6 +31,7 @@ export function passwordRouter(db: Db, opts: PasswordRouterOptions) {
   const { mailer } = opts;
 
   const forgotLimiter = rateLimit({
+    store: new PgRateLimitStore(db, "forgot-password"),
     windowMs: 60 * 60_000,
     limit: opts.forgotLimit,
     standardHeaders: true,
@@ -38,6 +40,7 @@ export function passwordRouter(db: Db, opts: PasswordRouterOptions) {
     message: { error: "Too many requests, try again later" },
   });
   const changeLimiter = rateLimit({
+    store: new PgRateLimitStore(db, "change-password"),
     windowMs: 15 * 60_000,
     limit: opts.changeLimit,
     standardHeaders: true,

@@ -144,3 +144,17 @@ export const labRuns = pgTable(
     check("lab_runs_status_check", sql`${t.status} in ('running','passed','failed','stopped')`),
   ],
 );
+
+/**
+ * Rate-limit counters, kept here so they survive restarts (Render's free instance restarts on every deploy and wake-up).
+ * `key` is the limiter's name and a SHA-256 hash of the visitor's key, so no IP or email address is stored.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    hits: integer("hits").notNull(),
+    resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("rate_limits_reset_at_idx").on(t.resetAt)],
+);

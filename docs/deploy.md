@@ -77,7 +77,7 @@ If you later move to a custom domain (`app.` and `api.` subdomains), the proxy c
 
 - **2026-12-05:** steps 1–5 passed on the live site with a throwaway account, which was deleted afterwards. A second throwaway-account run confirmed that made-up lesson slugs get 404 and award no XP.
 - **2026-12-05, step 6:** passed on the live site. Ten wrong passwords got 401 and the eleventh got 429, with `x-ratelimit-source: visitor` on every response. The "different network" half was covered by unit tests and a local run, because the test machine has no second address.
-- **Known limitation:** rate-limit counters live in the API's memory, so they reset whenever Render restarts or redeploys the API, including after it sleeps. One reset happened mid-test, during a deploy.
+- **Known limitation (fixed by migration `0005`):** rate-limit counters lived in the API's memory, so they reset whenever Render restarted or redeployed the API, including after it slept. One reset happened mid-test, during a deploy. They are now kept in the `rate_limits` table; see "Deploying rate limits kept in Postgres" below.
 
 ## Deploying the web redesign (onboarding, skip mode, password reset)
 
@@ -114,3 +114,21 @@ Notes:
 - **Nothing new on Render or Vercel.** No new env vars and no new build settings. The command talks to `https://back-stack.vercel.app` by default, and the proxy forwards `/api/*` to Render as usual.
 - **`BACKSTACK_API_URL` and `BACKSTACK_WEB_URL`** are only for development, to point the command at a local API and web app. Learners never set them.
 - **Order matters:** migrate, then publish, then merge. A published command that runs before the new API is live only fails to save passes, and says so; a site that points learners at an unpublished name would send them to someone else's package.
+
+## Deploying rate limits kept in Postgres (migration 0005)
+
+Rate-limit counters move from the API's memory into a new `rate_limits` table, so a restart, deploy or wake-up no longer hands out fresh attempts. Each row holds the limiter's name, a SHA-256 hash of the visitor's key (never the IP or email itself), the hit count and when the window ends. The API deletes ended windows on start and every 6 hours.
+
+Do these in order. The new API reads and writes `rate_limits` on login, sign-up, password and Lab requests, so deploying it before the table exists makes those requests fail with 500.
+
+1. **Run migration `0005` on Neon** with the **direct** URL, from the repo folder in PowerShell. The first command asks for the URL without echoing it:
+   ```powershell
+   $s = Read-Host "Neon direct URL" -AsSecureString; $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+   npm run db:migrate --workspace=@backstack/api
+   Remove-Item Env:DATABASE_URL
+   ```
+   If `DATABASE_URL` is unset, `drizzle.config.ts` falls back to the local Docker database and migrates that instead, with no error. Check on Neon that `rate_limits` exists. The migration only adds a table, so the API already live keeps working.
+2. **Merge, then deploy the API on Render** (Manual Deploy → Deploy latest commit, unless Auto-Deploy is on).
+3. **Check:** `GET https://back-stack.vercel.app/api/health` shows the new commit, and signing in still works.
+
+Nothing new on Vercel: no env vars and no build settings.

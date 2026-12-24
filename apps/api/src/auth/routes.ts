@@ -1,5 +1,6 @@
 import { Router, type Response } from "express";
 import rateLimit from "express-rate-limit";
+import { PgRateLimitStore } from "../db/rateLimitStore.js";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
 import { passwordSchema } from "@backstack/shared";
@@ -33,6 +34,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: opts.secure, expires: expiresAt, path: "/" });
 
   const loginLimiter = rateLimit({
+    store: new PgRateLimitStore(db, "login"),
     windowMs: 15 * 60_000,
     limit: opts.loginLimit,
     standardHeaders: true,
@@ -44,6 +46,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
   // Per IP alone lets many addresses share the guessing on one account, so also cap failures per account.
   // Successful logins don't count, so the owner signing in normally never uses it up.
   const loginAccountLimiter = rateLimit({
+    store: new PgRateLimitStore(db, "login-account"),
     windowMs: 15 * 60_000,
     limit: opts.loginAccountLimit,
     standardHeaders: true,
@@ -58,6 +61,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
 
   // Each sign-up runs a slow password hash, so cap it per IP.
   const registerLimiter = rateLimit({
+    store: new PgRateLimitStore(db, "register"),
     windowMs: 60 * 60_000,
     limit: opts.registerLimit,
     standardHeaders: true,
@@ -110,6 +114,7 @@ export function authRouter(db: Db, opts: { secure: boolean; loginLimit: number; 
 
   // Deleting asks for the password again, so a stolen session alone can't do it; limited like sign-in against guessing.
   const deleteLimiter = rateLimit({
+    store: new PgRateLimitStore(db, "delete-account"),
     windowMs: 15 * 60_000,
     limit: opts.loginLimit,
     standardHeaders: true,

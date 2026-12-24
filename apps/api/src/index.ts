@@ -4,6 +4,7 @@ import { loadLessonSlugs } from "./progress/lessons.js";
 import { db, pool } from "./db/index.js";
 import { deleteExpiredResets, deleteExpiredSessions } from "./auth/service.js";
 import { pickMailer } from "./auth/mailer.js";
+import { deleteExpiredRateLimits } from "./db/rateLimitStore.js";
 
 const env = loadEnv();
 // Fail at startup, not on the first request, if the lessons are missing.
@@ -45,6 +46,12 @@ async function cleanUpSessions() {
     if (n > 0) console.log(`Deleted ${n} expired password reset links`);
   } catch (e) {
     console.error("Expired password reset cleanup failed", e);
+  }
+  try {
+    const n = await deleteExpiredRateLimits(db);
+    if (n > 0) console.log(`Deleted ${n} expired rate-limit counters`);
+  } catch (e) {
+    console.error("Expired rate-limit cleanup failed", e);
   }
 }
 void cleanUpSessions();
