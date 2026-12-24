@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CopyIcon } from "@/components/icons/copy-icon";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Ripple } from "@/components/ui/ripple";
 
 /** The same command for each package manager. */
 export const COMMANDS = {
@@ -62,14 +63,14 @@ export function CommandPill() {
             </motion.code>
           </AnimatePresence>
         </span>
-        <button
+        <Ripple
           type="button"
           onClick={copy}
-          className="ring-focus press grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-surface-2 text-muted hover:text-fg"
+          className="ring-focus press-colors grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-surface-2 text-muted hover:text-fg"
           aria-label={copied ? "Copied" : "Copy command"}
         >
           <CopyIcon state={copied ? "copied" : "idle"} size={15} />
-        </button>
+        </Ripple>
       </div>
       {/* Screen readers hear the result of copying. */}
       <span className="sr-only" aria-live="polite">{copied ? "Copied to clipboard" : ""}</span>

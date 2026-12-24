@@ -5,6 +5,7 @@ import { t, type Lang } from "@/lib/i18n";
 import { searchHref, searchLessons, type SearchItem } from "@/lib/search";
 import type { SearchDoc } from "@/lib/searchIndex";
 import { Icon } from "../sidebar/parts";
+import { Ripple } from "@/components/ui/ripple";
 
 const noopSubscribe = () => () => {};
 const isMac = () => navigator.platform.startsWith("Mac");
@@ -101,19 +102,19 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
   const label = t(lang, "search.open");
   return (
     <>
-      <button
+      <Ripple
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
         aria-label={label}
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K"
-        className="ring-focus press flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-muted hover:border-border-strong hover:text-fg max-md:size-8 max-md:justify-center max-md:p-0"
+        className="ring-focus press-colors flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-muted hover:border-border-strong hover:text-fg max-md:size-8 max-md:justify-center max-md:p-0"
       >
         <Icon name="search" className="size-4" />
         <span className="max-md:sr-only">{label}</span>
         <kbd className="rounded border border-border px-1.5 text-[11px] text-subtle max-md:hidden">{shortcutKey} K</kbd>
-      </button>
+      </Ripple>
       {open ? (
         <div
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh]"

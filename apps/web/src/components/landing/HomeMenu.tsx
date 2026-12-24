@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/sidebar/parts";
+import { Ripple } from "@/components/ui/ripple";
 
 const PANEL_ID = "home-menu";
 
@@ -34,17 +35,17 @@ export function HomeMenu() {
   const close = () => setOpen(false);
   return (
     <>
-      <button
+      <Ripple
         ref={buttonRef}
         type="button"
         aria-label="Menu"
         aria-expanded={open}
         aria-controls={PANEL_ID}
         onClick={() => setOpen((o) => !o)}
-        className="ring-focus press -ml-1.5 grid size-8 flex-none place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg sm:hidden"
+        className="ring-focus press-colors -ml-1.5 grid size-8 flex-none place-items-center rounded-[7px] text-muted hover:bg-surface-2 hover:text-fg sm:hidden"
       >
         <Icon name={open ? "close" : "menu"} className="size-[18px]" />
-      </button>
+      </Ripple>
       {open ? (
         <div ref={panelRef} id={PANEL_ID} className="absolute inset-x-0 top-full border-b border-border bg-bg sm:hidden">
           <ul className="mx-auto flex max-w-6xl flex-col px-3 py-2 text-[15px]">

@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { blur, transition } from "@animate-ui/react/utils/motion";
 import { CopyIcon } from "@/components/icons/copy-icon";
 import { t } from "@/lib/i18n";
+import { Ripple } from "@/components/ui/ripple";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -40,10 +41,10 @@ export function CopyCodeButton({ text }: { text: string }) {
   };
   const word = t("en", state === "copied" ? "lesson.copied" : state === "failed" ? "lesson.copyFailed" : "lesson.copy");
   return (
-    <button
+    <Ripple
       type="button"
       onClick={copy}
-      className={`ring-focus press inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs transition-colors hover:bg-surface-2 ${copyTone(state)}`}
+      className={`ring-focus press-colors inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs transition-colors hover:bg-surface-2 ${copyTone(state)}`}
     >
       <CopyIcon state={state === "copied" ? "copied" : "idle"} size={13} />
       {/* Screen readers get the plain word; the animated copy below briefly holds both words while they swap. */}
@@ -62,6 +63,6 @@ export function CopyCodeButton({ text }: { text: string }) {
           </motion.span>
         </AnimatePresence>
       </span>
-    </button>
+    </Ripple>
   );
 }

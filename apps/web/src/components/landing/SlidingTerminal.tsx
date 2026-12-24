@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
+import { Ripple } from "@/components/ui/ripple";
 
 const COMMAND = "npx backstack-lab check 01-health-check";
 
@@ -87,13 +88,13 @@ export function SlidingTerminal() {
       >
         <WindowBar title="~/lab/01-health-check">
           {reduce ? null : (
-            <button
+            <Ripple
               type="button"
               onClick={() => setPaused((p) => !p)}
-              className="ring-focus press rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-muted hover:text-fg"
+              className="ring-focus press-colors rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-muted hover:text-fg"
             >
               {paused ? "Play" : "Pause"}
-            </button>
+            </Ripple>
           )}
         </WindowBar>
         <div className="flex h-[300px] md:h-[340px]" aria-hidden="true">

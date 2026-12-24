@@ -9,6 +9,7 @@ import { savePrefs } from "@/lib/prefs";
 import { nextTheme } from "@/lib/theme";
 import { revealOrigin, switchTheme } from "@/lib/themeSwitch";
 import { cn } from "@/lib/utils";
+import { Ripple } from "@/components/ui/ripple";
 
 /** Card frame: a quiet label on top, content below. */
 export function OrbitCard({ label, children }: { label: string; children: React.ReactNode }) {
@@ -91,12 +92,12 @@ export function ThemeCard() {
   };
   return (
     <OrbitCard label="Theme">
-      <button type="button" role="switch" aria-checked={dark} onClick={toggle} className="ring-focus flex items-center gap-2.5 rounded py-1 text-sm">
+      <Ripple type="button" role="switch" aria-checked={dark} onClick={toggle} className="ring-focus flex items-center gap-2.5 rounded py-1 text-sm">
         <span className={cn("relative h-5 w-[34px] rounded-full border border-border transition-colors", dark ? "bg-fg" : "bg-surface-2")}>
           <span className={cn("absolute left-0.5 top-0.5 size-3.5 rounded-full transition-transform duration-300", dark ? "translate-x-3.5 bg-bg" : "bg-muted")} />
         </span>
         Dark theme
-      </button>
+      </Ripple>
       <div className="mt-2 text-[13px] text-muted">This one works. Try it.</div>
     </OrbitCard>
   );

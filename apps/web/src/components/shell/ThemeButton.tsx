@@ -5,6 +5,7 @@ import { t, type Lang, type Theme } from "@/lib/i18n";
 import { savePrefs } from "@/lib/prefs";
 import { revealOrigin, switchTheme } from "@/lib/themeSwitch";
 import { Icon } from "../sidebar/parts";
+import { Ripple } from "@/components/ui/ripple";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 const subscribe = (cb: () => void) => {
@@ -43,18 +44,18 @@ export function ThemeButton({ lang, theme }: { lang: Lang; theme: Theme }) {
   };
 
   const option = (value: "light" | "dark") => (
-    <button
+    <Ripple
       type="button"
       onClick={(e) => choose(value, e)}
       aria-label={t(lang, value === "light" ? "theme.light" : "theme.dark")}
       aria-pressed={showing === value}
       title={t(lang, value === "light" ? "theme.light" : "theme.dark")}
-      className={`ring-focus press relative z-10 grid size-7 place-items-center rounded-full ${
+      className={`ring-focus press-colors relative z-10 grid size-7 place-items-center rounded-full ${
         value === "light" ? "text-fg dark:text-subtle dark:hover:text-fg" : "text-subtle hover:text-fg dark:text-fg"
       }`}
     >
       <Icon name={value === "light" ? "sun" : "moon"} className="size-4" />
-    </button>
+    </Ripple>
   );
 
   return (

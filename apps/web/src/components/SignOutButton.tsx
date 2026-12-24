@@ -3,13 +3,14 @@ import { useRouter } from "next/navigation";
 import type { ComponentProps } from "react";
 import { apiRequest } from "@/lib/api";
 import { t, type Lang } from "@/lib/i18n";
+import { Ripple } from "@/components/ui/ripple";
 
 type Props = { lang: Lang } & Omit<ComponentProps<"button">, "type" | "onClick">;
 
 export function SignOutButton({ lang, className = "text-sm hover:underline", children, ...rest }: Props) {
   const router = useRouter();
   return (
-    <button
+    <Ripple
       {...rest}
       type="button"
       className={className}
@@ -20,6 +21,6 @@ export function SignOutButton({ lang, className = "text-sm hover:underline", chi
       }}
     >
       {children ?? t(lang, "nav.signOut")}
-    </button>
+    </Ripple>
   );
 }

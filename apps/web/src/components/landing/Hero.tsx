@@ -2,10 +2,11 @@
 // two buttons, and the sliding terminal window underneath.
 import Link from "next/link";
 import type { HeroAction } from "@/lib/landing";
+import { Ripple } from "@/components/ui/ripple";
 import { CommandPill } from "./CommandPill";
 import { SlidingTerminal } from "./SlidingTerminal";
 
-const button = "ring-focus press rounded-[10px] border px-5 py-2.5 text-[15px] font-medium";
+const button = "ring-focus press-colors rounded-[10px] border px-5 py-2.5 text-[15px] font-medium";
 
 /** `action` is the visitor's next step: start, or continue where they stopped. */
 export function Hero({ action, actionLabel }: { action: HeroAction; actionLabel: string }) {
@@ -21,12 +22,16 @@ export function Hero({ action, actionLabel }: { action: HeroAction; actionLabel:
         <CommandPill />
       </div>
       <div className="mt-7 flex flex-wrap justify-center gap-2.5">
-        <Link href={action.href} className={`${button} border-transparent bg-accent text-on-accent hover:brightness-105`}>
-          {actionLabel}
-        </Link>
-        <Link href="/lab" className={`${button} border-border bg-surface text-fg hover:bg-surface-2`}>
-          Browse tasks
-        </Link>
+        <Ripple asChild tone="accent">
+          <Link href={action.href} className={`${button} border-transparent bg-accent text-on-accent hover:brightness-105`}>
+            {actionLabel}
+          </Link>
+        </Ripple>
+        <Ripple asChild>
+          <Link href="/lab" className={`${button} border-border bg-surface text-fg hover:bg-surface-2`}>
+            Browse tasks
+          </Link>
+        </Ripple>
       </div>
       <SlidingTerminal />
     </section>

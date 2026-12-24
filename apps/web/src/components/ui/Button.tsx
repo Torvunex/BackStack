@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { Ripple } from "./ripple";
 
 type Variant = "primary" | "secondary" | "quiet";
 type Size = "sm" | "md";
@@ -22,10 +23,10 @@ export type ButtonProps = LinkButtonProps | NativeButtonProps;
  */
 export const PAGE_NAV = "page-nav";
 
-// Shared look: pill shape, focus ring, press-in on a spring (.press). Hover changes
-// colour, border or shadow only: nothing moves until it is pressed.
+// Shared look: pill shape and focus ring. Pressing it ripples and presses it in on a spring (<Ripple>).
+// Hover changes colour, border or shadow only: nothing moves until it is pressed.
 const base =
-  "ring-focus press relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-medium " +
+  "ring-focus press-colors relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-medium " +
   "disabled:cursor-not-allowed disabled:opacity-60 aria-busy:cursor-wait";
 
 const variants: Record<Variant, string> = {
@@ -48,16 +49,19 @@ export function Button(props: ButtonProps) {
   if (props.href !== undefined) {
     const { variant, size = "md", className, children, transitionTypes = [PAGE_NAV], ...linkProps } = props;
     return (
-      <Link {...linkProps} transitionTypes={transitionTypes} className={classes(variant, size, className)}>
-        <span className="inline-flex items-center gap-2">{children}</span>
-      </Link>
+      <Ripple asChild tone={variant === "primary" ? "accent" : "fg"}>
+        <Link {...linkProps} transitionTypes={transitionTypes} className={classes(variant, size, className)}>
+          <span className="inline-flex items-center gap-2">{children}</span>
+        </Link>
+      </Ripple>
     );
   }
 
   const { variant, size = "md", className, children, loading = false, disabled, type = "button", ...buttonProps } = props;
   return (
-    <button
+    <Ripple
       {...buttonProps}
+      tone={variant === "primary" ? "accent" : "fg"}
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
@@ -74,6 +78,6 @@ export function Button(props: ButtonProps) {
           <span className="sr-only">{children}</span>
         </>
       ) : null}
-    </button>
+    </Ripple>
   );
 }
