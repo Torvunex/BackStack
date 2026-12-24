@@ -56,6 +56,13 @@ describe("tracks", () => {
     }
   });
 
+  it("the database accepts go, ahead of the picker", async () => {
+    const { id } = await signUp();
+    await db.insert(userTracks).values({ userId: id, track: "go" });
+    const rows = (await db.select().from(userTracks)).filter((r) => r.userId === id);
+    expect(rows.map((r) => r.track)).toEqual(["go"]);
+  });
+
   it("signed out gets 401", async () => {
     expect((await request(app).get("/api/v1/tracks/me")).status).toBe(401);
     expect((await request(app).put("/api/v1/tracks/me").send({ track: "node" })).status).toBe(401);

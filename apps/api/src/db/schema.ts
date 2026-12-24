@@ -89,7 +89,7 @@ export const userTracks = pgTable(
     track: text("track").notNull(),
     chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("user_tracks_track_check", sql`${t.track} in ('node','python')`)],
+  (t) => [check("user_tracks_track_check", sql`${t.track} in ('node','python','go','rust')`)],
 );
 
 /** One-time codes that link a learner's computer to their account. */

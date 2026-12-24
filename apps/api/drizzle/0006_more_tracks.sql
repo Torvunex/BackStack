@@ -1,0 +1,2 @@
+ALTER TABLE "user_tracks" DROP CONSTRAINT "user_tracks_track_check";--> statement-breakpoint
+ALTER TABLE "user_tracks" ADD CONSTRAINT "user_tracks_track_check" CHECK ("user_tracks"."track" in ('node','python','go','rust'));
