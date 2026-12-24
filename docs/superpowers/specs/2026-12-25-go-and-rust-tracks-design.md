@@ -25,13 +25,15 @@ BackStack teaches backend in Node (TypeScript or JavaScript) and Python. The own
 
 ## How it works for a learner
 - The track picker offers Node, Python, Go and Rust. Rust's card says it's for people who already know one language.
-- A Go learner sees Go code in every lesson and Go starter code in the Lab. A Rust learner opening lessons 01–03 sees a "Rust setup" box (install rustup, `cargo new`, run it) and a note that these lessons teach basics they already know; from 04 on, the lessons are full Rust.
+- A Go learner sees Go code in every lesson and Go starter code in the Lab. A Rust learner opening lessons 01–03 sees a "Rust setup" box at the top (install rustup, `cargo new`, run it) and a note that these lessons teach basics they already know, pointing to "Skip lessons I know". The lessons, their quizzes and progress stay as they are: a Rust learner skips or completes them like anyone else, so progress totals and next-lesson logic don't change (Claude's call). From 04 on, the lessons are full Rust.
 - The Lab's checks are language-neutral (HTTP), so Go and Rust servers pass the same challenges.
 
 ## Libraries (the builder's starting picks, marked as Claude's calls)
-- **Go:** the standard library `net/http` with Go 1.22 routing (`GET /notes/{id}`), `encoding/json`, `pgx` for Postgres, `golang.org/x/crypto/bcrypt`, `go-redis`, `golang-jwt` where tokens are needed, `gorilla/websocket` or `coder/websocket` for lesson 32, `testing` + `httptest` for tests.
-- **Rust:** Axum on Tokio, `serde`/`serde_json`, `sqlx` (Postgres), `argon2` or `bcrypt`, `redis`, `jsonwebtoken`, `tower-http`, Axum's websocket support, `tokio::test` with `reqwest` or `tower::ServiceExt` for tests.
+- **Go:** the standard library `net/http` with Go 1.22 routing (`GET /notes/{id}`), `encoding/json`, `pgx` for Postgres, `golang.org/x/crypto/argon2` (or `alexedwards/argon2id`), `go-redis`, `golang-jwt` where tokens are needed, `gorilla/websocket` or `coder/websocket` for lesson 32, `testing` + `httptest` for tests.
+- **Rust:** Axum on Tokio, `serde`/`serde_json`, `sqlx` (Postgres), `argon2`, `redis`, `jsonwebtoken`, `tower-http`, Axum's websocket support, `tokio::test` with `reqwest` or `tower::ServiceExt` for tests.
 - Each advanced lesson uses the most common library for its topic in that language; the choice is named once in the lesson.
+- **Passwords are argon2 in every track**, because lesson 10's shared prose and the quizzes in 10, 11 and 17 teach argon2 (and bcrypt's 72-byte limit would clash with lesson 10's 200-character passwords). Claude's call.
+- **New lessons that touch outside services** (Claude's call): "Sending email" sends through a local catch-all mail server (Mailpit in Docker) so learners need no provider or domain, and names how to switch to a real provider. "Taking payments" uses Stripe test mode with the learner's own free test keys. Google sign-in (lesson 35) and Stripe are verified by building and by running against a fake (stripe-mock, or a stubbed token endpoint), not with real credentials.
 
 ## Code changes outside content
 - `TRACKS` (`packages/shared/src/track.ts`) becomes `node`, `python`, `go`, `rust`.
@@ -39,6 +41,7 @@ BackStack teaches backend in Node (TypeScript or JavaScript) and Python. The own
 - The track picker, track labels (`track.go`, `track.rust`), `trackMdx.tsx` (`<Code>`/`<Only>` flags), `Code.tsx`, `mdx.ts`, the Lab's `ChallengeStatement` starter tabs, and the challenge starter type gain the new languages.
 - The content checker (`lib/tracks.ts`) changes from "node then python" to: a code step is a run of `<Code>` blocks in the order node, python, go, rust; node and python are always present; go is required in every lesson; rust is required from order 4 on and in the eight new lessons.
 - Course stats and anything else that lists tracks follow `TRACKS`.
+- **The Lab CLI** (`packages/lab-cli`, published as `backstack-lab`) learns to start Go and Rust servers: `detectStart` recognises `go.mod` (`go run .`) and `Cargo.toml` (`cargo run`), and the start timeout grows for these so a first `cargo run` compile isn't cut off. This needs a new CLI release that **the owner publishes**; until it's out, Go and Rust learners pass `--start` themselves, and the Lab pages say so.
 
 ## Verification
 - Go and Rust toolchains are needed on the build machine to compile lesson code; neither is installed today. Installing them is the owner's call (one `winget` command each).
