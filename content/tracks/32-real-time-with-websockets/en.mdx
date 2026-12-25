@@ -48,6 +48,16 @@ pip install -r requirements.txt
 
 </Code>
 
+<Code go>
+
+```bash
+go get github.com/coder/websocket@v1.8.15
+```
+
+v1.8.15 is the newest release that works with Go 1.24.
+
+</Code>
+
 ### 2. Keep each user's open sockets
 
 The server keeps a map from user id to that user's open sockets (one per tab or phone). A socket is added when it connects with a valid token and removed when it closes.
@@ -153,6 +163,110 @@ The socket handler is `async`, because it waits for messages. Your routes are pl
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add "sync" and "github.com/coder/websocket" to the imports
+// sockets holds each user's open sockets. Requests run at the same time, so a lock guards it.
+var sockets = struct {
+	sync.Mutex
+	byUser map[int]map[*websocket.Conn]bool
+}{byUser: map[int]map[*websocket.Conn]bool{}}
+
+func userIDForToken(ctx context.Context, token string) (int, error) {
+	var id int
+	err := pool.QueryRow(ctx,
+		"select user_id from sessions where token_hash = $1 and expires_at > now()", hashToken(token),
+	).Scan(&id)
+	return id, err
+}
+
+func notesSocket(w http.ResponseWriter, r *http.Request) error {
+	// any origin may connect: the token in the URL is what counts, not a cookie
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return nil // Accept has already answered
+	}
+	defer conn.CloseNow()
+
+	id, err := userIDForToken(context.Background(), r.URL.Query().Get("token"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		conn.Close(4401, "Missing or invalid token")
+		return nil
+	}
+	if err != nil {
+		log.Println(err)
+		conn.Close(websocket.StatusInternalError, "Internal Server Error")
+		return nil
+	}
+
+	sockets.Lock()
+	if sockets.byUser[id] == nil {
+		sockets.byUser[id] = map[*websocket.Conn]bool{}
+	}
+	sockets.byUser[id][conn] = true
+	sockets.Unlock()
+	defer func() {
+		sockets.Lock()
+		delete(sockets.byUser[id], conn)
+		sockets.Unlock()
+	}()
+
+	// reading is how the server notices that the client has gone
+	for {
+		if _, _, err := conn.Read(context.Background()); err != nil {
+			return nil
+		}
+	}
+}
+
+type noteMessage struct {
+	Type string `json:"type"`
+	Note any    `json:"note"`
+}
+
+func notify(userID int, message noteMessage) {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(message); err != nil {
+		log.Println(err)
+		return
+	}
+
+	sockets.Lock()
+	var open []*websocket.Conn
+	for conn := range sockets.byUser[userID] {
+		open = append(open, conn)
+	}
+	sockets.Unlock()
+
+	for _, conn := range open {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// a failed write closes that socket, and its read loop then removes it
+		conn.Write(ctx, websocket.MessageText, bytes.TrimSpace(data.Bytes()))
+		cancel()
+	}
+}
+```
+
+In `newApp`, add the route. It runs on the same port as the rest:
+
+```go
+mux.Handle("GET /ws", route(notesSocket))
+```
+
+The library must reach the real connection behind your logger's `statusRecorder`, so add this method:
+
+```go
+// app.go: below statusRecorder's WriteHeader
+func (s *statusRecorder) Unwrap() http.ResponseWriter {
+	return s.ResponseWriter
+}
+```
+
+</Code>
+
 Close code `4401` is a code of your own (4000–4999 are free for apps), meaning "not signed in".
 
 ### 3. Send a message when a note is created
@@ -177,6 +291,16 @@ In the T31 `create_note`, right before `return note` at the end, add:
 
 </Code>
 
+<Code go>
+
+In the T31 `createNote`, right before `writeJSON(w, http.StatusCreated, shown)`, add:
+
+```go
+notify(owner, noteMessage{"note.created", shown})
+```
+
+</Code>
+
 A replayed request (T31) returns early, so it sends no second message.
 
 ## Check it works
@@ -195,6 +319,48 @@ npx wscat -c "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
 
 ```bash
 python -m websockets "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
+```
+
+</Only>
+
+<Only go>
+
+Write a tiny client once, in `wscat/main.go`:
+
+```go
+// wscat/main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/coder/websocket"
+)
+
+func main() {
+	ctx := context.Background()
+	conn, _, err := websocket.Dial(ctx, os.Args[1], nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.CloseNow()
+	fmt.Println("Connected")
+	for {
+		_, message, err := conn.Read(ctx)
+		if err != nil {
+			fmt.Println("Closed with code", int(websocket.CloseStatus(err)))
+			return
+		}
+		fmt.Printf("< %s\n", message)
+	}
+}
+```
+
+```bash
+go run ./wscat "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
 ```
 
 </Only>
