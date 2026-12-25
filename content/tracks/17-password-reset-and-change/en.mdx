@@ -97,6 +97,18 @@ def send_reset_email(email: str, token: str) -> None:
 
 </Code>
 
+<Code go>
+
+```go
+// app.go
+func sendResetEmail(email, token string) {
+	link := fmt.Sprintf("http://localhost:%s/reset-password?token=%s", config.port, token)
+	fmt.Printf("[fake mailer] To: %s. Reset link: %s\n", email, link)
+}
+```
+
+</Code>
+
 There is no page at that address: you have no front end yet. A front end would show a form, and then call your `POST /password/reset` with the token from the link. For now you copy the token out of the log line.
 
 Two warnings. First, **this prints a working secret to the log**. That is fine on your laptop. On a deployed server such as Render, the logs can be seen by others, and a reset link in them is an account takeover. Replace the fake mailer before you let real people use the service. Second, only this one function may print a token. Your request logger from T13 must keep logging only the method, the path, the status and the time. It never sees the token, because the token travels in the **body** of `POST /password/reset`, and the logger never logs bodies. If you ever put a token in a URL path, such as `/password/reset/abc123`, the logger would write it down. That is one more reason the token goes in the body.
@@ -209,6 +221,56 @@ def current_user_id(session: Annotated[dict, Depends(current_session)]) -> int:
 ```
 
 4. Python needs no helper for transactions. `with connect() as conn:` is one: psycopg commits when the block ends, and rolls everything back if an error is raised inside it.
+
+</Only>
+
+<Only go>
+
+Make these changes.
+
+1. The mailer needs the port, so the settings move out of `main`. In `config.go`, add this below the `settings` type, and in `main.go` change `config := loadConfig()` to `config = loadConfig()`:
+
+```go
+var config settings
+```
+
+2. Add one password rule in one place, and the three request types, in `app.go`. In `signup`, change the `checkLength("password", body.Password, 8, 200)` call to `checkNewPassword("password", body.Password)`:
+
+```go
+func checkNewPassword(field, value string) error {
+	return checkLength(field, value, 8, 200)
+}
+
+type forgotBody struct {
+	Email string `json:"email"`
+}
+
+type resetBody struct {
+	Token       string `json:"token"`
+	NewPassword string `json:"newPassword"`
+}
+
+type changeBody struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+```
+
+3. `change` must know which session is making the request, so it can keep that one. Below `const userIDKey`, add a second key:
+
+```go
+const tokenHashKey contextKey = "tokenHash"
+```
+
+In `requireLogin`, replace the `next.ServeHTTP(...)` line with:
+
+```go
+		ctx := context.WithValue(r.Context(), userIDKey, id)
+		ctx = context.WithValue(ctx, tokenHashKey, hashToken(token))
+		next.ServeHTTP(w, r.WithContext(ctx))
+```
+
+4. Go needs no helper for transactions: `pgx.BeginFunc` commits when your function returns `nil`, and rolls back when it returns an error.
 
 </Only>
 
@@ -351,6 +413,161 @@ def change_password(body: ChangeBody, session: Annotated[dict, Depends(current_s
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add below login
+func forgotPassword(w http.ResponseWriter, r *http.Request) error {
+	var body forgotBody
+	if err := readBody(r, &body); err != nil {
+		return err
+	}
+	email, err := cleanEmail(body.Email)
+	if err != nil {
+		return err
+	}
+
+	var id int
+	err = pool.QueryRow(r.Context(), "select id from users where email = $1", email).Scan(&id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		random := make([]byte, 32)
+		rand.Read(random)
+		token := hex.EncodeToString(random)
+		err = pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+			// only the newest link works
+			_, err := tx.Exec(r.Context(), "delete from password_resets where user_id = $1 and used_at is null", id)
+			if err != nil {
+				return err
+			}
+			_, err = tx.Exec(r.Context(),
+				"insert into password_resets (user_id, token_hash, expires_at) values ($1, $2, now() + interval '30 minutes')",
+				id, hashToken(token),
+			)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		sendResetEmail(email, token)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"message": "If that email has an account, a reset link is on its way."})
+	return nil
+}
+
+func resetPassword(w http.ResponseWriter, r *http.Request) error {
+	var body resetBody
+	if err := readBody(r, &body); err != nil {
+		return err
+	}
+	if err := checkLength("token", body.Token, 1, 200); err != nil {
+		return err
+	}
+	if err := checkNewPassword("newPassword", body.NewPassword); err != nil {
+		return err
+	}
+	passwordHash, err := argon2id.CreateHash(body.NewPassword, argon2id.DefaultParams)
+	if err != nil {
+		return err
+	}
+
+	err = pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+		var id int
+		err := tx.QueryRow(r.Context(),
+			`update password_resets set used_at = now()
+			 where token_hash = $1 and used_at is null and expires_at > now()
+			 returning user_id`,
+			hashToken(body.Token),
+		).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpError{http.StatusBadRequest, "This reset link is not valid or has expired"}
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(r.Context(), "update users set password_hash = $1 where id = $2", passwordHash, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(r.Context(), "update password_resets set used_at = now() where user_id = $1 and used_at is null", id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(r.Context(), "delete from sessions where user_id = $1", id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func changePassword(w http.ResponseWriter, r *http.Request) error {
+	id := userID(r)
+	tokenHash := r.Context().Value(tokenHashKey).(string)
+	var body changeBody
+	if err := readBody(r, &body); err != nil {
+		return err
+	}
+	if err := checkLength("currentPassword", body.CurrentPassword, 1, 200); err != nil {
+		return err
+	}
+	if err := checkNewPassword("newPassword", body.NewPassword); err != nil {
+		return err
+	}
+
+	var oldHash string
+	err := pool.QueryRow(r.Context(), "select password_hash from users where id = $1", id).Scan(&oldHash)
+	if err != nil {
+		return err
+	}
+	match, err := argon2id.ComparePasswordAndHash(body.CurrentPassword, oldHash)
+	if err != nil {
+		return err
+	}
+	if !match {
+		return httpError{http.StatusForbidden, "Current password is wrong"}
+	}
+	passwordHash, err := argon2id.CreateHash(body.NewPassword, argon2id.DefaultParams)
+	if err != nil {
+		return err
+	}
+
+	err = pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(r.Context(), "update users set password_hash = $1 where id = $2", passwordHash, id)
+		if err != nil {
+			return err
+		}
+		// a pending reset link must not outlive the change
+		_, err = tx.Exec(r.Context(), "update password_resets set used_at = now() where user_id = $1 and used_at is null", id)
+		if err != nil {
+			return err
+		}
+		// sign out every other device, and keep this one
+		_, err = tx.Exec(r.Context(), "delete from sessions where user_id = $1 and token_hash <> $2", id, tokenHash)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+```
+
+In `newApp`, add the three routes below `POST /login`:
+
+```go
+	mux.Handle("POST /password/forgot", route(forgotPassword))
+	mux.Handle("POST /password/reset", route(resetPassword))
+	mux.Handle("POST /password/change", requireLogin(route(changePassword)))
+```
+
+</Code>
+
 ## What the code does
 
 <Only node>
@@ -370,6 +587,14 @@ def change_password(body: ChangeBody, session: Annotated[dict, Depends(current_s
 3. **The rest of `reset`** runs in the same `with` block, which is one transaction: the new password hash is saved, any other unused reset links of that user are voided, and **every session of that user is deleted**. The `hasher.hash` runs before the block, because it is slow and a transaction should be short. If the `HTTPException` is raised, or anything else fails, psycopg rolls back, and the token is not marked as used.
 4. **`change`** depends on `current_session`, so it needs a valid session, and it gets the user id and the hash of the token of this request. It loads the user's stored hash by the id **from the session**, and `hasher.verify` compares it with `currentPassword`; a wrong one raises `VerifyMismatchError`, which becomes a `403`. After that it saves the new hash, voids any pending reset links, and deletes the user's sessions **except** `token_hash <> %s`, the one making this request. The user stays signed in here and is signed out everywhere else.
 5. **`204`**: success, with no body, as in T7. `status_code=204` in the decorator and `Response(status_code=204)` as the return value send the status and nothing else.
+
+</Only>
+
+<Only go>
+
+1. **`forgot`** makes a token only when the email has an account, stores its hash in a transaction that first removes older unused ones, and mails it after the commit. Both cases answer `202` with the same text.
+2. **`reset`** finds, checks and marks the token in one `update ... returning`, so two requests cannot both use it. `pgx.BeginFunc` rolls back the whole function if it returns an error.
+3. **`change`** sits behind `requireLogin`, checks the current password (`403` when wrong), and deletes every session except the one whose token hash made this request. All errors end up in `writeError`.
 
 </Only>
 
@@ -430,6 +655,20 @@ beforeEach(async () => {
 def clean_tables():
     with psycopg.connect(test_url) as conn:
         conn.execute("truncate users, notes, sessions, password_resets restart identity cascade")
+```
+
+</Code>
+
+<Code go>
+
+```go
+// app_test.go: replace the body of cleanTables
+func cleanTables(t *testing.T) {
+	_, err := pool.Exec(context.Background(), "truncate users, notes, sessions, password_resets restart identity cascade")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 ```
 
 </Code>
@@ -508,6 +747,77 @@ def test_reset_works_once_signs_out_old_sessions_and_answers_the_same_for_unknow
     assert client.get("/notes", headers=auth(old_token)).status_code == 401
     login = client.post("/login", json={"email": "asha@example.com", "password": new_password})
     assert login.status_code == 200
+```
+
+</Code>
+
+<Code go>
+
+```go
+// app_test.go: add "io" and "os" to the imports
+// mailed runs send and returns the fake mailer lines it printed.
+func mailed(t *testing.T, send func()) []string {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = writer
+	defer func() { os.Stdout = stdout }()
+	send()
+	writer.Close()
+
+	printed, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, line := range strings.Split(string(printed), "\n") {
+		if strings.Contains(line, "[fake mailer]") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func TestResetWorksOnceSignsOutOldSessionsAndAnswersTheSameForUnknownEmails(t *testing.T) {
+	cleanTables(t)
+	oldToken := signUpAndLogIn(t, "asha@example.com")
+
+	var unknown, known *httptest.ResponseRecorder
+	lines := mailed(t, func() {
+		unknown = call("POST", "/password/forgot", "", `{"email":"nobody@example.com"}`)
+	})
+	if unknown.Code != 202 || len(lines) != 0 {
+		t.Fatalf("unknown email: %d, mailed %v", unknown.Code, lines)
+	}
+
+	lines = mailed(t, func() {
+		known = call("POST", "/password/forgot", "", `{"email":"asha@example.com"}`)
+	})
+	check(t, known, 202, strings.TrimSpace(unknown.Body.String()))
+	if len(lines) != 1 {
+		t.Fatalf("expected one email, got %v", lines)
+	}
+	_, resetToken, _ := strings.Cut(lines[0], "token=")
+
+	body := `{"token":"` + resetToken + `","newPassword":"a brand new password"}`
+	if first := call("POST", "/password/reset", "", body); first.Code != 204 {
+		t.Errorf("first reset: %d %s", first.Code, first.Body)
+	}
+	if second := call("POST", "/password/reset", "", body); second.Code != 400 {
+		t.Errorf("second reset: %d %s", second.Code, second.Body)
+	}
+
+	if old := call("GET", "/notes", oldToken, ""); old.Code != 401 {
+		t.Errorf("old token: %d %s", old.Code, old.Body)
+	}
+	login := call("POST", "/login", "", `{"email":"asha@example.com","password":"a brand new password"}`)
+	if login.Code != 200 {
+		t.Errorf("login: %d %s", login.Code, login.Body)
+	}
+}
 ```
 
 </Code>
