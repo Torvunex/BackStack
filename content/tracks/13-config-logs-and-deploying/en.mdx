@@ -101,6 +101,54 @@ DATABASE_URL = required("DATABASE_URL")
 
 </Code>
 
+<Code go>
+
+```go
+// config.go
+package main
+
+import (
+	"log"
+	"os"
+	"strconv"
+
+	"github.com/joho/godotenv"
+)
+
+type settings struct {
+	port        string
+	databaseURL string
+}
+
+func required(name string) string {
+	value := os.Getenv(name)
+	if value == "" {
+		log.Fatal(name + " is not set. Put it in your .env file, or in your host's environment settings.")
+	}
+	return value
+}
+
+func readPort() string {
+	value, found := os.LookupEnv("PORT")
+	if !found {
+		return "3000"
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil || port < 1 || port > 65535 {
+		log.Fatal("PORT must be a whole number from 1 to 65535")
+	}
+	return value
+}
+
+// loadConfig reads every setting once. Only main calls it.
+func loadConfig() settings {
+	godotenv.Load()
+	return settings{port: readPort(), databaseURL: required("DATABASE_URL")}
+}
+```
+
+</Code>
+
 <Only node>
 
 Use it in `app.ts`. Delete the block that reads `DATABASE_URL` and checks it, and the old `export const pool = ...` line below it, and put this in their place. Add the `import` line with the other imports at the top:
@@ -140,6 +188,32 @@ The rest of the file already uses the name `DATABASE_URL`, so it keeps working. 
 ```python
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=PORT)
+```
+
+</Only>
+
+<Only go>
+
+In Go, `loadConfig` replaces the start-up checks in `main.go`, and `app.go` stays as it is. `main.go` becomes:
+
+```go
+// main.go
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+)
+
+func main() {
+	config := loadConfig()
+	if err := openPool(config.databaseURL); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Server listening on port " + config.port)
+	log.Fatal(http.ListenAndServe(":"+config.port, newApp()))
+}
 ```
 
 </Only>
@@ -196,6 +270,40 @@ async def log_requests(request: Request, call_next):
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add "time" to the imports, then add these
+
+// statusRecorder remembers the status code that was sent.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(status int) {
+	s.status = status
+	s.ResponseWriter.WriteHeader(status)
+}
+
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		recorder := &statusRecorder{w, http.StatusOK}
+		next.ServeHTTP(recorder, r)
+		ms := time.Since(start).Milliseconds()
+		fmt.Printf("%s %s %d %dms\n", r.Method, r.URL.EscapedPath(), recorder.status, ms)
+	})
+}
+```
+
+```go
+// app.go: the last line of newApp becomes
+return logRequests(mux)
+```
+
+</Code>
+
 <Only node>
 
 This is a **middleware**, like the `requireLogin` guard from T11, but it runs for every request because it is registered with `app.use` and no path. It notes the start time, then calls `next()` so Express goes on to the route. The answer is not ready yet, so the line cannot be printed now. `res.on("finish", ...)` asks Express to run a function once the answer has been sent. Only then is the status code and the total time known. `req.originalUrl` is the full address the client asked for, and `.split("?")[0]` cuts off the query string, so the line has the whole path and nothing secret. (`req.path` looks similar, but inside a router mounted with `app.use("/notes", ...)`, which Section 6 uses, it shows only the part after `/notes`.)
@@ -205,6 +313,12 @@ This is a **middleware**, like the `requireLogin` guard from T11, but it runs fo
 <Only python>
 
 This is a **middleware**: a function that wraps every request. `@app.middleware("http")` registers it. It notes the start time, and `await call_next(request)` runs the rest of the app and gives back the response, so the status code and the total time are known after it. If the app crashes with an unexpected error, `call_next` raises, so the `except` branch logs a `500` and raises the error again for FastAPI's handler to answer. `request.url.path` is the path without the query string. `flush=True` writes the line out at once. Without it, Python may hold printed lines in a buffer when the output goes to a host's log collector, and they appear late.
+
+</Only>
+
+<Only go>
+
+`logRequests` wraps the whole router. A handler does not tell you which status it sent, so `statusRecorder` notes it on the way out.
 
 </Only>
 
@@ -218,6 +332,12 @@ Logs are copied into dashboards, shared in chat when someone asks for help, and 
 - **Headers.** `Authorization: Bearer ...` is a working sign-in token.
 - **Tokens, password hashes, or the `DATABASE_URL`.**
 - **The query string.** It can carry secrets in some APIs. The code above logs only the path.
+
+<Only go>
+
+In Go, the classic mistake is `log.Println(body)`.
+
+</Only>
 
 Look at the code again: it uses only the method, the path, the status and the time. It never touches the body or the headers. Keep it that way when you add more to it.
 
@@ -257,6 +377,12 @@ These are the packages you installed with `pip install` in T3 to T10. It does no
 
 </Only>
 
+<Only go>
+
+**1. Your dependencies.** `go.mod` and `go.sum` already list every package with its exact version. Run `go mod tidy` and commit both files.
+
+</Only>
+
 **2. A `.gitignore`** so secrets and clutter never reach Git. Check that it contains these lines:
 
 <Code node>
@@ -276,6 +402,16 @@ node_modules/
 .env.test
 .venv/
 __pycache__/
+```
+
+</Code>
+
+<Code go>
+
+```text
+.env
+.env.test
+/app
 ```
 
 </Code>
@@ -339,6 +475,17 @@ Instance Type:   Free
 
 </Code>
 
+<Code go>
+
+```text
+Language:        Go
+Build Command:   go build -tags netgo -ldflags '-s -w' -o app
+Start Command:   ./app
+Instance Type:   Free
+```
+
+</Code>
+
 4. Under **Environment Variables**, add `DATABASE_URL` and paste the connection string of your **real** Neon database, the one in your `.env`. Not the test database. This is how the secret reaches the server without being in your code: Render keeps it in its own settings and hands it to your program as an environment variable.
 5. Choose **Deploy**. Render downloads your code, runs the build command, then the start command. Watch the **Logs** tab: you will see your own `Server listening on port ...` line and one line for each request.
 
@@ -351,6 +498,12 @@ If the build complains about the Node version, run `node --version` on your comp
 <Only python>
 
 If the build complains about the Python version, run `python --version` on your computer and add an environment variable `PYTHON_VERSION` with that exact full version (three numbers).
+
+</Only>
+
+<Only go>
+
+Render builds with the latest stable Go, so there is no version setting to add.
 
 </Only>
 
@@ -454,7 +607,67 @@ def delete_note(note_id: int, user_id: Annotated[int, Depends(current_user_id)])
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add these two handlers right after readNote
+func updateNote(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	text, err := readNoteText(r)
+	if err != nil {
+		return err
+	}
+	var note Note
+	err = pool.QueryRow(r.Context(),
+		"update notes set text = $1 where id = $2 and user_id = $3 returning id, text",
+		text, id, userID(r),
+	).Scan(&note.ID, &note.Text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpError{http.StatusNotFound, "Note not found"}
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, note)
+	return nil
+}
+
+func deleteNote(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	tag, err := pool.Exec(r.Context(),
+		"delete from notes where id = $1 and user_id = $2", id, userID(r))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpError{http.StatusNotFound, "Note not found"}
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+```
+
+```go
+// app.go: in newApp, add these two lines below the "GET /notes/{id}" line
+notes.Handle("PATCH /notes/{id}", route(updateNote))
+notes.Handle("DELETE /notes/{id}", route(deleteNote))
+```
+
+</Code>
+
 Both routes sit behind the same guard as the other notes routes, so an unsigned request gets `401` before anything else happens. In Python that guard is `Depends(current_user_id)` in each route's parameters, so keep it in both. Write a test for each route (see Try it, item 5) and run all your tests.
+
+<Only go>
+
+In Go, both routes go in the `notes` router, so `requireLogin` covers them.
+
+</Only>
 
 ## Try it
 
