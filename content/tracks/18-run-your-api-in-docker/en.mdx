@@ -18,12 +18,18 @@ quiz:
   - q: "Why is node_modules (or .venv) in .dockerignore?"
     options: ["It is too big to copy","The image installs its own packages for Linux, and your Windows or Mac copies would not work there","Docker does not allow folders"]
     answer: 1
-    why: "Some packages, like argon2, contain compiled code for one system. The image runs Linux, so it installs its own copies during the build."
+    why: "Some packages, like argon2, contain compiled code for one system. The image runs Linux, so it installs its own copies during the build. (Go keeps packages outside your project, so a Go project has no such folder.)"
 ---
 
 **Goal:** run the notes API inside a Docker container with one command, and start it together with Redis using `compose.yaml`.
 
 A container is your app plus everything it needs (the right Node or Python, the packages), packed into one **image**. It runs the same on your laptop, a teammate's laptop and a server. The database stays on Neon, as before.
+
+<Only go>
+
+A Go program doesn't need Go at run time: the build turns your code into one file, and only that file goes into the final image.
+
+</Only>
 
 ## Steps
 
@@ -84,6 +90,28 @@ CMD ["python", "main.py"]
 ```
 
 `main.py` already listens on `0.0.0.0`, so traffic from outside the container reaches it.
+
+</Code>
+
+<Code go>
+
+```dockerfile
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -o /server .
+
+FROM gcr.io/distroless/static
+WORKDIR /app
+COPY --from=build /server /app/server
+ENV PORT=3000
+EXPOSE 3000
+CMD ["/app/server"]
+```
+
+The first stage compiles; `gcr.io/distroless/static` holds almost nothing besides your program. Match the tag to the `go` line in `go.mod`: if it says `go 1.26`, use `golang:1.26-alpine`.
 
 </Code>
 
@@ -158,4 +186,16 @@ You should see `PONG`. Stop everything with Ctrl+C, then `docker compose down`.
 
 1. Change the `/health` answer to `{"status":"ok","docker":true}`. Run `docker compose up --build` again. Which build steps does Docker skip this time, and why?
 2. Run `docker images notes-api`. How big is the image? Try `FROM node:24` or `FROM python:3.13` (without `-slim`) and compare.
+
+<Only go>
+
+In Go, replace the last `FROM gcr.io/distroless/static` line with `FROM golang:1.24-alpine` and compare.
+
+</Only>
 3. Remove `.env` from `.dockerignore`, build, and run `docker run --rm notes-api cat .env`. That is why it belongs in `.dockerignore`. Put it back.
+
+<Only go>
+
+The Go image has no `cat`, and only the program is copied into it, so look in the build stage: `docker build --target build -t notes-build .`, then `docker run --rm notes-build cat .env`.
+
+</Only>
