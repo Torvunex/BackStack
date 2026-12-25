@@ -72,6 +72,27 @@ Add the three names to your `from config import ...` line in `main.py`.
 
 </Code>
 
+<Code go>
+
+```go
+// config.go: new fields in settings
+googleClientID     string
+googleClientSecret string
+googleRedirectURI  string
+```
+
+```go
+// config.go: in loadConfig, before the return
+redirectURI := os.Getenv("GOOGLE_REDIRECT_URI")
+if redirectURI == "" {
+	redirectURI = "http://localhost:3000/auth/google/callback"
+}
+```
+
+Add `googleClientID: os.Getenv("GOOGLE_CLIENT_ID")`, `googleClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET")` and `googleRedirectURI: redirectURI` to the `settings` it returns, then run `gofmt -w .`.
+
+</Code>
+
 Like `WEBHOOK_SECRET` in T25, the settings are optional: without them, the Google routes answer `503` and everything else works.
 
 Create `migrations/012_google_sign_in.sql` and run the T19 runner for both databases:
@@ -193,6 +214,108 @@ def find_or_create_google_user(google: dict) -> int:
 
 </Code>
 
+<Code go>
+
+`golang.org/x/oauth2`, from the Go team, builds the address for Google and exchanges the code:
+
+```bash
+go get golang.org/x/oauth2@v0.35.0
+```
+
+```go
+// app.go: add "golang.org/x/oauth2" to the imports
+const googleUserInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+var googleEndpoint = oauth2.Endpoint{
+	AuthURL:   "https://accounts.google.com/o/oauth2/v2/auth",
+	TokenURL:  "https://oauth2.googleapis.com/token",
+	AuthStyle: oauth2.AuthStyleInParams,
+}
+
+var errGoogleRejected = httpError{http.StatusBadGateway, "Google rejected the sign-in"}
+
+func googleConfig() *oauth2.Config {
+	return &oauth2.Config{
+		ClientID:     config.googleClientID,
+		ClientSecret: config.googleClientSecret,
+		RedirectURL:  config.googleRedirectURI,
+		Scopes:       []string{"openid", "email", "profile"},
+		Endpoint:     googleEndpoint,
+	}
+}
+
+type googleUser struct {
+	Sub           string `json:"sub"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+	Name          string `json:"name"`
+}
+
+func fetchGoogleUser(ctx context.Context, code string) (googleUser, error) {
+	var user googleUser
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	token, err := googleConfig().Exchange(ctx, code)
+	var rejected *oauth2.RetrieveError
+	if errors.As(err, &rejected) {
+		return user, errGoogleRejected
+	}
+	if err != nil {
+		return user, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", googleUserInfoURL, nil)
+	if err != nil {
+		return user, err
+	}
+	token.SetAuthHeader(req)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return user, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return user, errGoogleRejected
+	}
+	err = json.NewDecoder(res.Body).Decode(&user)
+	return user, err
+}
+
+func findOrCreateGoogleUser(ctx context.Context, google googleUser) (int, error) {
+	email := strings.ToLower(google.Email)
+	var id int
+	err := pool.QueryRow(ctx, "select id from users where google_sub = $1", google.Sub).Scan(&id)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return id, err // found, or a database error
+	}
+	err = pool.QueryRow(ctx, "select id from users where email = $1", email).Scan(&id)
+	if err == nil {
+		return 0, httpError{http.StatusConflict, "An account with this email already exists. Sign in with your password."}
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+
+	random := make([]byte, 32)
+	rand.Read(random)
+	unusablePassword, err := argon2id.CreateHash(hex.EncodeToString(random), argon2id.DefaultParams)
+	if err != nil {
+		return 0, err
+	}
+	name := google.Name
+	if name == "" {
+		name = email
+	}
+	err = pool.QueryRow(ctx,
+		"insert into users (email, password_hash, name, google_sub) values ($1, $2, $3, $4) returning id",
+		email, unusablePassword, name, google.Sub,
+	).Scan(&id)
+	return id, err
+}
+```
+
+</Code>
+
 If the email already belongs to a password account, the code refuses instead of joining the two. Joining sounds friendly, but if someone else had signed up with that email and a password first, they would keep a way into the account.
 
 ### 4. Add the two routes
@@ -281,6 +404,75 @@ def google_callback(request: Request, code: str = "", state: str = ""):
     response = JSONResponse({"token": token})
     response.delete_cookie("oauth_state")
     return response
+```
+
+</Code>
+
+<Code go>
+
+```go
+// app.go
+const stateCookie = "oauth_state"
+
+func googleStart(w http.ResponseWriter, r *http.Request) error {
+	if config.googleClientID == "" {
+		return httpError{http.StatusServiceUnavailable, "Google sign-in is not set up"}
+	}
+	random := make([]byte, 16)
+	rand.Read(random)
+	state := hex.EncodeToString(random)
+	http.SetCookie(w, &http.Cookie{
+		Name:     stateCookie,
+		Value:    state,
+		Path:     "/",
+		MaxAge:   10 * 60,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		// Render's proxy says in X-Forwarded-Proto that the visitor used https
+		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+	})
+	http.Redirect(w, r, googleConfig().AuthCodeURL(state), http.StatusFound)
+	return nil
+}
+
+func googleCallback(w http.ResponseWriter, r *http.Request) error {
+	code, state := r.URL.Query().Get("code"), r.URL.Query().Get("state")
+	cookie, err := r.Cookie(stateCookie)
+	http.SetCookie(w, &http.Cookie{Name: stateCookie, Path: "/", MaxAge: -1}) // used once
+	if code == "" || err != nil || cookie.Value == "" || state != cookie.Value {
+		return httpError{http.StatusBadRequest, "Sign-in expired or did not start here. Try again."}
+	}
+	google, err := fetchGoogleUser(r.Context(), code)
+	if err != nil {
+		return err
+	}
+	if !google.EmailVerified {
+		return httpError{http.StatusForbidden, "Your Google email address is not verified"}
+	}
+	id, err := findOrCreateGoogleUser(r.Context(), google)
+	if err != nil {
+		return err
+	}
+	random := make([]byte, 32)
+	rand.Read(random)
+	token := hex.EncodeToString(random)
+	_, err = pool.Exec(r.Context(),
+		"insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '30 days')",
+		hashToken(token), id,
+	)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+	return nil
+}
+```
+
+In `newApp`, add the two routes:
+
+```go
+mux.Handle("GET /auth/google", route(googleStart))
+mux.Handle("GET /auth/google/callback", route(googleCallback))
 ```
 
 </Code>
