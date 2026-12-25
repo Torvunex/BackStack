@@ -48,6 +48,16 @@ Add `python-multipart` to `requirements.txt`.
 
 </Code>
 
+<Code go>
+
+```bash
+go get github.com/google/uuid@v1.6.0
+```
+
+The standard library already reads multipart bodies. `google/uuid` makes the random names.
+
+</Code>
+
 Add `uploads/` to `.gitignore` and `.dockerignore`.
 
 ### 2. Add columns for the attachment
@@ -184,6 +194,112 @@ Add both routes inside `notes_router`:
 ```
 
 Reading `MAX_UPLOAD + 1` bytes is enough to know whether the file is too big, without reading all of it.
+
+</Code>
+
+<Code go>
+
+```go
+// app.go: add "mime/multipart", "os", "path/filepath" and "github.com/google/uuid" to the imports
+var allowedTypes = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "application/pdf": ".pdf"}
+
+const maxUpload = 2 * 1024 * 1024
+
+type attachmentAnswer struct {
+	ID         int  `json:"id"`
+	Attachment bool `json:"attachment"`
+}
+
+// filePart returns the part of a multipart body that is called "file".
+func filePart(r *http.Request) (*multipart.Part, error) {
+	missing := httpError{http.StatusBadRequest, "file is required"}
+	reader, err := r.MultipartReader()
+	if err != nil {
+		return nil, missing
+	}
+	for {
+		part, err := reader.NextPart()
+		if err != nil {
+			return nil, missing
+		}
+		if part.FormName() == "file" {
+			return part, nil
+		}
+	}
+}
+
+func uploadAttachment(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	part, err := filePart(r)
+	if err != nil {
+		return err
+	}
+	mimeType := part.Header.Get("Content-Type")
+	extension, allowed := allowedTypes[mimeType]
+	if !allowed {
+		return httpError{http.StatusUnsupportedMediaType, "Only PNG, JPEG or PDF files are allowed"}
+	}
+	// one byte more than the limit is enough to know the file is too big
+	data, err := io.ReadAll(io.LimitReader(part, maxUpload+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxUpload {
+		return httpError{http.StatusRequestEntityTooLarge, "File is larger than 2 MB"}
+	}
+
+	if err := os.MkdirAll("uploads", 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join("uploads", uuid.NewString()+extension)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	err = pool.QueryRow(r.Context(),
+		"update notes set attachment_path = $1, attachment_type = $2 where id = $3 and user_id = $4 returning id",
+		path, mimeType, id, userID(r),
+	).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		os.Remove(path)
+		return httpError{http.StatusNotFound, "Note not found"}
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, attachmentAnswer{id, true})
+	return nil
+}
+
+func downloadAttachment(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	var path, mimeType *string
+	err = pool.QueryRow(r.Context(),
+		"select attachment_path, attachment_type from notes where id = $1 and user_id = $2", id, userID(r),
+	).Scan(&path, &mimeType)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if path == nil {
+		return httpError{http.StatusNotFound, "No attachment"}
+	}
+	w.Header().Set("Content-Type", *mimeType)
+	http.ServeFile(w, r, *path)
+	return nil
+}
+```
+
+Add both routes inside `notesRouter`, which already has `requireLogin` around it:
+
+```go
+router.Handle("POST "+prefix+"/{id}/attachment", route(uploadAttachment))
+router.Handle("GET "+prefix+"/{id}/attachment", route(downloadAttachment))
+```
 
 </Code>
 
