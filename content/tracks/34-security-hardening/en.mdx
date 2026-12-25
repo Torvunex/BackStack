@@ -70,6 +70,38 @@ async def security_headers(request: Request, call_next):
 
 </Code>
 
+<Code go>
+
+Go has no `helmet`, so a short middleware sets the headers yourself:
+
+```go
+// app.go
+var securityHeaders = map[string]string{
+	"X-Content-Type-Options":       "nosniff",
+	"X-Frame-Options":              "DENY",
+	"Referrer-Policy":              "no-referrer",
+	"Strict-Transport-Security":    "max-age=31536000; includeSubDomains",
+	"Cross-Origin-Resource-Policy": "same-origin",
+}
+
+func addSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for name, value := range securityHeaders {
+			w.Header().Set(name, value)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+```
+
+At the end of `newApp`, wrap the router inside the logger:
+
+```go
+return logRequests(addSecurityHeaders(mux))
+```
+
+</Code>
+
 ### 2. Allow only your front end (CORS)
 
 A browser won't let a script on `https://some-site.example` read answers from your API unless your API says that site is allowed, in the `Access-Control-Allow-Origin` header. Add the setting:
@@ -120,6 +152,49 @@ app.add_middleware(
 
 </Code>
 
+<Code go>
+
+```go
+// config.go: new field in settings
+corsOrigin string
+```
+
+```go
+// config.go: in loadConfig, before the return
+corsOrigin, found := os.LookupEnv("CORS_ORIGIN")
+if !found {
+	corsOrigin = "http://localhost:5173"
+}
+```
+
+Add `corsOrigin: corsOrigin` to the `settings` it returns, then run `gofmt -w .` to line up the struct fields.
+
+```bash
+go get github.com/rs/cors@v1.11.1
+```
+
+```go
+// app.go: add "github.com/rs/cors" to the imports
+func allowFrontEnd(next http.Handler) http.Handler {
+	return cors.New(cors.Options{
+		AllowedOrigins: []string{config.corsOrigin},
+		AllowedMethods: []string{"GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"},
+		AllowedHeaders: []string{"*"},
+		ExposedHeaders: []string{"X-Request-Id", "Retry-After"},
+	}).Handler(next)
+}
+```
+
+The last line of `newApp` becomes:
+
+```go
+return logRequests(addSecurityHeaders(allowFrontEnd(mux)))
+```
+
+`rs/cors` allows only `GET`, `POST` and `HEAD` and a few headers unless you say more, so both are listed.
+
+</Code>
+
 `http://localhost:5173` is where front-end dev servers usually run. On Render, set `CORS_ORIGIN` to your real front end's address, such as `https://notes.example.com`.
 
 ### 3. Limit the size of JSON bodies
@@ -162,6 +237,49 @@ The check reads the `Content-Length` header, which every normal client sends. Ho
 
 </Code>
 
+<Code go>
+
+`readBody` already reads at most 100,000 bytes, but it cuts the rest off and answers `400`. Make `rawBody` refuse instead, and let `readBody` use it:
+
+```go
+// app.go: replaces readBody and rawBody
+const maxJSON = 100_000
+
+var errTooLarge = httpError{http.StatusRequestEntityTooLarge, "Request body is too large"}
+
+// readBody reads a JSON body into target. Fields the struct does not have are dropped.
+func readBody(r *http.Request, target any) error {
+	body, err := rawBody(r)
+	if errors.Is(err, errTooLarge) {
+		return err
+	}
+	if err == nil {
+		err = json.Unmarshal(body, target)
+	}
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) && wrongType.Field != "" {
+		message := fmt.Sprintf("%s: wrong type, got %s", wrongType.Field, wrongType.Value)
+		return httpError{http.StatusBadRequest, message}
+	}
+	if err != nil {
+		return httpError{http.StatusBadRequest, "Request body is not valid JSON"}
+	}
+	return nil
+}
+
+// rawBody reads the exact bytes of a request, and refuses more than 100 kB.
+func rawBody(r *http.Request) ([]byte, error) {
+	// one byte more than the limit is enough to know the body is too big
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSON+1))
+	if err == nil && len(body) > maxJSON {
+		return nil, errTooLarge
+	}
+	return body, err
+}
+```
+
+</Code>
+
 The limit is for JSON only. File uploads keep their own 2 MB limit from T22.
 
 ### 4. Check your packages
@@ -186,6 +304,16 @@ pip-audit -r requirements.txt
 ```
 
 To fix one, raise its version in `requirements.txt` to the fixed version it names, then `pip install -r requirements.txt`.
+
+</Code>
+
+<Code go>
+
+```bash
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+It lists the known problems your code reaches, in packages and in Go itself; fix them with `go get <package>@<fixed version>` or a newer Go. If a fix raises the `go` line in `go.mod`, change the `golang:1.24-alpine` image in your `Dockerfile` to match.
 
 </Code>
 
@@ -224,6 +352,26 @@ python -c "import json; open('big.json', 'w').write(json.dumps({'text': 'x' * 20
 
 </Only>
 
+<Only go>
+
+Write a tiny program once, in `big/main.go`, then run `go run ./big`:
+
+```go
+// big/main.go
+package main
+
+import (
+	"os"
+	"strings"
+)
+
+func main() {
+	os.WriteFile("big.json", []byte(`{"text":"`+strings.Repeat("x", 200000)+`"}`), 0o644)
+}
+```
+
+</Only>
+
 ```bash
 curl -i -X POST http://localhost:3000/v2/notes -H "Authorization: Bearer PASTE_TOKEN_HERE" -H "Content-Type: application/json" --data-binary "@big.json"
 ```
@@ -235,3 +383,9 @@ The answer is `413` with `{"error":"Request body is too large"}`, and the note i
 1. Change `CORS_ORIGIN` to `http://localhost:8080` and repeat the second curl. What changed?
 2. Open any website in your browser, open the developer console, and run `fetch("http://localhost:3000/health").then(r => r.json())`. Read the error. Who blocked the answer: your server, or the browser?
 3. Run `npm audit` or `pip-audit` once a month. Where could you run it automatically? (T27 gives you one place.)
+
+<Only go>
+
+In Go, the command is the `govulncheck` one from step 4.
+
+</Only>
