@@ -52,6 +52,7 @@
   "sidebar.streak": "{n}-day streak",
   "sidebar.continue": "Continue: {title}",
   "sidebar.signUp": "Sign up free",
+  "sidebar.unreachable": "Can't reach your account right now. Reload in a moment.",
   "account.menu": "Account",
   "account.profile": "Profile",
   "account.password": "Change password",

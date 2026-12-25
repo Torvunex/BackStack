@@ -58,11 +58,16 @@ describe("Sidebar", () => {
     expect(html).toContain("rafi@example.com");
   });
 
-  it("shows neither the account menu nor the auth buttons while the session is unknown", () => {
+  it("while the session is unknown, still offers sign-up and sign-in and says the account can't be reached", () => {
     const html = render({ status: "unknown" }, null);
-    expect(html).not.toContain("Sign up free");
-    expect(html).not.toContain("Sign in");
+    expect(html).toContain("Sign up free");
+    expect(html).toContain('href="/login?next=%2Flearn"');
+    expect(html).toContain("Can&#x27;t reach your account right now. Reload in a moment.");
     expect(html).not.toContain("rafi@example.com");
+  });
+
+  it("signed out shows no unreachable note", () => {
+    expect(render({ status: "signedOut" }, null)).not.toContain("reach your account");
   });
 
   it("shows only the headline links, with Guides marked Soon and unlinked and Lab linked", () => {
