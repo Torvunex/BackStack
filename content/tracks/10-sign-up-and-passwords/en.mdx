@@ -39,6 +39,12 @@ Passwords are the most dangerous data you will handle. Many people reuse one pas
 4. **Never log it.** No `console.log(req.body)`, no `print(body)`. Logs get copied, shared and kept for years.
 5. **Let the library choose the settings.** Argon2 has settings (how much memory, how many rounds). The defaults of the libraries are chosen by experts. Do not invent your own.
 
+<Only go>
+
+In Go, rule 4 also means no `log.Println(body)`.
+
+</Only>
+
 ## The route
 
 `POST /signup` takes `{"email": "...", "password": "...", "name": "..."}` and answers:
@@ -75,6 +81,14 @@ pip install argon2-cffi
 
 </Code>
 
+<Code go>
+
+```bash
+go get github.com/alexedwards/argon2id@v1.0.0
+```
+
+</Code>
+
 <Only node>
 
 `argon2` is the Node library for the algorithm. `argon2.hash(password)` returns a promise of the hash text, and `argon2.verify(hash, password)` (T11) checks a password against it.
@@ -84,6 +98,12 @@ pip install argon2-cffi
 <Only python>
 
 `argon2-cffi` is the Python library for the algorithm. You import it as `argon2`. A `PasswordHasher()` has `.hash(password)` and `.verify(hash, password)` (T11).
+
+</Only>
+
+<Only go>
+
+`argon2id` is a Go library for the algorithm. `argon2id.CreateHash(password, argon2id.DefaultParams)` returns the hash text, and `argon2id.ComparePasswordAndHash(password, hash)` (T11) checks a password against it.
 
 </Only>
 
@@ -282,6 +302,199 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/alexedwards/argon2id"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+type User struct {
+	ID    int    `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+type signupBody struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Name     string `json:"name"`
+}
+
+var pool *pgxpool.Pool
+
+var emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+
+// httpError is an error that knows its status code.
+type httpError struct {
+	status  int
+	message string
+}
+
+func (e httpError) Error() string { return e.message }
+
+// route is a handler that returns an error instead of writing the error answer itself.
+type route func(w http.ResponseWriter, r *http.Request) error
+
+func (h route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			writeError(w, fmt.Errorf("panic: %v", crash))
+		}
+	}()
+	if err := h(w, r); err != nil {
+		writeError(w, err)
+	}
+}
+
+// writeError is the one place that builds error answers.
+func writeError(w http.ResponseWriter, err error) {
+	var known httpError
+	if !errors.As(err, &known) {
+		log.Println(err)
+		known = httpError{http.StatusInternalServerError, "Internal Server Error"}
+	}
+	writeJSON(w, known.status, map[string]string{"error": known.message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+// readBody reads a JSON body into target. Fields the struct does not have are dropped.
+func readBody(r *http.Request, target any) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 100_000))
+	if err == nil {
+		err = json.Unmarshal(body, target)
+	}
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) && wrongType.Field != "" {
+		message := fmt.Sprintf("%s: wrong type, got %s", wrongType.Field, wrongType.Value)
+		return httpError{http.StatusBadRequest, message}
+	}
+	if err != nil {
+		return httpError{http.StatusBadRequest, "Request body is not valid JSON"}
+	}
+	return nil
+}
+
+// cleanEmail trims and lower-cases an email, then checks its shape.
+func cleanEmail(raw string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	if utf8.RuneCountInString(email) > 254 || !emailPattern.MatchString(email) {
+		return "", httpError{http.StatusBadRequest, "email: must be an email address"}
+	}
+	return email, nil
+}
+
+func checkLength(field, value string, min, max int) error {
+	if n := utf8.RuneCountInString(value); n < min || n > max {
+		message := fmt.Sprintf("%s: must be %d to %d characters", field, min, max)
+		return httpError{http.StatusBadRequest, message}
+	}
+	return nil
+}
+
+func health(w http.ResponseWriter, r *http.Request) error {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	return nil
+}
+
+func signup(w http.ResponseWriter, r *http.Request) error {
+	var body signupBody
+	if err := readBody(r, &body); err != nil {
+		return err
+	}
+	email, err := cleanEmail(body.Email)
+	if err != nil {
+		return err
+	}
+	if err := checkLength("password", body.Password, 8, 200); err != nil {
+		return err
+	}
+	name := strings.TrimSpace(body.Name)
+	if err := checkLength("name", name, 1, 100); err != nil {
+		return err
+	}
+
+	passwordHash, err := argon2id.CreateHash(body.Password, argon2id.DefaultParams)
+	if err != nil {
+		return err
+	}
+	var user User
+	err = pool.QueryRow(r.Context(),
+		"insert into users (email, password_hash, name) values ($1, $2, $3) returning id, email, name",
+		email, passwordHash, name,
+	).Scan(&user.ID, &user.Email, &user.Name)
+	var dbError *pgconn.PgError
+	if errors.As(err, &dbError) && dbError.Code == "23505" {
+		return httpError{http.StatusConflict, "An account with this email already exists"}
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, user)
+	return nil
+}
+
+func notFound(w http.ResponseWriter, r *http.Request) error {
+	return httpError{http.StatusNotFound, "Not Found"}
+}
+
+func main() {
+	godotenv.Load() // copies .env into the environment, if the file is there
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is not set. Put it in your .env file.")
+	}
+	config, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	delete(config.ConnConfig.RuntimeParams, "channel_binding") // as in T8
+	pool, err = pgxpool.NewWithConfig(context.Background(), config)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /health", route(health))
+	mux.Handle("POST /signup", route(signup))
+	mux.Handle("/", route(notFound))
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	fmt.Println("Server listening on port " + port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
 Run it the way you did in T8:
 
 <Code node>
@@ -296,6 +509,14 @@ npx tsx --env-file=.env server.ts
 
 ```bash
 python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
 ```
 
 </Code>
@@ -319,6 +540,15 @@ python main.py
 3. **`%s`** are placeholders, as in T8. The password is never put into the SQL. Only its hash is.
 4. **`returning id, email, name`** sends back exactly the columns that are safe to show. The route does not use `returning *`, because that would include `password_hash`.
 5. **The `try`/`except`** is for one special case. When the email already exists, Postgres refuses the insert, and psycopg raises `psycopg.errors.UniqueViolation`. The route turns it into an `HTTPException` with status `409`. The `with` block has already undone the failed insert and closed the connection by then. Any other error is not caught, so the handler answers `500` as before.
+
+</Only>
+
+<Only go>
+
+1. **`cleanEmail` and `checkLength`** are the input rules, written by hand. The error text names the field, never the value.
+2. **`argon2id.CreateHash`** makes the hash. It is slow on purpose, and only the hash goes into the query.
+3. **`returning id, email, name`** sends back only the columns that are safe to show.
+4. **Error `23505`** is Postgres's "unique violation". `errors.As` finds the Postgres error inside `err`, and the handler returns `409`.
 
 </Only>
 
@@ -358,6 +588,12 @@ $argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>
 
 The hash may show you how it was made: it says `argon2id` (the kind of argon2), `m`, `t` and `p` (the settings that were used) and a **salt**: a random value that argon2 mixes in every time. Because of the salt, two people with the same password get different hashes, and the stored text has everything `verify` needs to check a password later. The exact numbers can differ between library versions.
 
+<Only go>
+
+In Go the numbers differ: `DefaultParams` writes `t=1`, and `p` is the number of CPUs of the computer.
+
+</Only>
+
 ## Use HTTPS on the internet
 
 Passwords and tokens travel in the request. On your computer, plain `http://localhost` is fine. A real server must use HTTPS, which hides the request from everyone on the way. Hosting services give you HTTPS, and you will see it when you deploy in Section 5. Never run a sign-up form over plain `http` on the internet.
@@ -368,3 +604,9 @@ Passwords and tokens travel in the request. On your computer, plain `http://loca
 2. Send a sign-up with a 7-character password. What status and message do you get? Does the message contain the password?
 3. Look through your `server.ts` / `main.py`. Find every place the password appears. Which of them keep it only in memory for this one request, and does any of them print or save it?
 4. Experiment with a fake password only. Add a temporary `console.log` / `print` of the request body, sign up, and look at the terminal. Now you see why the rule says never to log it. Remove the line again.
+
+<Only go>
+
+In Go, look through `main.go`. For exercise 4, add `log.Println(body)` after `readBody`.
+
+</Only>
