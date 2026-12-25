@@ -73,7 +73,7 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 go get github.com/redis/go-redis/v9@v9.24.1
 ```
 
-The version is pinned because newer ones need a newer Go.
+`@v9.24.1` asks for the version this lesson was tested with.
 
 ```go
 // config.go: add to the settings struct
