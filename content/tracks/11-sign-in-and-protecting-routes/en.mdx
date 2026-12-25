@@ -843,12 +843,8 @@ func main() {
 	if databaseURL == "" {
 		log.Fatal("DATABASE_URL is not set. Put it in your .env file.")
 	}
-	config, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		log.Fatal(err)
-	}
-	delete(config.ConnConfig.RuntimeParams, "channel_binding") // as in T8
-	pool, err = pgxpool.NewWithConfig(context.Background(), config)
+	var err error
+	pool, err = pgxpool.New(context.Background(), databaseURL)
 	if err != nil {
 		log.Fatal(err)
 	}

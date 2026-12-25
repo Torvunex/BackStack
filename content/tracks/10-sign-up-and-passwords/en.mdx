@@ -84,7 +84,7 @@ pip install argon2-cffi
 <Code go>
 
 ```bash
-go get github.com/alexedwards/argon2id@v1.0.0
+go get github.com/alexedwards/argon2id@v1.0.0 golang.org/x/crypto@v0.62.0
 ```
 
 </Code>
@@ -103,7 +103,7 @@ go get github.com/alexedwards/argon2id@v1.0.0
 
 <Only go>
 
-`argon2id` is a Go library for the algorithm. `argon2id.CreateHash(password, argon2id.DefaultParams)` returns the hash text, and `argon2id.ComparePasswordAndHash(password, hash)` (T11) checks a password against it.
+`argon2id` is a Go library for the algorithm. `argon2id.CreateHash(password, argon2id.DefaultParams)` returns the hash text, and `argon2id.ComparePasswordAndHash(password, hash)` (T11) checks a password against it. `golang.org/x/crypto` does the hashing underneath, and naming its version gets you its security fixes.
 
 </Only>
 
@@ -469,12 +469,8 @@ func main() {
 	if databaseURL == "" {
 		log.Fatal("DATABASE_URL is not set. Put it in your .env file.")
 	}
-	config, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		log.Fatal(err)
-	}
-	delete(config.ConnConfig.RuntimeParams, "channel_binding") // as in T8
-	pool, err = pgxpool.NewWithConfig(context.Background(), config)
+	var err error
+	pool, err = pgxpool.New(context.Background(), databaseURL)
 	if err != nil {
 		log.Fatal(err)
 	}

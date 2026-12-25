@@ -96,7 +96,7 @@ CMD ["python", "main.py"]
 <Code go>
 
 ```dockerfile
-FROM golang:1.24-alpine AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -111,7 +111,7 @@ EXPOSE 3000
 CMD ["/app/server"]
 ```
 
-The first stage compiles; `gcr.io/distroless/static` holds almost nothing besides your program. Match the tag to the `go` line in `go.mod`: if it says `go 1.26`, use `golang:1.26-alpine`.
+The first stage compiles; `gcr.io/distroless/static` holds almost nothing besides your program. Match the tag to the `go` line in `go.mod`: if it says `go 1.27.5`, use `golang:1.27-alpine`.
 
 </Code>
 
@@ -189,7 +189,7 @@ You should see `PONG`. Stop everything with Ctrl+C, then `docker compose down`.
 
 <Only go>
 
-In Go, replace the last `FROM gcr.io/distroless/static` line with `FROM golang:1.24-alpine` and compare.
+In Go, replace the last `FROM gcr.io/distroless/static` line with `FROM golang:1.26-alpine` and compare.
 
 </Only>
 3. Remove `.env` from `.dockerignore`, build, and run `docker run --rm notes-api cat .env`. That is why it belongs in `.dockerignore`. Put it back.
