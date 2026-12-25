@@ -293,6 +293,151 @@ def list_notes(
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add "encoding/base64" and "net/url" to the imports
+```
+
+```go
+// app.go: add these near your other types and helper functions
+
+type noteRow struct {
+	ID        int       `db:"id"`
+	Text      string    `db:"text"`
+	CreatedAt time.Time `db:"created_at"`
+}
+
+type listedRow struct {
+	noteRow
+	CreatedUS int64 `db:"created_us"`
+}
+
+type cursorData struct {
+	T *int64 `json:"t"`
+	I *int   `json:"i"`
+}
+
+type notesPage struct {
+	Items []Note  `json:"items"`
+	Next  *string `json:"next"`
+}
+
+const maxCursorTime = 4102444800000000 // the year 2100, in microseconds
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func escapeLike(text string) string {
+	return likeEscaper.Replace(text)
+}
+
+func encodeCursor(row listedRow) string {
+	data, _ := json.Marshal(cursorData{T: &row.CreatedUS, I: &row.ID})
+	return base64.RawURLEncoding.EncodeToString(data)
+}
+
+func decodeCursor(cursor string) (int64, int, error) {
+	var data cursorData
+	text, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err == nil {
+		err = json.Unmarshal(text, &data)
+	}
+	if err != nil || data.T == nil || data.I == nil ||
+		*data.T < 0 || *data.T > maxCursorTime || *data.I < 1 || *data.I > 2147483647 {
+		return 0, 0, httpError{http.StatusBadRequest, "cursor is not valid"}
+	}
+	return *data.T, *data.I, nil
+}
+
+// findNotesPage reads one page of a user's notes, as the query string asks.
+func findNotesPage(ctx context.Context, userID int, query url.Values) ([]listedRow, *string, error) {
+	limit := 20
+	if query.Has("limit") {
+		n, err := strconv.Atoi(query.Get("limit"))
+		if err != nil || n < 1 || n > 50 {
+			return nil, nil, httpError{http.StatusBadRequest, "limit: must be a whole number from 1 to 50"}
+		}
+		limit = n
+	}
+	sort := "created_at"
+	if query.Has("sort") {
+		sort = query.Get("sort")
+	}
+	if sort != "created_at" && sort != "-created_at" {
+		return nil, nil, httpError{http.StatusBadRequest, "sort: must be created_at or -created_at"}
+	}
+	descending := sort == "-created_at"
+
+	params := []any{userID}
+	where := "user_id = $1"
+	if query.Has("q") {
+		q := query.Get("q")
+		if err := checkLength("q", q, 1, 100); err != nil {
+			return nil, nil, err
+		}
+		params = append(params, escapeLike(q))
+		where += fmt.Sprintf(" and text ilike '%%' || $%d || '%%'", len(params))
+	}
+	if query.Has("cursor") {
+		t, i, err := decodeCursor(query.Get("cursor"))
+		if err != nil {
+			return nil, nil, err
+		}
+		params = append(params, t, i)
+		compare := ">"
+		if descending {
+			compare = "<"
+		}
+		where += fmt.Sprintf(" and (created_at, id) %s (timestamptz 'epoch' + $%d::bigint * interval '1 microsecond', $%d)",
+			compare, len(params)-1, len(params))
+	}
+	params = append(params, limit+1)
+
+	order := "created_at, id"
+	if descending {
+		order = "created_at desc, id desc"
+	}
+	sql := fmt.Sprintf(`select id, text, created_at, (extract(epoch from created_at) * 1000000)::bigint as created_us
+		from notes where %s order by %s limit $%d`, where, order, len(params))
+	rows, err := pool.Query(ctx, sql, params...)
+	if err != nil {
+		return nil, nil, err
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByName[listedRow])
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var next *string
+	if len(found) > limit {
+		found = found[:limit]
+		cursor := encodeCursor(found[len(found)-1])
+		next = &cursor
+	}
+	return found, next, nil
+}
+```
+
+Now replace the old `listNotes` handler (the one that ran `select id, text from notes where user_id = $1 order by id`) with:
+
+```go
+// app.go
+func listNotes(w http.ResponseWriter, r *http.Request) error {
+	rows, next, err := findNotesPage(r.Context(), userID(r), r.URL.Query())
+	if err != nil {
+		return err
+	}
+	items := []Note{} // an empty page must be [], not null
+	for _, row := range rows {
+		items = append(items, Note{row.ID, row.Text})
+	}
+	writeJSON(w, http.StatusOK, notesPage{Items: items, Next: next})
+	return nil
+}
+```
+
+</Code>
+
 ## What the code does
 
 <Only node>
@@ -314,6 +459,15 @@ def list_notes(
 4. **`timestamptz 'epoch' + %s::bigint * interval '1 microsecond'`** turns the cursor's whole number back into an exact time: the start of 1970 plus that many microseconds. The select does the opposite with `extract(epoch from created_at) * 1000000`. The database does both conversions, so no precision is lost on the way through Python.
 5. **`limit + 1`.** The query asks for one row more than the page size. If that extra row arrives, there is a next page: `has_more` is true, the extra row is cut off with `rows[:limit]`, and the cursor is made from the **last row that is kept**. If it does not arrive, `next` is `None`, which becomes JSON `null`.
 6. **The route** takes the user id from `current_user_id` and the checked parameters from `list_params`, and answers `{"items": ..., "next": ...}`. The `where user_id = %s` is still the first condition of every query, so each user pages only through their own notes. The `401` from `current_user_id` still comes first.
+
+</Only>
+
+<Only go>
+
+1. **`findNotesPage`** checks each parameter by hand. `query.Has` tells a missing parameter from an empty one, so `?limit=` answers `400`.
+2. **Cursors** use `base64.RawURLEncoding`, which is base64url without `=`. A missing number stays `nil` and is refused.
+3. **The SQL** is built from your own fixed pieces and numbered placeholders. Every value from the client goes into `params`.
+4. **`limit + 1`** shows whether there is a next page. `next` is a `*string`, so `nil` becomes `null`, and `items` starts as an empty slice, so it is never `null`.
 
 </Only>
 
@@ -367,6 +521,15 @@ expect(list.body).toEqual({ items: [{ id: 1, text: "buy rice" }], next: null });
 ```python
 # test_api.py
 assert listed.json() == {"items": [{"id": 1, "text": "buy rice"}], "next": None}
+```
+
+</Code>
+
+<Code go>
+
+```go
+// app_test.go
+check(t, list, 200, `{"items":[{"id":1,"text":"buy rice"}],"next":null}`)
 ```
 
 </Code>
@@ -430,6 +593,45 @@ def test_paging_returns_every_note_once_and_rejects_a_bad_sort(client):
 
 </Code>
 
+<Code go>
+
+```go
+// app_test.go (add "slices" to the imports)
+func TestPagingReturnsEveryNoteOnceAndRejectsABadSort(t *testing.T) {
+	cleanTables(t)
+	token := signUpAndLogIn(t, "asha@example.com")
+	for _, text := range []string{"one", "two", "three", "four", "five"} {
+		call("POST", "/notes", token, `{"text":"`+text+`"}`)
+	}
+
+	var seen []string
+	path := "/notes?limit=2"
+	for path != "" {
+		res := call("GET", path, token, "")
+		var page notesPage
+		if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || res.Code != 200 {
+			t.Fatalf("bad answer: %d %s", res.Code, res.Body)
+		}
+		for _, note := range page.Items {
+			seen = append(seen, note.Text)
+		}
+		path = ""
+		if page.Next != nil {
+			path = "/notes?limit=2&cursor=" + *page.Next
+		}
+	}
+	if !slices.Equal(seen, []string{"one", "two", "three", "four", "five"}) {
+		t.Errorf("saw %v", seen)
+	}
+
+	if bad := call("GET", "/notes?sort=password", token, ""); bad.Code != 400 {
+		t.Errorf("expected 400, got %d", bad.Code)
+	}
+}
+```
+
+</Code>
+
 Run the tests. With real data you would also add an index to the database to keep this query fast when a user has many thousands of notes. That is a new migration file, like T9's `002`, and it is beyond this lesson.
 
 ## Try it
@@ -439,3 +641,9 @@ Run the tests. With real data you would also add an index to the database to kee
 3. Decode a cursor. In Node run `Buffer.from("PASTE_NEXT_HERE", "base64url").toString()`, in Python run `import base64; print(base64.urlsafe_b64decode("PASTE_NEXT_HERE" + "=="))`. What is inside? Why is it acceptable that anyone can read it?
 4. Search for `q=50%` and then `q=%`. Remove the call to `escapeLike` (`escape_like`) and search `q=%` again. What changes, and why is that wrong?
 5. Make a second user and some notes for them. Take a cursor from the first user and use it with the second user's token. What do you get, and why can the cursor not leak anything?
+
+<Only go>
+
+In Go, for exercise 3, print the result of `base64.RawURLEncoding.DecodeString("PASTE_NEXT_HERE")` as a `string`.
+
+</Only>
