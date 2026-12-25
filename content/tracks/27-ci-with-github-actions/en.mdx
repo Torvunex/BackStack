@@ -104,6 +104,43 @@ jobs:
 
 </Code>
 
+<Code go>
+
+```yaml
+name: test
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: notes_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: echo "DATABASE_URL=postgres://postgres:postgres@localhost:5432/notes_test" > .env.test
+      - run: go run ./migrate --env .env.test
+      - run: go test ./...
+```
+
+</Code>
+
 What each part does:
 
 - `services` starts Postgres and Redis next to the job. The health check makes the job wait until Postgres accepts connections.
@@ -127,6 +164,12 @@ On GitHub, open **Settings → Branches → Add branch ruleset** (or **Add rule*
 
 Open your repository on GitHub and choose the **Actions** tab. You see a run named after your commit. Open it: each step has a green tick, and the last step shows your test summary, such as `Tests  14 passed`.
 
+<Only go>
+
+In Go, the last step shows a summary such as `ok  notes-api  0.8s`.
+
+</Only>
+
 Now break it on purpose. Create a branch, change one expected value in a test, push, and open a pull request. The check turns red, the pull request shows **Some checks were not successful**, and the merge button is blocked.
 
 ## Try it
@@ -134,3 +177,9 @@ Now break it on purpose. Create a branch, change one expected value in a test, p
 1. Add a step before the tests that checks the code without running it: `- run: npx tsc --noEmit` (TypeScript), `- run: node --check app.js` (JavaScript) or `- run: python -m py_compile main.py` (Python). What kind of mistake does it catch that tests might not?
 2. Add a migration that alters a table no earlier migration creates (`alter table tags add column x int;`), and push. Which step fails? Delete the file afterwards.
 3. Add `workflow_dispatch:` under `on:`. What new button appears on the Actions tab?
+
+<Only go>
+
+For item 1 in Go, add `- run: go vet ./...`. It catches mistakes that still compile, such as a wrong `Printf` format.
+
+</Only>
