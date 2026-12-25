@@ -210,12 +210,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	config, err := pgx.ParseConfig(databaseURL)
-	if err != nil {
-		log.Fatal(err)
-	}
-	delete(config.RuntimeParams, "channel_binding") // as in T8
-	conn, err := pgx.ConnectConfig(context.Background(), config)
+	conn, err := pgx.Connect(context.Background(), databaseURL)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -151,19 +151,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	config, err := pgx.ParseConfig(values["DATABASE_URL"])
-	if err != nil {
-		log.Fatal(err)
-	}
-	delete(config.RuntimeParams, "channel_binding") // as in T8
-
-	if err := migrate(context.Background(), config, *baseline); err != nil {
+	if err := migrate(context.Background(), values["DATABASE_URL"], *baseline); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func migrate(ctx context.Context, config *pgx.ConnConfig, baseline bool) error {
-	conn, err := pgx.ConnectConfig(ctx, config)
+func migrate(ctx context.Context, databaseURL string, baseline bool) error {
+	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
 		return err
 	}

@@ -44,7 +44,7 @@ function goLaunch(dir: string, port: number, env: Record<string, string>): Launc
     command: [
       `docker run --rm --name ${name} -p ${port}:${port} -e PORT=${port}`,
       database ? `-e DATABASE_URL="${database}"` : "",
-      `-v "${dir}:/app" -v bs-go-mod:/go/pkg/mod -w /app golang:1.24-alpine go run .`,
+      `-v "${dir}:/app" -v bs-go-mod:/go/pkg/mod -w /app golang:1.26-alpine go run .`,
     ].join(" "),
     timeoutMs: 180000,
     // Killing the docker command does not always stop the container.
