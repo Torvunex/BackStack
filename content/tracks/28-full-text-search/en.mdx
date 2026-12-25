@@ -63,6 +63,24 @@ if (q !== undefined) {
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: in findNotesPage
+if query.Has("q") {
+	q := query.Get("q")
+	if err := checkLength("q", q, 1, 100); err != nil {
+		return nil, nil, err
+	}
+	params = append(params, q)
+	where += fmt.Sprintf(" and search @@ websearch_to_tsquery('english', $%d)", len(params))
+}
+```
+
+Then delete `escapeLike` and `likeEscaper`: nothing else uses them.
+
+</Code>
+
 `websearch_to_tsquery` reads the search the way search boxes do: `rice -buy` means "rice but not buy", and `"call rina"` in quotes means that exact phrase. It never fails on odd input, so `%` and `_` need no escaping any more. If nothing else uses `escapeLike` / `escape_like`, delete it.
 
 The cursor and the order are untouched, so paging works exactly as before.
