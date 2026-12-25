@@ -120,7 +120,7 @@ server {
 
 <Only go>
 
-In Go, that is the `clientIP` function from T21.
+In Go, the `clientIP` function from T21 reads the last `X-Forwarded-For` entry.
 
 </Only>
 
@@ -255,7 +255,7 @@ On Windows, write `-o NUL` instead of `-o /dev/null`. `X-Served-By` alternates b
 
 <Only go>
 
-In Go, connect with the client from T32: `go run ./wscat "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"`.
+For the WebSocket check in Go, connect with the client from T32: `go run ./wscat "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"`.
 
 </Only>
 
