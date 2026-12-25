@@ -122,6 +122,96 @@ Run it with `python perf.py <command> asha@example.com`.
 
 </Code>
 
+<Code go>
+
+```go
+// perf/main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	if len(os.Args) != 3 {
+		fmt.Println("Use: seed, explain or clean, then an email")
+		return
+	}
+	if err := run(context.Background(), os.Args[1], os.Args[2]); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, command, email string) error {
+	values, err := godotenv.Read(".env")
+	if err != nil {
+		return err
+	}
+	config, err := pgx.ParseConfig(values["DATABASE_URL"])
+	if err != nil {
+		return err
+	}
+	delete(config.RuntimeParams, "channel_binding") // as in T8
+	conn, err := pgx.ConnectConfig(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+
+	switch command {
+	case "seed":
+		result, err := conn.Exec(ctx,
+			`insert into notes (user_id, text, created_at)
+			 select u.id, 'seed note ' || n, now() - n * interval '1 minute'
+			 from users u, generate_series(1, 100000) n
+			 where u.email = $1`, email)
+		if err != nil {
+			return err
+		}
+		if _, err := conn.Exec(ctx, "analyze notes"); err != nil {
+			return err
+		}
+		fmt.Printf("Inserted %d notes\n", result.RowsAffected())
+	case "explain":
+		rows, err := conn.Query(ctx,
+			`explain analyze
+			 select id, text, created_at from notes
+			 where user_id = (select id from users where email = $1)
+			 order by created_at, id
+			 limit 21`, email)
+		if err != nil {
+			return err
+		}
+		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, line := range lines {
+			fmt.Println(line)
+		}
+	case "clean":
+		result, err := conn.Exec(ctx, "delete from notes where text like 'seed note %'")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Deleted %d seed notes\n", result.RowsAffected())
+	default:
+		fmt.Println("Use: seed, explain or clean, then an email")
+	}
+	return nil
+}
+```
+
+Run it with `go run ./perf <command> asha@example.com`.
+
+</Code>
+
 ### 2. Fill the table and look at the plan
 
 Use your own account's email. Run `seed`, then `explain`. The important lines look like this (your numbers will differ):
