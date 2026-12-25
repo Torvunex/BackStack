@@ -23,7 +23,9 @@ type DetectOpts = {
   readJson?: (p: string) => unknown;
 };
 
-export function detectStart(dir: string, opts: DetectOpts = {}): { command: string; how: string } | { error: string } {
+type Start = { command: string; how: string; timeoutMs?: number };
+
+export function detectStart(dir: string, opts: DetectOpts = {}): Start | { error: string } {
   if (opts.start) return { command: opts.start, how: "--start" };
   const platform = opts.platform ?? process.platform;
   const exists = opts.exists ?? ((p: string) => fs.existsSync(p));
@@ -54,9 +56,12 @@ export function detectStart(dir: string, opts: DetectOpts = {}): { command: stri
     }
     return { command: win ? "py main.py" : "python3 main.py", how: "main.py" };
   }
+  // The first run downloads modules and compiles, which takes much longer than starting a script.
+  if (exists(at("go.mod"))) return { command: "go run .", how: "go.mod", timeoutMs: 120000 };
+  if (exists(at("Cargo.toml"))) return { command: "cargo run", how: "Cargo.toml", timeoutMs: 300000 };
   return {
     error:
-      'I could not tell how to start your server. I looked for a "start" script in package.json, a server.ts file, and a main.py file. ' +
+      'I could not tell how to start your server. I looked for a "start" script in package.json, a server.ts file, a main.py file, a go.mod file and a Cargo.toml file. ' +
       'Tell me directly, for example: --start "node server.js"',
   };
 }

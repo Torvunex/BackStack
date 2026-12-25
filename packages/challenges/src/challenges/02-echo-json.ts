@@ -48,6 +48,37 @@ const pythonStarter = [
   "",
 ].join("\n");
 
+const goStarter = [
+  'package main',
+  '',
+  'import (',
+  '\t"log"',
+  '\t"net/http"',
+  '\t"os"',
+  ')',
+  '',
+  'func main() {',
+  '\tmux := http.NewServeMux()',
+  '',
+  '\tmux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {',
+  '\t\tw.Header().Set("Content-Type", "application/json")',
+  '\t\tw.Write([]byte(`{"status":"ok"}`))',
+  '\t})',
+  '',
+  '\tmux.HandleFunc("POST /echo", func(w http.ResponseWriter, r *http.Request) {',
+  '\t\t// TODO: send back the JSON body you received',
+  '\t})',
+  '',
+  '\tport := os.Getenv("PORT")',
+  '\tif port == "" {',
+  '\t\tport = "3000"',
+  '\t}',
+  '\tlog.Println("Server listening on port " + port)',
+  '\tlog.Fatal(http.ListenAndServe(":"+port, mux))',
+  '}',
+  '',
+].join("\n");
+
 export const echoJson: Challenge = {
   slug: "02-echo-json",
   version: 1,
@@ -57,7 +88,7 @@ export const echoJson: Challenge = {
   summary:
     "Read a JSON body and send it straight back. POST /echo answers 200 with exactly the JSON it was given, including lists and nested objects. GET /health must keep working.",
   needsDatabase: false,
-  starter: { node: nodeStarter, python: pythonStarter },
+  starter: { node: nodeStarter, python: pythonStarter, go: goStarter },
   steps: [
     {
       kind: "http",

@@ -77,6 +77,14 @@ python -m venv .venv
 
 </Code>
 
+<Code go>
+
+```bash
+go mod init todo-api
+```
+
+</Code>
+
 <Only ts>
 
 Copy `tsconfig.json` from your `hello` folder into this folder too.
@@ -236,6 +244,125 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"sync"
+)
+
+type Todo struct {
+	ID    int    `json:"id"`
+	Title string `json:"title"`
+	Done  bool   `json:"done"`
+}
+
+// Go runs requests at the same time, so a lock guards the list.
+var (
+	mu    sync.Mutex
+	todos = []Todo{
+		{ID: 1, Title: "Learn routes", Done: true},
+		{ID: 2, Title: "Build a todo API", Done: false},
+	}
+)
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+// findTodo returns the position of the todo in the list, or -1.
+func findTodo(idText string) int {
+	id, err := strconv.Atoi(idText)
+	if err != nil {
+		return -1
+	}
+	return slices.IndexFunc(todos, func(todo Todo) bool { return todo.ID == id })
+}
+
+func health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func listTodos(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	defer mu.Unlock()
+	done := r.URL.Query().Get("done")
+	if done != "true" && done != "false" {
+		writeJSON(w, http.StatusOK, todos)
+		return
+	}
+	matching := []Todo{} // empty, not nil, so it prints [] and not null
+	for _, todo := range todos {
+		if todo.Done == (done == "true") {
+			matching = append(matching, todo)
+		}
+	}
+	writeJSON(w, http.StatusOK, matching)
+}
+
+func getTodo(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	defer mu.Unlock()
+	i := findTodo(r.PathValue("id"))
+	if i < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Todo not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, todos[i])
+}
+
+func notImplemented(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "Not implemented yet"})
+}
+
+func deleteTodo(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	defer mu.Unlock()
+	i := findTodo(r.PathValue("id"))
+	if i < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Todo not found"})
+		return
+	}
+	todo := todos[i]
+	todos = slices.Delete(todos, i, i+1)
+	writeJSON(w, http.StatusOK, todo)
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", health)
+	mux.HandleFunc("GET /todos", listTodos)
+	mux.HandleFunc("GET /todos/{id}", getTodo)
+	mux.HandleFunc("POST /todos", notImplemented)
+	mux.HandleFunc("PATCH /todos/{id}", notImplemented)
+	mux.HandleFunc("DELETE /todos/{id}", deleteTodo)
+	mux.HandleFunc("/", http.NotFound)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	fmt.Println("Server listening on port " + port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
 The `/health` route is still there from T4. Now read the new parts.
 
 ## Path parameters
@@ -273,6 +400,13 @@ If you ask for `/todos/abc`, FastAPI cannot turn `abc` into a number and answers
 
 </Only>
 
+<Only go>
+
+1. In `"GET /todos/{id}"`, `{id}` means "any value goes here", and `r.PathValue("id")` returns it as text. `strconv.Atoi` turns it into a number.
+2. `slices.IndexFunc` gives the position of the first matching todo, or `-1`. `slices.Delete` removes it, and `mu.Lock()` stops two requests changing the list at once.
+
+</Only>
+
 ## A query parameter
 
 A **query parameter** comes after a `?` at the end of the URL, as `name=value`. It is for optional extras, such as a filter. `GET /todos` lists everything. `GET /todos?done=true` lists only the finished todos.
@@ -286,6 +420,12 @@ A **query parameter** comes after a `?` at the end of the URL, as `name=value`. 
 <Only python>
 
 `done: bool | None = None` is a parameter that is not part of the path, so FastAPI reads it from the query string. The type means "a true or false value, or nothing". `= None` makes it optional. FastAPI turns `true` and `false` into real booleans (it also accepts `1`, `0`, `yes` and `no`). The line `[todo for todo in todos if todo["done"] == done]` builds a new list that keeps only the todos where `done` matches.
+
+</Only>
+
+<Only go>
+
+`r.URL.Query().Get("done")` holds the text after `done=`, or `""` if there is none. Anything but `true` or `false` lists everything.
 
 </Only>
 
@@ -310,6 +450,12 @@ You already know `200` (success) and `404` (not found) from T4. Two more appeare
 
 </Only>
 
+<Only go>
+
+`writeJSON` takes the status first, then the body. The `return` after an error stops the handler, so it never sends two answers.
+
+</Only>
+
 T7 covers status codes properly.
 
 ## Run it and call it
@@ -324,6 +470,12 @@ curl -i http://localhost:3000/todos/99
 curl -i -X DELETE http://localhost:3000/todos/1
 curl http://localhost:3000/todos
 ```
+
+<Only go>
+
+In Go, start the server with `go run .`.
+
+</Only>
 
 The quotes around the second URL matter: the `?` has a special meaning in some terminals.
 

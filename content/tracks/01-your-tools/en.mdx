@@ -31,6 +31,12 @@ To write a backend you need three things:
 - An **editor**: a program for writing code. We use Visual Studio Code (VS Code). It is free.
 - A **terminal**: a text window where you type commands. You will use it all the time.
 
+<Only go>
+
+For the Go track, the runtime is the Go toolchain: it builds your code into a program and runs it.
+
+</Only>
+
 New to backend ideas such as servers and requests? Do the free [Foundations](/learn) lessons first. They take about 80 minutes to read, and this track builds on them.
 
 Pick the steps for your track below. Everything here is free and works on a cheap laptop.
@@ -50,6 +56,12 @@ Go to `nodejs.org` and download the installer for the **LTS** version. LTS means
 <Only python>
 
 Go to `python.org/downloads` and download **Python 3.13**. On Windows, tick the box **Add python.exe to PATH** on the first screen of the installer, then click Install. On macOS, run the installer. On Linux, Python is usually already installed; if `python3 --version` shows 3.12 or newer, you can continue.
+
+</Only>
+
+<Only go>
+
+Go to `go.dev/dl` and download the installer for your system (Go 1.24 or newer), then keep the default choices. In VS Code, open the **Extensions** view and install the **Go** extension.
 
 </Only>
 
@@ -77,6 +89,14 @@ python --version
 
 </Code>
 
+<Code go>
+
+```bash
+go version
+```
+
+</Code>
+
 <Only python>
 
 On macOS and Linux the command is `python3`, not `python`. Use `python3` wherever the course says `python`.
@@ -92,6 +112,12 @@ You should see a version starting with `v24`. If the terminal says the command i
 <Only python>
 
 You should see `Python 3.13` followed by a number. If the terminal says the command is not found, close VS Code, open it again, and retry. On Windows, if it still fails, run the installer again and make sure the PATH box is ticked.
+
+</Only>
+
+<Only go>
+
+You should see `go version` followed by a number, 1.24 or higher. If the terminal says the command is not found, close VS Code, open it again, and retry.
 
 </Only>
 
@@ -135,6 +161,14 @@ npm install -D tsx @types/node
 
 ```bash
 python -m venv .venv
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init hello
 ```
 
 </Code>
@@ -201,6 +235,12 @@ After activating, your prompt starts with `(.venv)`. If Windows says that runnin
 
 </Only>
 
+<Only go>
+
+`go mod init hello` creates a `go.mod` file, which names your project and lists what it needs.
+
+</Only>
+
 ## Your first script
 
 In VS Code, make a new file in the `hello` folder and save it with this name and content:
@@ -225,7 +265,29 @@ print(f"Hello from {name}!")
 
 </Code>
 
+<Code go>
+
+```go
+// hello.go
+package main
+
+import "fmt"
+
+func main() {
+	name := "BackStack"
+	fmt.Printf("Hello from %s!\n", name)
+}
+```
+
+</Code>
+
 The first line starts with `//` (Node) or `#` (Python). That is a **comment**: a note for humans that the computer ignores. The second line stores some text in a **variable** called `name`. The third line prints text to the terminal, filling in the variable. T2 explains these properly.
+
+<Only go>
+
+In Go, the file starts with `package main` and imports `fmt` for printing, and the lines that store and print the text sit inside `func main()`. `:=` creates the variable, and `%s` is where `Printf` puts it.
+
+</Only>
 
 Run it from the terminal:
 
@@ -241,6 +303,14 @@ npx tsx hello.ts
 
 ```bash
 python hello.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run hello.go
 ```
 
 </Code>
@@ -262,6 +332,12 @@ If you see that line, your tools work.
 <Only js>
 
 `node hello.js` means: run Node and give it `hello.js`.
+
+</Only>
+
+<Only go>
+
+`go run hello.go` means: build `hello.go` and run it at once.
 
 </Only>
 

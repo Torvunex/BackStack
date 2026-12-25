@@ -28,6 +28,8 @@ It uses the first of these that fits:
 2. the `start` script in your `package.json`
 3. `server.ts` (run with `npx tsx`)
 4. `main.py` (run with your `.venv` Python if there is one)
+5. `go.mod` (run with `go run .`; it waits up to 2 minutes for the first download)
+6. `Cargo.toml` (run with `cargo run`; it waits up to 5 minutes for the first build)
 
 If it picks wrongly, say so directly:
 

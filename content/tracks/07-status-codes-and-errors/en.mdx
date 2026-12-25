@@ -331,6 +331,284 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+)
+
+type Todo struct {
+	ID    int    `json:"id"`
+	Title string `json:"title"`
+	Done  bool   `json:"done"`
+}
+
+// A pointer stays nil when the client did not send the field.
+type createTodoBody struct {
+	Title *string `json:"title"`
+}
+
+type updateTodoBody struct {
+	Title *string `json:"title"`
+	Done  *bool   `json:"done"`
+}
+
+// Go runs requests at the same time, so a lock guards the list.
+var (
+	mu     sync.Mutex
+	todos  = []Todo{}
+	nextID = 1
+)
+
+// httpError is an error that knows its status code.
+type httpError struct {
+	status  int
+	message string
+}
+
+func (e httpError) Error() string { return e.message }
+
+// route is a handler that returns an error instead of writing the error answer itself.
+type route func(w http.ResponseWriter, r *http.Request) error
+
+func (h route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			writeError(w, fmt.Errorf("panic: %v", crash))
+		}
+	}()
+	if err := h(w, r); err != nil {
+		writeError(w, err)
+	}
+}
+
+// writeError is the one place that builds error answers.
+func writeError(w http.ResponseWriter, err error) {
+	var known httpError
+	if !errors.As(err, &known) {
+		log.Println(err)
+		known = httpError{http.StatusInternalServerError, "Internal Server Error"}
+	}
+	writeJSON(w, known.status, map[string]string{"error": known.message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+// readBody reads a JSON body into target. Fields the struct does not have are dropped.
+func readBody(r *http.Request, target any) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 100_000))
+	if err == nil {
+		err = json.Unmarshal(body, target)
+	}
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) && wrongType.Field != "" {
+		message := fmt.Sprintf("%s: wrong type, got %s", wrongType.Field, wrongType.Value)
+		return httpError{http.StatusBadRequest, message}
+	}
+	if err != nil {
+		return httpError{http.StatusBadRequest, "Request body is not valid JSON"}
+	}
+	return nil
+}
+
+// checkTitle trims a title and checks its length.
+func checkTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if n := utf8.RuneCountInString(title); n < 1 || n > 200 {
+		return "", httpError{http.StatusBadRequest, "title: must be 1 to 200 characters"}
+	}
+	return title, nil
+}
+
+func parseID(r *http.Request) (int, error) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		return 0, httpError{http.StatusBadRequest, "id must be a whole number"}
+	}
+	return id, nil
+}
+
+// findTodo returns the position of the todo in the list.
+func findTodo(id int) (int, error) {
+	i := slices.IndexFunc(todos, func(todo Todo) bool { return todo.ID == id })
+	if i < 0 {
+		return 0, httpError{http.StatusNotFound, "Todo not found"}
+	}
+	return i, nil
+}
+
+func ensureTitleFree(title string, ignoreID int) error {
+	taken := slices.ContainsFunc(todos, func(todo Todo) bool {
+		return todo.ID != ignoreID && strings.EqualFold(todo.Title, title)
+	})
+	if taken {
+		return httpError{http.StatusConflict, "A todo with this title already exists"}
+	}
+	return nil
+}
+
+func health(w http.ResponseWriter, r *http.Request) error {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	return nil
+}
+
+func listTodos(w http.ResponseWriter, r *http.Request) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if !r.URL.Query().Has("done") {
+		writeJSON(w, http.StatusOK, todos)
+		return nil
+	}
+	done := r.URL.Query().Get("done")
+	if done != "true" && done != "false" {
+		return httpError{http.StatusBadRequest, "done must be true or false"}
+	}
+	matching := []Todo{} // empty, not nil, so it prints [] and not null
+	for _, todo := range todos {
+		if todo.Done == (done == "true") {
+			matching = append(matching, todo)
+		}
+	}
+	writeJSON(w, http.StatusOK, matching)
+	return nil
+}
+
+func getTodo(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r)
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	i, err := findTodo(id)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, todos[i])
+	return nil
+}
+
+func createTodo(w http.ResponseWriter, r *http.Request) error {
+	var body createTodoBody
+	if err := readBody(r, &body); err != nil {
+		return err
+	}
+	if body.Title == nil {
+		return httpError{http.StatusBadRequest, "title: is required"}
+	}
+	title, err := checkTitle(*body.Title)
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if err := ensureTitleFree(title, 0); err != nil {
+		return err
+	}
+	todo := Todo{ID: nextID, Title: title}
+	nextID++
+	todos = append(todos, todo)
+	writeJSON(w, http.StatusCreated, todo)
+	return nil
+}
+
+func updateTodo(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r)
+	if err != nil {
+		return err
+	}
+	var body updateTodoBody
+	if err := readBody(r, &body); err != nil {
+		return err
+	}
+	if body.Title != nil {
+		title, err := checkTitle(*body.Title)
+		if err != nil {
+			return err
+		}
+		body.Title = &title
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	i, err := findTodo(id)
+	if err != nil {
+		return err
+	}
+	if body.Title != nil {
+		if err := ensureTitleFree(*body.Title, id); err != nil {
+			return err
+		}
+		todos[i].Title = *body.Title
+	}
+	if body.Done != nil {
+		todos[i].Done = *body.Done
+	}
+	writeJSON(w, http.StatusOK, todos[i])
+	return nil
+}
+
+func deleteTodo(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r)
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	i, err := findTodo(id)
+	if err != nil {
+		return err
+	}
+	todos = slices.Delete(todos, i, i+1)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func notFound(w http.ResponseWriter, r *http.Request) error {
+	return httpError{http.StatusNotFound, "Not Found"}
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.Handle("GET /health", route(health))
+	mux.Handle("GET /todos", route(listTodos))
+	mux.Handle("GET /todos/{id}", route(getTodo))
+	mux.Handle("POST /todos", route(createTodo))
+	mux.Handle("PATCH /todos/{id}", route(updateTodo))
+	mux.Handle("DELETE /todos/{id}", route(deleteTodo))
+	mux.Handle("/", route(notFound))
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	fmt.Println("Server listening on port " + port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
 ## What changed
 
 <Only node>
@@ -361,6 +639,15 @@ Express 5 sends an error to the error handler when a route throws, and also when
 </Only>
 
 Now the whole API answers in one shape. A client can handle any failure with the same code: read the status, then read `error`.
+
+<Only go>
+
+1. **`httpError`** carries a status and a message. A handler of type **`route`** just returns it, and `writeError` is the only place that builds the answer.
+2. **Helpers that return errors.** `parseID`, `findTodo` and `ensureTitleFree` return an `httpError` when something is wrong, and `if err != nil { return err }` passes it on.
+3. **Unknown paths and crashes.** The `"/"` route answers `404` `{"error":"Not Found"}`. `recover` turns a panic into a `500` instead of a dropped connection.
+4. **`201` and `204`.** Pass `http.StatusCreated` to `writeJSON`; `w.WriteHeader(http.StatusNoContent)` sends no body.
+
+</Only>
 
 ## Call it
 
@@ -404,3 +691,9 @@ Each one says exactly which routes, statuses and bodies it checks, and your port
 2. Create two todos with different titles, then `PATCH` the second one to the title of the first. What do you get? Then `PATCH` it to its own title. Why is that fine?
 3. Send `PATCH /todos/99` with a bad body, then with a good body. Which error comes first, and why does the order matter?
 4. Add a new route `DELETE /todos` that removes every todo and answers `204`. (Hint: `todos.length = 0` in Node, `todos.clear()` in Python.) Does it need any error handling? Why or why not?
+
+<Only go>
+
+For exercise 4 in Go, empty the list with `todos = []Todo{}`, so it still prints `[]`.
+
+</Only>

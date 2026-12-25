@@ -107,7 +107,7 @@ describe("stepLine", () => {
 });
 
 describe("ChallengeStatement", () => {
-  const render = (slug: string, track: "node" | "python" | null = null, passedAt: string | null = null) =>
+  const render = (slug: string, track: "node" | "python" | "go" | null = null, passedAt: string | null = null) =>
     renderToStaticMarkup(<ChallengeStatement lang="en" challenge={ch(slug)} track={track} passedAt={passedAt} deviceName={null} initialRun={null} initialNow={Date.now()} />);
 
   it("01 shows the steps, the command and starter code, and no Lab database box", () => {
@@ -128,6 +128,15 @@ describe("ChallengeStatement", () => {
     const none = render("01-health-check", null);
     expect(none.indexOf("app.get(")).toBeLessThan(none.indexOf("@app.get("));
     expect(none).not.toContain("<details");
+  });
+  it("a Go learner sees the Go starter first, with Node and Python folded away", () => {
+    const html = render("01-health-check", "go");
+    const folded = html.indexOf("<details");
+    expect(html.indexOf("HandleFunc(")).toBeGreaterThan(-1);
+    expect(html.indexOf("HandleFunc(")).toBeLessThan(folded);
+    expect(html.indexOf("app.get(")).toBeGreaterThan(folded);
+    expect(html.indexOf("app.get(")).toBeLessThan(html.indexOf("@app.get("));
+    expect(html).toContain("</details>");
   });
   it("03 shows hint buttons and none of the hint text", () => {
     const c = ch("03-validate-input");

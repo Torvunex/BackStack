@@ -37,6 +37,32 @@ const pythonStarter = [
   "",
 ].join("\n");
 
+const goStarter = [
+  'package main',
+  '',
+  'import (',
+  '\t"log"',
+  '\t"net/http"',
+  '\t"os"',
+  ')',
+  '',
+  'func main() {',
+  '\tmux := http.NewServeMux()',
+  '',
+  '\tmux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {',
+  '\t\t// TODO: answer 200 with the JSON {"status":"ok"}',
+  '\t})',
+  '',
+  '\tport := os.Getenv("PORT")',
+  '\tif port == "" {',
+  '\t\tport = "3000"',
+  '\t}',
+  '\tlog.Println("Server listening on port " + port)',
+  '\tlog.Fatal(http.ListenAndServe(":"+port, mux))',
+  '}',
+  '',
+].join("\n");
+
 export const healthCheck: Challenge = {
   slug: "01-health-check",
   version: 1,
@@ -46,7 +72,7 @@ export const healthCheck: Challenge = {
   summary:
     'Build a server with one route. GET /health answers 200 with {"status":"ok"}, and any other path answers 404. Your server must read its port from the PORT environment variable.',
   needsDatabase: false,
-  starter: { node: nodeStarter, python: pythonStarter },
+  starter: { node: nodeStarter, python: pythonStarter, go: goStarter },
   steps: [
     {
       kind: "http",
