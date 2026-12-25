@@ -9,7 +9,7 @@ import { prepareLabDb, sqlTransport } from "./labDb.ts";
 import { ensureLocalDb } from "./testDb.ts";
 
 const challengesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "challenges");
-const solution = (slug: string, lang: "node" | "python") => path.join(challengesDir, "solutions", slug, lang);
+const solution = (slug: string, lang: "node" | "python" | "go") => path.join(challengesDir, "solutions", slug, lang);
 const broken = (file: string) => path.join(challengesDir, "test", "broken", file).replace(/\\/g, "/");
 
 /** A real Python with fastapi and uvicorn, or undefined. The Windows Store stub fails the import, so it counts as "none". */
@@ -28,7 +28,31 @@ const python = findPython();
 const pythonIt = python ? it : it.skip;
 const pythonSkipNote = "(skipped: no Python with fastapi and uvicorn on this machine)";
 
-async function check(slug: string, cmd: string, cwd: string, env: Record<string, string> = {}) {
+const goOnPath = spawnSync("go", ["version"], { stdio: "ignore", timeout: 15000 }).status === 0;
+const goInDocker = !goOnPath && process.env.BACKSTACK_GO_DOCKER === "1";
+const goIt = goOnPath || goInDocker ? it : it.skip;
+const goSkipNote = "(skipped: no go on PATH, and BACKSTACK_GO_DOCKER is not 1)";
+
+type Launch = { command: string; timeoutMs?: number; cleanup?: () => void };
+
+/** How to start a Go solution: the local go, or the same command in a container that reaches this machine's Postgres. */
+function goLaunch(dir: string, port: number, env: Record<string, string>): Launch {
+  if (!goInDocker) return { command: "go run .", timeoutMs: 180000 };
+  const name = `bs-go-${port}`;
+  const database = env.DATABASE_URL?.replace(/@(localhost|127\.0\.0\.1)(?=[:/])/, "@host.docker.internal");
+  return {
+    command: [
+      `docker run --rm --name ${name} -p ${port}:${port} -e PORT=${port}`,
+      database ? `-e DATABASE_URL="${database}"` : "",
+      `-v "${dir}:/app" -v bs-go-mod:/go/pkg/mod -w /app golang:1.24-alpine go run .`,
+    ].join(" "),
+    timeoutMs: 180000,
+    // Killing the docker command does not always stop the container.
+    cleanup: () => void spawnSync("docker", ["rm", "-f", name], { stdio: "ignore", timeout: 30000 }),
+  };
+}
+
+async function check(slug: string, cmd: string | ((port: number, env: Record<string, string>) => Launch), cwd: string, env: Record<string, string> = {}) {
   const challenge = getChallenge(slug);
   if (!challenge) throw new Error(`no challenge ${slug}`);
   // Like the command does: a database challenge gets a freshly prepared Lab database, and the server is told its address.
@@ -40,11 +64,17 @@ async function check(slug: string, cmd: string, cwd: string, env: Record<string,
     sql = sqlTransport(url);
     serverEnv.DATABASE_URL = url;
   }
-  const server = await startServer(cmd, { cwd, env: serverEnv, port: await freePort() });
+  const port = await freePort();
+  const launch: Launch = typeof cmd === "string" ? { command: cmd } : cmd(port, serverEnv);
   try {
-    return await runChallenge(challenge, { http: httpTransport(server.baseUrl), ...(sql ? { sql } : {}) });
+    const server = await startServer(launch.command, { cwd, env: serverEnv, port, ...(launch.timeoutMs ? { timeoutMs: launch.timeoutMs } : {}) });
+    try {
+      return await runChallenge(challenge, { http: httpTransport(server.baseUrl), ...(sql ? { sql } : {}) });
+    } finally {
+      await server.stop();
+    }
   } finally {
-    await server.stop();
+    launch.cleanup?.();
   }
 }
 
@@ -71,6 +101,13 @@ describe("reference solutions pass", () => {
       expect(failing(r)).toBeUndefined();
       expect(r.passed).toBe(true);
     }, 60000);
+
+    goIt(`${slug} (Go) ${goOnPath || goInDocker ? "" : goSkipNote}`, async () => {
+      const dir = solution(slug, "go");
+      const r = await check(slug, (port, env) => goLaunch(dir, port, env), dir);
+      expect(failing(r)).toBeUndefined();
+      expect(r.passed).toBe(true);
+    }, 240000);
   }
 });
 

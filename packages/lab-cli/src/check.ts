@@ -169,6 +169,7 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
       cwd: args.dir,
       env: { ...serverEnv, PORT: String(port) },
       port,
+      ...(start.timeoutMs ? { timeoutMs: start.timeoutMs } : {}),
       ...(signal ? { signal } : {}),
     });
   } catch (e) {
@@ -178,8 +179,8 @@ export async function runCheck(args: CheckArgs, deps: CheckDeps): Promise<number
     }
     if (!(e instanceof ServerStartError)) throw e;
     if (e.reason === "timeout") {
-      out(`Your server did not answer on port ${port} within 20 seconds.`);
-      out("Your server must listen on the port in the PORT environment variable (process.env.PORT, os.environ[\"PORT\"]), not a fixed one.");
+      out(`Your server did not answer on port ${port} within ${(start.timeoutMs ?? 20000) / 1000} seconds.`);
+      out("Your server must listen on the port in the PORT environment variable (process.env.PORT, os.environ[\"PORT\"], os.Getenv(\"PORT\")), not a fixed one.");
     } else {
       out("Your server stopped before it answered.");
     }

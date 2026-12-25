@@ -63,6 +63,14 @@ python -m venv .venv
 
 </Code>
 
+<Code go>
+
+```bash
+go mod init health-server
+```
+
+</Code>
+
 <Only ts>
 
 `@types/express` only helps your editor understand Express. It does not change how the server runs. Copy `tsconfig.json` from your `hello` folder into this folder too.
@@ -78,6 +86,12 @@ pip install fastapi uvicorn
 ```
 
 FastAPI is the framework. Uvicorn is the program that listens on the network and passes requests to it.
+
+</Only>
+
+<Only go>
+
+Go needs no framework: `net/http` in the standard library is enough, so there is nothing to install.
 
 </Only>
 
@@ -127,6 +141,46 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+)
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", health)
+	mux.HandleFunc("/", http.NotFound)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	fmt.Println("Server listening on port " + port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
 Read it from the top.
 
 <Only node>
@@ -150,6 +204,15 @@ Read it from the top.
 
 </Only>
 
+<Only go>
+
+1. `http.NewServeMux()` makes a **router**, and `mux.HandleFunc("GET /health", health)` is a **route**. `"/"` catches every other request and answers `404`.
+2. A handler gets the request (`r`) and writes the response to `w`. `writeJSON` sets the `Content-Type` and status, then sends the value as JSON.
+3. `os.Getenv("PORT")` reads the **environment variable** called `PORT`, a setting that lives outside your code. `"3000"` is used if it is not set.
+4. `http.ListenAndServe` starts the server and only returns if it fails, which `log.Fatal` reports.
+
+</Only>
+
 ## Run it
 
 <Code node>
@@ -168,6 +231,14 @@ python main.py
 
 </Code>
 
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
 <Only node>
 
 The terminal prints `Server listening on port 3000` and then waits. That is correct: a server keeps running until you stop it.
@@ -177,6 +248,12 @@ The terminal prints `Server listening on port 3000` and then waits. That is corr
 <Only python>
 
 Uvicorn prints a few lines, including `Uvicorn running on http://0.0.0.0:3000`, and then waits. That is correct: a server keeps running until you stop it.
+
+</Only>
+
+<Only go>
+
+The terminal prints `Server listening on port 3000` and then waits. The first `go run` takes a few seconds while Go builds.
 
 </Only>
 
@@ -243,6 +320,14 @@ PORT=4000 python main.py
 
 </Code>
 
+<Code go>
+
+```bash
+PORT=4000 go run .
+```
+
+</Code>
+
 On Windows PowerShell:
 
 <Code node>
@@ -259,6 +344,15 @@ npx tsx server.ts
 ```powershell
 $env:PORT = "4000"
 python main.py
+```
+
+</Code>
+
+<Code go>
+
+```powershell
+$env:PORT = "4000"
+go run .
 ```
 
 </Code>

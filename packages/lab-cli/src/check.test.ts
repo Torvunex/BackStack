@@ -267,6 +267,23 @@ describe("check, no database", () => {
     expect(lines.some((l) => l.includes("PORT"))).toBe(true);
     expect(lines).toContain("  listening on 3000");
   });
+
+  it("waits longer for a Go project, and says how long it waited", async () => {
+    api = await fakeApi();
+    const dir = folder();
+    fs.writeFileSync(path.join(dir, "go.mod"), "module notes-api\n");
+    let waited: number | undefined;
+    const { deps, lines } = setup({
+      startServer: async (_cmd, opts) => {
+        waited = opts.timeoutMs;
+        throw new ServerStartError("timeout", []);
+      },
+    });
+    expect(await runCheck({ slug: "01-health-check", noSave: false, dir }, deps)).toBe(2);
+    expect(waited).toBe(120000);
+    expect(lines.some((l) => l.includes("within 120 seconds"))).toBe(true);
+    expect(lines.some((l) => l.includes('os.Getenv("PORT")'))).toBe(true);
+  });
 });
 
 describe("check, database challenges", () => {

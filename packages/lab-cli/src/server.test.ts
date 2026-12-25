@@ -56,10 +56,21 @@ describe("detectStart", () => {
     expect(detectStart(dir, { platform: "win32", ...files(["main.py"]) })).toMatchObject({ command: "py main.py" });
     expect(detectStart(dir, { platform: "linux", ...files(["main.py"]) })).toMatchObject({ command: "python3 main.py" });
   });
+  it("runs a go.mod folder with go run, and waits for the first download", () => {
+    expect(detectStart(dir, files(["go.mod"]))).toMatchObject({ command: "go run .", how: "go.mod", timeoutMs: 120000 });
+  });
+  it("runs a Cargo.toml folder with cargo run, and waits for the first build", () => {
+    expect(detectStart(dir, files(["Cargo.toml"]))).toMatchObject({ command: "cargo run", how: "Cargo.toml", timeoutMs: 300000 });
+  });
+  it("prefers the package.json start script over go.mod", () => {
+    expect(detectStart(dir, files(["package.json", "go.mod"], { scripts: { start: "node a" } }))).toMatchObject({ command: "npm start" });
+  });
   it("explains what it looked for in an empty folder", () => {
     const r = detectStart(dir, files([]));
     expect(r).toHaveProperty("error");
     expect((r as { error: string }).error).toContain('--start "node server.js"');
+    expect((r as { error: string }).error).toContain("go.mod");
+    expect((r as { error: string }).error).toContain("Cargo.toml");
   });
 });
 

@@ -14,7 +14,7 @@ quiz:
   - q: "Why put risky code, like reading a file, inside try?"
     options: ["It makes the code run faster","It repairs the error by itself, so nothing needs handling","You can handle an error instead of the program crashing"]
     answer: 2
-    why: "When an error happens inside try, the program jumps to the catch or except part, where you decide what to do."
+    why: "When an error happens inside try, the program jumps to the catch or except part, where you decide what to do. Go has no try; you check the returned err instead."
   - q: "What is a module?"
     options: ["A type of error that stops your program","A file whose code other files can import and reuse","A package that you must install first"]
     answer: 1
@@ -22,7 +22,7 @@ quiz:
   - q: "Where do packages go when you install them for a project?"
     options: ["Into the project: node_modules for npm, the virtual environment for pip","Into the Windows folder, shared by all programs","They are not stored, so you install them on every run"]
     answer: 0
-    why: "Each project keeps its own packages, so different projects can use different versions."
+    why: "Each project keeps its own packages, so different projects can use different versions. In Go, downloaded packages sit in one shared cache, and go.mod records the versions each project uses."
 ---
 
 **Goal:** turn JSON into data and back, handle errors with `try`, and use modules and packages. You will build a script that reads a `notes.json` file.
@@ -65,6 +65,44 @@ print(json.dumps(user))
 
 </Code>
 
+<Code go>
+
+```go
+// json_basics.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type User struct {
+	Name string `json:"name"`
+	Age  int    `json:"age"`
+}
+
+func main() {
+	text := `{"name": "Ayesha", "age": 19}`
+
+	var user User
+	if err := json.Unmarshal([]byte(text), &user); err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(user.Name)
+
+	user.Age = 20
+	out, err := json.Marshal(user)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(string(out))
+}
+```
+
+</Code>
+
 This prints `Ayesha`, then `{"name":"Ayesha","age":20}`. The first call turns text into data. The second turns data back into text.
 
 <Only node>
@@ -76,6 +114,12 @@ This prints `Ayesha`, then `{"name":"Ayesha","age":20}`. The first call turns te
 <Only python>
 
 `import json` brings in Python's built-in `json` tools. The `s` in `loads` and `dumps` stands for "string": they work on text. (Python's output has a space after each `:` and `,`; both are valid JSON.)
+
+</Only>
+
+<Only go>
+
+Go reads JSON into a **struct** you declare, and the `json:"name"` tags give the JSON names. `json.Unmarshal` parses and `json.Marshal` turns data back into text.
 
 </Only>
 
@@ -114,6 +158,31 @@ print("The program keeps going.")
 
 </Code>
 
+<Code go>
+
+```go
+// errors.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func main() {
+	var data map[string]any
+	err := json.Unmarshal([]byte("{ this is not json }"), &data)
+	if err != nil {
+		fmt.Println("That was not valid JSON.")
+	} else {
+		fmt.Println(data)
+	}
+	fmt.Println("The program keeps going.")
+}
+```
+
+</Code>
+
 This prints `That was not valid JSON.` and then `The program keeps going.` The moment the parse fails, the code jumps out of `try` and runs the `catch` (Node) or `except` (Python) part. Nothing after the failing line inside `try` runs.
 
 <Only node>
@@ -125,6 +194,12 @@ This prints `That was not valid JSON.` and then `The program keeps going.` The m
 <Only python>
 
 Python lets you name the kind of error you expect, here `json.JSONDecodeError`. Only that kind is caught. Others still crash the program, which is usually what you want: you handle the errors you expect and let surprises show up.
+
+</Only>
+
+<Only go>
+
+Go has no `try`. A function that can fail returns an `error`, and you check it with `if err != nil`.
 
 </Only>
 
@@ -155,6 +230,26 @@ def format_note(note: dict) -> str:
 
 </Code>
 
+<Code go>
+
+```go
+// formatting.go
+package main
+
+import "fmt"
+
+type Note struct {
+	ID   int    `json:"id"`
+	Text string `json:"text"`
+}
+
+func formatNote(note Note) string {
+	return fmt.Sprintf("%d. %s", note.ID, note.Text)
+}
+```
+
+</Code>
+
 <Only node>
 
 `export` makes the function available to other files. Another file in the same folder gets it with `import { formatNote } from "./formatting";`. The `./` means "in this folder".
@@ -164,6 +259,12 @@ def format_note(note: dict) -> str:
 <Only python>
 
 Every `.py` file is already a module. Another file in the same folder gets this function with `from formatting import format_note`. (The type hint `dict` means "a dict".)
+
+</Only>
+
+<Only go>
+
+In Go, the files of one folder share their names with each other, so there is nothing to import between them. Run all of them together with `go run .`.
 
 </Only>
 
@@ -195,6 +296,18 @@ This downloads the packages into your `.venv` folder. To record what the project
 
 </Only>
 
+<Only go>
+
+`go get` adds a package to your project. For example, from inside a folder that has a `go.mod`:
+
+```bash
+go get github.com/jackc/pgx/v5
+```
+
+Go records it in `go.mod` and keeps the downloaded code in one cache on your computer, at the version each project asks for.
+
+</Only>
+
 ## Build it: read your notes
 
 <Only node>
@@ -210,6 +323,12 @@ After you make the new folder, set it up like `hello` in T1: run `npm init -y` a
 After you make the new folder, set it up like `hello` in T1: run `npm init -y` and `npm pkg set type=module` inside it.
 
 </Only>
+
+</Only>
+
+<Only go>
+
+Inside the new folder, run `go mod init notes-reader`.
 
 </Only>
 
@@ -269,6 +388,38 @@ except (OSError, json.JSONDecodeError):
 
 </Code>
 
+<Code go>
+
+```go
+// read_notes.go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+func main() {
+	var notes []Note
+	text, err := os.ReadFile("notes.json")
+	if err == nil {
+		err = json.Unmarshal(text, &notes)
+	}
+	if err != nil {
+		fmt.Println("Could not read notes.json. Is the file there and valid JSON?")
+		return
+	}
+
+	fmt.Printf("You have %d notes:\n", len(notes))
+	for _, note := range notes {
+		fmt.Println(formatNote(note))
+	}
+}
+```
+
+</Code>
+
 Run it from the `notes-reader` folder:
 
 <Code node>
@@ -287,6 +438,14 @@ python read_notes.py
 
 </Code>
 
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
 You should see:
 
 ```text
@@ -301,6 +460,12 @@ You have 3 notes:
 <Only python>
 
 This script uses only built-in modules, so you do not need to install anything or activate a virtual environment.
+
+</Only>
+
+<Only go>
+
+Go reads files with `os.ReadFile`, from the standard library. You do not need to install anything.
 
 </Only>
 

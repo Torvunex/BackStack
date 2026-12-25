@@ -104,6 +104,15 @@ pip install fastapi uvicorn "psycopg[binary]" python-dotenv
 
 </Code>
 
+<Code go>
+
+```bash
+go mod init notes-api
+go get github.com/jackc/pgx/v5@v5.7.6 github.com/jackc/pgx/v5/pgxpool@v5.7.6 github.com/joho/godotenv
+```
+
+</Code>
+
 <Only node>
 
 `pg` is the PostgreSQL library for Node. Node 24 can read a `.env` file by itself: you will start the server with `--env-file=.env`.
@@ -119,6 +128,12 @@ pip install fastapi uvicorn "psycopg[binary]" python-dotenv
 <Only python>
 
 `psycopg` (version 3) is the PostgreSQL library for Python. The `[binary]` part installs a ready-made version, so nothing needs compiling. `python-dotenv` reads your `.env` file into environment variables.
+
+</Only>
+
+<Only go>
+
+`pgx` is the PostgreSQL library for Go, and `godotenv` reads your `.env` file into environment variables. `@v5.7.6` asks for that version of `pgx`.
 
 </Only>
 
@@ -281,6 +296,174 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+type Note struct {
+	ID   int    `json:"id"`
+	Text string `json:"text"`
+}
+
+type createNoteBody struct {
+	Text string `json:"text"`
+}
+
+var pool *pgxpool.Pool
+
+// httpError is an error that knows its status code.
+type httpError struct {
+	status  int
+	message string
+}
+
+func (e httpError) Error() string { return e.message }
+
+// route is a handler that returns an error instead of writing the error answer itself.
+type route func(w http.ResponseWriter, r *http.Request) error
+
+func (h route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			writeError(w, fmt.Errorf("panic: %v", crash))
+		}
+	}()
+	if err := h(w, r); err != nil {
+		writeError(w, err)
+	}
+}
+
+// writeError is the one place that builds error answers.
+func writeError(w http.ResponseWriter, err error) {
+	var known httpError
+	if !errors.As(err, &known) {
+		log.Println(err)
+		known = httpError{http.StatusInternalServerError, "Internal Server Error"}
+	}
+	writeJSON(w, known.status, map[string]string{"error": known.message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+// readBody reads a JSON body into target. Fields the struct does not have are dropped.
+func readBody(r *http.Request, target any) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 100_000))
+	if err == nil {
+		err = json.Unmarshal(body, target)
+	}
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) && wrongType.Field != "" {
+		message := fmt.Sprintf("%s: wrong type, got %s", wrongType.Field, wrongType.Value)
+		return httpError{http.StatusBadRequest, message}
+	}
+	if err != nil {
+		return httpError{http.StatusBadRequest, "Request body is not valid JSON"}
+	}
+	return nil
+}
+
+func health(w http.ResponseWriter, r *http.Request) error {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	return nil
+}
+
+func listNotes(w http.ResponseWriter, r *http.Request) error {
+	rows, err := pool.Query(r.Context(), "select id, text from notes order by id")
+	if err != nil {
+		return err
+	}
+	notes, err := pgx.CollectRows(rows, pgx.RowToStructByName[Note])
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, notes)
+	return nil
+}
+
+func createNote(w http.ResponseWriter, r *http.Request) error {
+	var body createNoteBody
+	if err := readBody(r, &body); err != nil {
+		return err
+	}
+	text := strings.TrimSpace(body.Text)
+	if n := utf8.RuneCountInString(text); n < 1 || n > 500 {
+		return httpError{http.StatusBadRequest, "text: must be 1 to 500 characters"}
+	}
+	var note Note
+	err := pool.QueryRow(r.Context(),
+		"insert into notes (text) values ($1) returning id, text",
+		text,
+	).Scan(&note.ID, &note.Text)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, note)
+	return nil
+}
+
+func notFound(w http.ResponseWriter, r *http.Request) error {
+	return httpError{http.StatusNotFound, "Not Found"}
+}
+
+func main() {
+	godotenv.Load() // copies .env into the environment, if the file is there
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is not set. Put it in your .env file.")
+	}
+	config, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// pgx does not know this setting from Neon's string and would send it to the server.
+	delete(config.ConnConfig.RuntimeParams, "channel_binding")
+	pool, err = pgxpool.NewWithConfig(context.Background(), config)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /health", route(health))
+	mux.Handle("GET /notes", route(listNotes))
+	mux.Handle("POST /notes", route(createNote))
+	mux.Handle("/", route(notFound))
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	fmt.Println("Server listening on port " + port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
 Run it. Use your own port if 3000 is busy.
 
 <Code node>
@@ -295,6 +478,14 @@ npx tsx --env-file=.env server.ts
 
 ```bash
 python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
 ```
 
 </Code>
@@ -320,6 +511,15 @@ python main.py
 4. **`%s`** is a placeholder. The values go in a tuple as the second argument, and `%s` stands for the next value. More on this below.
 5. **`returning id, text`** makes the insert send the new row back, including the `id` that the database chose.
 6. **Plain `def` routes.** The database calls here wait for the answer, so FastAPI runs these routes in a way that does not block other requests. You need no extra keywords. If the database is down or the table is missing, the `Exception` handler from T7 answers `500`, and the server still prints the error in the terminal.
+
+</Only>
+
+<Only go>
+
+1. **`pgxpool.NewWithConfig`** makes a **pool**: connections that are opened once and shared by all requests. The server stops at start-up if `DATABASE_URL` is missing.
+2. **`pool.Query` and `pgx.CollectRows`** read every row into a slice of `Note`. An empty table gives an empty slice, so the answer is `[]`.
+3. **`$1`** is a placeholder for the value after the SQL. `QueryRow(...).Scan` reads the one row that `returning id, text` sends back.
+4. **Errors.** A database error is returned to `route`, so `writeError` logs it and answers `500`.
 
 </Only>
 
@@ -361,6 +561,16 @@ conn.execute(f"insert into notes (text) values ('{text}')")
 
 </Code>
 
+<Code go>
+
+```go
+// NEVER DO THIS. The text is glued into the SQL.
+text := "'); drop table notes; --"
+pool.Exec(context.Background(), "insert into notes (text) values ('"+text+"')")
+```
+
+</Code>
+
 The database now receives this, as one command:
 
 ```sql
@@ -381,3 +591,9 @@ Section 3 ends with the challenge [`05-persist-notes`](/lab/05-persist-notes), w
 2. Send `POST /notes` with `{"text":"it's a note with a quote"}`. It works, because the placeholder keeps the quote as plain text. Why would the same text have been a problem in a string-built query?
 3. Rename the table in your code from `notes` to `notez`, without changing the database, and call `GET /notes`. What status and body do you get? Why is it `500` and not `400`? Then change it back.
 4. Add `GET /notes/:id` (`/notes/{note_id}` in Python). Use `select id, text from notes where id = $1` and the placeholder for the id. Answer `404` with `{"error": "Note not found"}` when no row comes back, and `400` when the id is not a whole number.
+
+<Only go>
+
+For exercise 4 in Go, the route is `"GET /notes/{id}"`. `QueryRow(...).Scan` returns `pgx.ErrNoRows` when no row comes back.
+
+</Only>
