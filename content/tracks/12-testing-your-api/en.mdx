@@ -115,12 +115,8 @@ In Go, a test in the same folder can use any function of your program. But `main
 ```go
 // app.go: put these where main() was
 func openPool(databaseURL string) error {
-	config, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		return err
-	}
-	delete(config.ConnConfig.RuntimeParams, "channel_binding") // as in T8
-	pool, err = pgxpool.NewWithConfig(context.Background(), config)
+	var err error
+	pool, err = pgxpool.New(context.Background(), databaseURL)
 	return err
 }
 

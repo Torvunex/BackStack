@@ -310,10 +310,10 @@ To fix one, raise its version in `requirements.txt` to the fixed version it name
 <Code go>
 
 ```bash
-go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
 
-v1.1.4 is pinned because newer ones need Go 1.25. It lists the known problems your code reaches, in packages and in Go itself; fix them with `go get <package>@<fixed version>` or a newer Go. If a fix raises the `go` line in `go.mod`, change the `golang:1.24-alpine` image in your `Dockerfile` to match.
+`govulncheck` lists the known problems your code reaches, in packages and in Go itself; fix them with `go get <package>@<fixed version>` or a newer Go. If a fix raises the `go` line in `go.mod`, change the `golang:1.26-alpine` image in your `Dockerfile` to match.
 
 </Code>
 
