@@ -54,6 +54,22 @@ def send_reset_email(email: str, token: str) -> None:
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: replace sendResetEmail
+func sendResetEmail(email, token string) error {
+	time.Sleep(2 * time.Second) // pretend the email service is slow
+	link := fmt.Sprintf("http://localhost:%s/reset-password?token=%s", config.port, token)
+	fmt.Printf("[fake mailer] To: %s. Reset link: %s\n", email, link)
+	return nil
+}
+```
+
+The forgot route ignores the returned error for now; step 2 replaces that call.
+
+</Code>
+
 Call `POST /password/forgot` now. It takes 2 seconds.
 
 ### 2. Put a job on the queue instead
@@ -87,6 +103,35 @@ In the forgot route, replace the `send_reset_email(body.email, token)` call with
 
 ```python
 enqueue("send-reset-email", {"email": body.email, "token": token})
+```
+
+</Code>
+
+<Code go>
+
+```go
+// app.go: near the other helpers
+type queuedJob struct {
+	Name     string            `json:"name"`
+	Payload  map[string]string `json:"payload"`
+	Attempts int               `json:"attempts"`
+}
+
+func enqueue(ctx context.Context, name string, payload map[string]string) error {
+	data, err := json.Marshal(queuedJob{Name: name, Payload: payload})
+	if err != nil {
+		return err
+	}
+	return cache.LPush(ctx, "jobs", data).Err()
+}
+```
+
+In the forgot route, replace the `sendResetEmail(email, token)` call with:
+
+```go
+if err := enqueue(r.Context(), "send-reset-email", map[string]string{"email": email, "token": token}); err != nil {
+	return err
+}
 ```
 
 </Code>
@@ -160,6 +205,89 @@ while True:
 
 </Code>
 
+<Code go>
+
+```go
+// worker.go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+var handlers = map[string]func(map[string]string) error{
+	"send-reset-email": func(payload map[string]string) error {
+		return sendResetEmail(payload["email"], payload["token"])
+	},
+}
+
+func runWorker() {
+	ctx := context.Background()
+	fmt.Println("Worker waiting for jobs")
+	for {
+		item, err := cache.BRPop(ctx, 5*time.Second, "jobs").Result()
+		if errors.Is(err, redis.Nil) {
+			continue // nothing arrived in 5 seconds
+		}
+		if err != nil {
+			log.Println("Redis error:", err)
+			time.Sleep(time.Second)
+			continue
+		}
+		// item[0] is the list's name, item[1] is the job
+		var job queuedJob
+		if err := json.Unmarshal([]byte(item[1]), &job); err != nil {
+			log.Println("Bad job:", err)
+			continue
+		}
+
+		handle, known := handlers[job.Name]
+		if known {
+			err = handle(job.Payload)
+		} else {
+			err = errors.New("no handler for this job")
+		}
+		if err == nil {
+			fmt.Println("Done " + job.Name)
+			continue
+		}
+
+		job.Attempts++
+		fmt.Printf("Failed %s (attempt %d): %v\n", job.Name, job.Attempts, err)
+		list := "jobs"
+		if job.Attempts >= 3 {
+			list = "jobs:failed"
+		}
+		data, err := json.Marshal(job)
+		if err == nil {
+			err = cache.LPush(ctx, list, data).Err()
+		}
+		if err != nil {
+			log.Println("Could not requeue the job:", err)
+		}
+	}
+}
+```
+
+The worker is the same program started with a different argument:
+
+```go
+// main.go: in main, below the openRedis check, and add "os" to the imports
+if len(os.Args) > 1 && os.Args[1] == "worker" {
+	runWorker()
+	return
+}
+```
+
+</Code>
+
 ### 4. Run it next to the server
 
 Start Redis (`docker compose up -d redis`), the server in one terminal, and the worker in a second:
@@ -176,6 +304,14 @@ npx tsx --env-file=.env worker.ts
 
 ```bash
 python worker.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run . worker
 ```
 
 </Code>
@@ -212,6 +348,21 @@ To run it with Compose, add a third service to `compose.yaml`, below `api`:
 
 </Code>
 
+<Code go>
+
+```yaml
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    command: ["/app/server", "worker"]
+    depends_on:
+      - redis
+```
+
+</Code>
+
 On Render, the worker is a **Background Worker** service with the same repository and this start command. It is not on the free plan.
 
 ### 5. Fix the reset test
@@ -240,6 +391,26 @@ Add `import json` and `from main import redis_client` at the top of `test_api.py
 
 </Code>
 
+<Code go>
+
+In the reset test, replace everything from the second `lines = mailed(...)` call down to the `_, resetToken, _ := ...` line with:
+
+```go
+known = call("POST", "/password/forgot", "", `{"email":"asha@example.com"}`)
+check(t, known, 202, strings.TrimSpace(unknown.Body.String()))
+raw, err := cache.RPop(context.Background(), "jobs").Bytes()
+if err != nil {
+	t.Fatal(err)
+}
+var job queuedJob
+if err := json.Unmarshal(raw, &job); err != nil {
+	t.Fatal(err)
+}
+resetToken := job.Payload["token"]
+```
+
+</Code>
+
 ## Check it works
 
 ```bash
@@ -259,4 +430,16 @@ You see `202 in 0.01s` (or similar, far below 2 seconds). Two seconds later the 
 
 1. Stop the worker. Send the request three times, then run `docker compose exec redis redis-cli llen jobs`. Start the worker again and watch it catch up.
 2. Make the handler fail: add `throw new Error("mail server down")` / `raise RuntimeError("mail server down")` at the start of the fake mailer. Send one request and watch the three attempts. Then run `docker compose exec redis redis-cli lrange jobs:failed 0 -1`.
+
+<Only go>
+
+In Go, make `return errors.New("mail server down")` the first line of `sendResetEmail`.
+
+</Only>
 3. In production you would use a library that never loses a job when a worker crashes: **BullMQ** for Node or **Celery** for Python. Read the first page of its docs and find the word it uses for "I finished this job".
+
+<Only go>
+
+In Go, that library is [asynq](https://github.com/hibiken/asynq).
+
+</Only>
