@@ -95,9 +95,52 @@ def replay(saved: dict, request_hash: str) -> JSONResponse:
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: near the other helpers
+type savedResponse struct {
+	requestHash string
+	status      int
+	body        json.RawMessage
+}
+
+// findSaved returns nil when this user has not used the key yet.
+func findSaved(ctx context.Context, userID int, key string) (*savedResponse, error) {
+	var saved savedResponse
+	err := pool.QueryRow(ctx,
+		"select request_hash, status, body from idempotency_keys where user_id = $1 and key = $2", userID, key,
+	).Scan(&saved.requestHash, &saved.status, &saved.body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &saved, nil
+}
+
+func replay(w http.ResponseWriter, saved *savedResponse, requestHash string) error {
+	if saved.requestHash != requestHash {
+		return httpError{http.StatusUnprocessableEntity, "Idempotency-Key was already used for a different request"}
+	}
+	w.Header().Set("Idempotent-Replay", "true")
+	writeJSON(w, saved.status, saved.body)
+	return nil
+}
+```
+
+</Code>
+
 ### 3. Create the note and save the key together
 
 Add `createHash` to your `node:crypto` import and `DatabaseError` to your `pg` import (Node), or `import hashlib` (Python), if they aren't there yet. The note and the key are written in **one transaction** (T29). If two copies race, the second one's key insert hits the primary key, its transaction rolls back (so its note disappears too), and it replays the first one's answer.
+
+<Only go>
+
+In Go you need no new import: `hashToken` (T11) already returns a SHA-256 hash as hex text.
+
+</Only>
 
 <Code node>
 
@@ -175,6 +218,72 @@ Replace `create_note` in `notes_router`:
 ```
 
 FastAPI reads the `idempotency_key` parameter from the `Idempotency-Key` header: it turns `_` into `-` for headers.
+
+</Code>
+
+<Code go>
+
+Replace `createNote` in `app.go`:
+
+```go
+func createNote(version int) route {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		text, err := readNoteText(r)
+		if err != nil {
+			return err
+		}
+		owner := userID(r)
+		key := r.Header.Get("Idempotency-Key")
+		requestHash := hashToken(text)
+		if key != "" {
+			saved, err := findSaved(r.Context(), owner, key)
+			if err != nil {
+				return err
+			}
+			if saved != nil {
+				return replay(w, saved, requestHash)
+			}
+		}
+
+		var shown any
+		err = pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+			var row noteRow
+			err := tx.QueryRow(r.Context(),
+				"insert into notes (user_id, text) values ($1, $2) returning id, text, created_at",
+				owner, text,
+			).Scan(&row.ID, &row.Text, &row.CreatedAt)
+			if err != nil {
+				return err
+			}
+			shown = present(row, version)
+			if key == "" {
+				return nil
+			}
+			_, err = tx.Exec(r.Context(),
+				"insert into idempotency_keys (user_id, key, request_hash, status, body) values ($1, $2, $3, 201, $4)",
+				owner, key, requestHash, shown,
+			)
+			return err
+		})
+
+		var dbError *pgconn.PgError
+		if key != "" && errors.As(err, &dbError) && dbError.Code == "23505" {
+			saved, findErr := findSaved(r.Context(), owner, key)
+			if findErr != nil {
+				return findErr
+			}
+			if saved != nil {
+				return replay(w, saved, requestHash)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusCreated, shown)
+		return nil
+	}
+}
+```
 
 </Code>
 

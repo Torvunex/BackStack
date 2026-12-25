@@ -154,7 +154,7 @@ describe("findCodePairProblems", () => {
 });
 
 /** Lessons up to this order must have Go code; each batch of Go lessons raises it. */
-const GO_LESSONS_THROUGH = 8;
+const GO_LESSONS_THROUGH = 32;
 
 describe("repository content", () => {
   let lessons: Awaited<ReturnType<typeof listTrackLessons>> = [];

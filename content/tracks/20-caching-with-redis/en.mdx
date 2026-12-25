@@ -67,6 +67,30 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 
 </Code>
 
+<Code go>
+
+```bash
+go get github.com/redis/go-redis/v9@v9.22.0
+```
+
+The version is pinned because newer ones need a newer Go.
+
+```go
+// config.go: add to the settings struct
+redisURL string
+```
+
+```go
+// config.go: in loadConfig, replace the return line
+redisURL := os.Getenv("REDIS_URL")
+if redisURL == "" {
+	redisURL = "redis://localhost:6379"
+}
+return settings{port: readPort(), databaseURL: required("DATABASE_URL"), redisURL: redisURL}
+```
+
+</Code>
+
 ### 3. Connect to Redis
 
 <Code node>
@@ -95,6 +119,39 @@ from config import DATABASE_URL, PORT, REDIS_URL  # replace the old config impor
 
 # main.py: below hasher
 redis_client = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// app.go: with the other imports
+"github.com/redis/go-redis/v9"
+```
+
+```go
+// app.go: below the pool, add the client. Below openPool, add openRedis
+var cache *redis.Client
+```
+
+```go
+// openRedis only reads the address: the client connects when it is first used.
+func openRedis(url string) error {
+	options, err := redis.ParseURL(url)
+	if err != nil {
+		return err
+	}
+	cache = redis.NewClient(options)
+	return nil
+}
+```
+
+```go
+// main.go: in main, below the openPool check
+if err := openRedis(config.redisURL); err != nil {
+	log.Fatal(err)
+}
 ```
 
 </Code>
@@ -171,6 +228,69 @@ Replace the body of `read_note` in `notes_router`. Keep your id range check from
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: near the other helpers
+func noteKey(userID, id int) string {
+	return fmt.Sprintf("note:%d:%d", userID, id)
+}
+
+// findNote returns a note and whether it came from the cache.
+func findNote(ctx context.Context, userID, id int) (noteRow, bool, error) {
+	var row noteRow
+	key := noteKey(userID, id)
+	cached, err := cache.Get(ctx, key).Bytes()
+	if err == nil {
+		return row, true, json.Unmarshal(cached, &row)
+	}
+	// redis.Nil only means that the key is not there
+	if !errors.Is(err, redis.Nil) {
+		return row, false, err
+	}
+	err = pool.QueryRow(ctx,
+		"select id, text, created_at from notes where id = $1 and user_id = $2", id, userID,
+	).Scan(&row.ID, &row.Text, &row.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, false, httpError{http.StatusNotFound, "Note not found"}
+	}
+	if err != nil {
+		return row, false, err
+	}
+	data, err := json.Marshal(row)
+	if err != nil {
+		return row, false, err
+	}
+	return row, false, cache.Set(ctx, key, data, time.Minute).Err()
+}
+```
+
+Replace your `readNote` function:
+
+```go
+func readNote(version int) route {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := parseID(r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		row, hit, err := findNote(r.Context(), userID(r), id)
+		if err != nil {
+			return err
+		}
+		if hit {
+			w.Header().Set("X-Cache", "HIT")
+		} else {
+			w.Header().Set("X-Cache", "MISS")
+		}
+		writeJSON(w, http.StatusOK, present(row, version))
+		return nil
+	}
+}
+```
+
+</Code>
+
 ### 5. Delete the copy when the note changes
 
 In your `PATCH` and `DELETE` routes, add one line right after the database query:
@@ -187,6 +307,18 @@ await redis.del(`note:${res.locals.userId}:${id}`);
 
 ```python
 redis_client.delete(f"note:{user_id}:{note_id}")
+```
+
+</Code>
+
+<Code go>
+
+In `updateNote` and `deleteNote`, add this after the `if` blocks that check the query's error:
+
+```go
+if err := cache.Del(r.Context(), noteKey(userID(r), id)).Err(); err != nil {
+	return err
+}
 ```
 
 </Code>
@@ -224,6 +356,24 @@ os.environ["REDIS_URL"] = "redis://localhost:6379/1"
 from main import redis_client
 
 redis_client.flushdb()
+```
+
+</Code>
+
+<Code go>
+
+```go
+// setup_test.go: in TestMain, below the openPool check
+if err := openRedis("redis://localhost:6379/1"); err != nil {
+	log.Fatal(err)
+}
+```
+
+```go
+// app_test.go: at the start of cleanTables
+if err := cache.FlushDB(context.Background()).Err(); err != nil {
+	t.Fatal(err)
+}
 ```
 
 </Code>

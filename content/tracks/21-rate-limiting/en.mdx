@@ -92,6 +92,41 @@ auth_limit = rate_limit("auth", 5)
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: near requireLogin
+func rateLimit(name string, limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return route(func(w http.ResponseWriter, r *http.Request) error {
+			window := time.Now().Unix() / 60
+			key := fmt.Sprintf("rl:%s:%s:%d", name, clientIP(r), window)
+			count, err := cache.Incr(r.Context(), key).Result()
+			if err != nil {
+				return err
+			}
+			if count == 1 {
+				if err := cache.Expire(r.Context(), key, time.Minute).Err(); err != nil {
+					return err
+				}
+			}
+			if count > limit {
+				w.Header().Set("Retry-After", strconv.FormatInt(60-time.Now().Unix()%60, 10))
+				return httpError{http.StatusTooManyRequests, "Too many requests"}
+			}
+			next.ServeHTTP(w, r)
+			return nil
+		})
+	}
+}
+
+var authLimit = rateLimit("auth", 5)
+```
+
+`clientIP` comes in step 4.
+
+</Code>
+
 ### 3. Put it in front of the two routes
 
 <Code node>
@@ -131,9 +166,27 @@ async def handle_http_error(_request: Request, error: StarletteHTTPException):
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: in newApp, replace the signup and login lines
+mux.Handle("POST /signup", authLimit(route(signup)))
+mux.Handle("POST /login", authLimit(route(login)))
+```
+
+`writeError` keeps the headers already set on `w`, so `Retry-After` reaches the client.
+
+</Code>
+
 ### 4. Trust Render's proxy
 
 On Render, every request arrives through Render's proxy, so the address your app sees is the proxy's, and all visitors would share one limit. The proxy adds the visitor's real address at the **end** of the `X-Forwarded-For` header. Anything before it was written by the client and can be faked, so only the last entry counts. In Node, `trust proxy` set to `1` means exactly that. In Python, `client_ip` (step 2) reads the last entry itself, and the uvicorn options below let FastAPI see that the original request used `https`.
+
+<Only go>
+
+Go's `net/http` has no proxy setting, so `clientIP` below reads the last entry itself and you start the server as before.
+
+</Only>
 
 <Code node>
 
@@ -154,9 +207,35 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: near rateLimit, and add "net" to the imports
+func clientIP(r *http.Request) string {
+	forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	if forwarded != "" {
+		parts := strings.Split(forwarded, ",")
+		return strings.TrimSpace(parts[len(parts)-1])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+```
+
+</Code>
+
 ### 5. Keep the tests under the limit
 
 The tests sign up and log in many times. The T20 `flushDb()` / `flushdb()` before each test already resets the counters, so each test starts at zero.
+
+<Only go>
+
+In Go, that is the `FlushDB` call in `cleanTables`.
+
+</Only>
 
 ## Check it works
 

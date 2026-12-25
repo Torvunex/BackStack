@@ -63,6 +63,12 @@ alter table users
 
 Run it as in T9 (`npx tsx --env-file=.env run-sql.ts 003_add_role.sql` or `python run_sql.py 003_add_role.sql`).
 
+<Only go>
+
+In Go, run it with `go run ./run-sql 003_add_role.sql`.
+
+</Only>
+
 Also run it on your **test database**, or the role tests later in this lesson will fail with `column "role" does not exist`. Open the SQL Editor of your `notes-test` project (T12), paste the contents of `003_add_role.sql`, and run it. Node learners can instead run `npx tsx --env-file=.env.test run-sql.ts 003_add_role.sql`.
 
 The signup route does not change. Its `insert` never mentions `role`, so every new user gets the default. This is also why a client cannot make itself an admin: the signup code reads only `email`, `password` and `name`, and ignores any other key in the body.
@@ -124,6 +130,32 @@ def require_role(role: str):
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add after userID
+func requireRole(role string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return route(func(w http.ResponseWriter, r *http.Request) error {
+			var found string
+			err := pool.QueryRow(r.Context(),
+				"select role from users where id = $1", userID(r),
+			).Scan(&found)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if found != role {
+				return httpError{http.StatusForbidden, "You are not allowed to do this"}
+			}
+			next.ServeHTTP(w, r)
+			return nil
+		})
+	}
+}
+```
+
+</Code>
+
 <Only node>
 
 `requireRole("admin")` is a function that **makes** a middleware. You call it once when you write the route, and it returns the `(req, res, next)` function that Express will run, with the wanted role remembered inside. It relies on `res.locals.userId`, so `requireLogin` must come before it. `result.rows[0]?.role` uses `?.`, which gives `undefined` instead of an error when there is no row. Anything other than the wanted role throws the `403`, and the route never runs.
@@ -133,6 +165,12 @@ def require_role(role: str):
 <Only python>
 
 `require_role("admin")` is a function that **makes** a dependency. You call it once when you write the route, and it returns the `check` function that FastAPI will run, with the wanted role remembered inside. `check` itself depends on `current_user_id`, so the `401` for a missing token happens first, and only a known user reaches the role check. A `403` raised here goes through your `HTTPException` handler and becomes `{"error": "..."}`, like every other error.
+
+</Only>
+
+<Only go>
+
+`requireRole("admin")` **makes** a wrapper, and `requireLogin` must be outside it, because `userID` needs a signed-in user. No row or another role gives the `403`.
 
 </Only>
 
@@ -168,6 +206,38 @@ def admin_users(admin_id: Annotated[int, Depends(require_role("admin"))]):
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add near your other types and handlers
+type adminUser struct {
+	ID    int    `json:"id" db:"id"`
+	Email string `json:"email" db:"email"`
+	Name  string `json:"name" db:"name"`
+	Role  string `json:"role" db:"role"`
+}
+
+func adminUsers(w http.ResponseWriter, r *http.Request) error {
+	rows, err := pool.Query(r.Context(), "select id, email, name, role from users order by id")
+	if err != nil {
+		return err
+	}
+	users, err := pgx.CollectRows(rows, pgx.RowToStructByName[adminUser])
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, users)
+	return nil
+}
+```
+
+```go
+// app.go: in newApp, add above the "/" line that calls notFound
+mux.Handle("GET /admin/users", requireLogin(requireRole("admin")(route(adminUsers))))
+```
+
+</Code>
+
 <Only node>
 
 `app.get` accepts several functions after the path, and runs them in order: `requireLogin`, then `requireRole("admin")`, then your route. If one throws, the ones after it never run. T11 used `app.use("/notes", requireLogin)` to guard a whole group of paths. Here the guards are listed on the route itself, which is clearer for a single admin route.
@@ -177,6 +247,12 @@ def admin_users(admin_id: Annotated[int, Depends(require_role("admin"))]):
 <Only python>
 
 The route lists `Depends(require_role("admin"))` as the one thing it needs. Its value is the user id, which this route does not need, but listing it is what runs the check. As in T11, the dependency is what protects the route: without it the route would be open.
+
+</Only>
+
+<Only go>
+
+The route is wrapped in `requireLogin`, then `requireRole("admin")`, which run in that order. The `json` tags of `adminUser` give the four keys.
 
 </Only>
 
@@ -253,6 +329,36 @@ def test_admin_users_lists_users_without_password_hashes_for_an_admin(client):
 
 </Code>
 
+<Code go>
+
+```go
+// app_test.go
+func TestAdminUsersAnswers401WithoutAToken(t *testing.T) {
+	cleanTables(t)
+	check(t, call("GET", "/admin/users", "", ""), 401, `{"error":"Missing or invalid token"}`)
+}
+
+func TestAdminUsersAnswers403ForANormalUser(t *testing.T) {
+	cleanTables(t)
+	token := signUpAndLogIn(t, "ben@example.com")
+	res := call("GET", "/admin/users", token, "")
+	check(t, res, 403, `{"error":"You are not allowed to do this"}`)
+}
+
+func TestAdminUsersListsUsersWithoutPasswordHashes(t *testing.T) {
+	cleanTables(t)
+	token := signUpAndLogIn(t, "asha@example.com")
+	_, err := pool.Exec(context.Background(), "update users set role = 'admin' where email = $1", "asha@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := call("GET", "/admin/users", token, "")
+	check(t, res, 200, `[{"id":1,"email":"asha@example.com","name":"Test","role":"admin"}]`)
+}
+```
+
+</Code>
+
 ## What a role system does not give you
 
 Two roles are enough for this course. Real systems grow past them: many roles, permissions per feature, or "an editor can change this project but not delete it". The lesson stays the same: decide what each role may do, write the check **once**, read the role from your own database, and put the check in front of every route that needs it. The common mistake is the opposite: a guard on the web page but none on the API. Anyone can call your API directly, so the API must check.
@@ -264,3 +370,9 @@ Two roles are enough for this course. Real systems grow past them: many roles, p
 3. Add `requireRole("admin")` (`Depends(require_role("admin"))`) to a second route, `GET /admin/notes/count`, that answers `{"count": <number of all notes>}`. How many lines did the check need?
 4. Try to run `update users set role = 'boss' where id = 1;` in the SQL Editor. What does the database say, and which line of the migration is responsible?
 5. `GET /admin/users` returns every user. What would happen with a million users? Use T14 to page it.
+
+<Only go>
+
+In Go, exercise 3 wraps the new route in `requireLogin(requireRole("admin")(...))`.
+
+</Only>

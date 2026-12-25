@@ -231,6 +231,131 @@ Move your `PATCH` and `DELETE` routes from T13 into `notes_router` too (use `@ro
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: add these near the other helper functions
+type noteV2 struct {
+	ID        int    `json:"id"`
+	Text      string `json:"text"`
+	CreatedAt string `json:"createdAt"`
+}
+
+func present(row noteRow, version int) any {
+	if version == 1 {
+		return Note{row.ID, row.Text}
+	}
+	createdAt := row.CreatedAt.UTC().Format("2006-01-02T15:04:05.000Z")
+	return noteV2{row.ID, row.Text, createdAt}
+}
+
+func notesRouter(prefix string, version int) http.Handler {
+	router := http.NewServeMux()
+	router.Handle("GET "+prefix, listNotes(version))
+	router.Handle("POST "+prefix, createNote(version))
+	router.Handle("GET "+prefix+"/{id}", readNote(version))
+	router.Handle("PATCH "+prefix+"/{id}", route(updateNote))
+	router.Handle("DELETE "+prefix+"/{id}", route(deleteNote))
+	router.Handle("/", route(notFound))
+	return requireLogin(router)
+}
+```
+
+Now replace the three old handlers `listNotes`, `createNote` and `readNote` with these. Each takes the version and returns a `route`:
+
+```go
+// app.go
+func listNotes(version int) route {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		rows, next, err := findNotesPage(r.Context(), userID(r), r.URL.Query())
+		if err != nil {
+			return err
+		}
+		items := []any{}
+		for _, row := range rows {
+			items = append(items, present(row.noteRow, version))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "next": next})
+		return nil
+	}
+}
+
+func createNote(version int) route {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		text, err := readNoteText(r)
+		if err != nil {
+			return err
+		}
+		var row noteRow
+		err = pool.QueryRow(r.Context(),
+			"insert into notes (user_id, text) values ($1, $2) returning id, text, created_at",
+			userID(r), text,
+		).Scan(&row.ID, &row.Text, &row.CreatedAt)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusCreated, present(row, version))
+		return nil
+	}
+}
+
+func readNote(version int) route {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := parseID(r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		var row noteRow
+		err = pool.QueryRow(r.Context(),
+			"select id, text, created_at from notes where id = $1 and user_id = $2", id, userID(r),
+		).Scan(&row.ID, &row.Text, &row.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpError{http.StatusNotFound, "Note not found"}
+		}
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, present(row, version))
+		return nil
+	}
+}
+```
+
+In `newApp`, delete the old notes block: everything from `notes := http.NewServeMux()` down to the `mux.Handle("/notes/", ...)` line. Put `mountNotes(mux)` in its place, and add this below `newApp`:
+
+```go
+// app.go
+// Unix time (seconds) of 1 December 2026, the day v1 was deprecated
+const deprecatedSince = "@1796083200"
+const v1Sunset = "Thu, 01 Jul 2027 00:00:00 GMT"
+
+// announceV1 says that v1 is going away, on every answer it wraps.
+func announceV1(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Deprecation", deprecatedSince)
+		w.Header().Set("Sunset", v1Sunset)
+		w.Header().Set("Link", `</v2/notes>; rel="successor-version"`)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func mount(mux *http.ServeMux, prefix string, handler http.Handler) {
+	mux.Handle(prefix, handler)
+	mux.Handle(prefix+"/", handler)
+}
+
+func mountNotes(mux *http.ServeMux) {
+	// the old address still works, and is version 1
+	mount(mux, "/notes", announceV1(notesRouter("/notes", 1)))
+	mount(mux, "/v1/notes", announceV1(notesRouter("/v1/notes", 1)))
+	mount(mux, "/v2/notes", notesRouter("/v2/notes", 2))
+}
+```
+
+`notesPage` is not used by `listNotes` any more, but keep it: the paging test still reads answers into it.
+
+</Code>
+
 <Only node>
 
 1. **`notesRouter(version)`** returns an Express **router**: a small group of routes that you mount under a path with `app.use(path, router)`. The routes inside are written as `/` and `/:id`; the path they are mounted under is added in front. Calling the function twice gives two separate routers with the same code and a different `version`.
@@ -248,6 +373,15 @@ Move your `PATCH` and `DELETE` routes from T13 into `notes_router` too (use `@ro
 3. **`present(row, version)`** is the one place that decides the shape. Version 1 sends `{id, text}`, as before. Version 2 adds `createdAt`. `to_iso` turns the `datetime` that psycopg returns into text in UTC, such as `2026-12-05T10:30:00.123Z`, so that it looks the same as in the Node version.
 4. **The three `include_router` lines** add the routes. `/notes` stays, as version 1, because existing clients already call that address and must not break. It was always version 1; now it has a name.
 5. **The header middleware** wraps every request, like the logger of T13. After the app has made the response, it adds three headers when the path belongs to version 1.
+
+</Only>
+
+<Only go>
+
+1. **`notesRouter(prefix, version)`** builds a router of its own for one address, with `requireLogin` around all of it.
+2. **`present(row, version)`** is the one place that decides the shape. Version 2 adds `createdAt`, written in UTC with milliseconds, as in the other tracks.
+3. **`mount`** registers a router for a path and everything under it. `/notes` stays, as version 1.
+4. **`announceV1`** wraps only the version 1 routers, outside the guard, so even a `401` carries the headers.
 
 </Only>
 
@@ -335,6 +469,45 @@ def test_v2_adds_created_at_as_an_iso_time_and_has_no_deprecation_header(client)
     assert list(note.keys()) == ["id", "text", "createdAt"]
     assert note["createdAt"].endswith("Z")
     assert "deprecation" not in response.headers
+```
+
+</Code>
+
+<Code go>
+
+```go
+// app_test.go (add "time" to the imports)
+func TestV1KeepsItsShapeAndAnnouncesItsEnd(t *testing.T) {
+	cleanTables(t)
+	token := signUpAndLogIn(t, "asha@example.com")
+	call("POST", "/v1/notes", token, `{"text":"buy rice"}`)
+
+	res := call("GET", "/v1/notes", token, "")
+	check(t, res, 200, `{"items":[{"id":1,"text":"buy rice"}],"next":null}`)
+	if res.Header().Get("Deprecation") != "@1796083200" {
+		t.Error("no Deprecation header")
+	}
+}
+
+func TestV2AddsCreatedAtAndHasNoDeprecationHeader(t *testing.T) {
+	cleanTables(t)
+	token := signUpAndLogIn(t, "asha@example.com")
+	call("POST", "/v2/notes", token, `{"text":"buy rice"}`)
+
+	res := call("GET", "/v2/notes", token, "")
+	var page struct {
+		Items []noteV2 `json:"items"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || len(page.Items) != 1 {
+		t.Fatalf("bad answer: %d %s", res.Code, res.Body)
+	}
+	if _, err := time.Parse(time.RFC3339, page.Items[0].CreatedAt); err != nil {
+		t.Error(err)
+	}
+	if res.Header().Get("Deprecation") != "" {
+		t.Error("v2 is not deprecated")
+	}
+}
 ```
 
 </Code>
