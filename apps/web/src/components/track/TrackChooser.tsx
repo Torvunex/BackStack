@@ -95,11 +95,10 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
   }
 
   return (
-    <div>
+    // Columns follow the space the chooser gets, not the screen: the sidebar takes some of it.
+    <div className="@container">
       {note}
-      {/* Columns follow the space the chooser gets, not the screen: the sidebar takes some of it. */}
-      <div className="@container">
-      <div className="grid gap-4 @xl:grid-cols-3">
+      <div className="grid gap-4 @3xl:grid-cols-3">
         {PICKABLE_TRACKS.map((track) => (
           <div
             key={track}
@@ -111,7 +110,6 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
             <div className="mt-auto pt-4">{action(track)}</div>
           </div>
         ))}
-      </div>
       </div>
       {alert}
     </div>
