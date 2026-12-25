@@ -179,6 +179,62 @@ if __name__ == "__main__":
 
 </Code>
 
+<Code go>
+
+```go
+// run-sql/main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	godotenv.Load()
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is not set. Put it in your .env file.")
+	}
+	if len(os.Args) < 2 {
+		log.Fatal("Usage: go run ./run-sql <file.sql>")
+	}
+	file := os.Args[1]
+	sql, err := os.ReadFile(file)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	config, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	delete(config.RuntimeParams, "channel_binding") // as in T8
+	conn, err := pgx.ConnectConfig(context.Background(), config)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := conn.Exec(context.Background(), string(sql)); err != nil {
+		log.Fatal(err)
+	}
+	conn.Close(context.Background())
+	fmt.Println("Applied " + file)
+}
+```
+
+</Code>
+
+<Only go>
+
+In Go, the script gets its own folder, `run-sql`, because one folder can hold only one `main`. `conn.Exec` with no values sends the whole file at once.
+
+</Only>
+
 It reads the file you name and sends its whole text to the database. Postgres runs a file sent in one go as one unit: if any statement fails, none of them are applied, so you never end up with half a schema.
 
 Use a **fresh Neon project** for this lesson: create a new free project in the Neon console, copy its connection string, and put it in the `.env` of this new folder. Your T8 folder and its `.env` stay untouched and keep pointing at the old database, so your T8 server keeps working.
@@ -211,6 +267,14 @@ npx tsx --env-file=.env run-sql.ts schema.sql
 
 ```bash
 python run_sql.py schema.sql
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run ./run-sql schema.sql
 ```
 
 </Code>
@@ -267,6 +331,14 @@ npx tsx --env-file=.env run-sql.ts 002_add_created_at.sql
 
 ```bash
 python run_sql.py 002_add_created_at.sql
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run ./run-sql 002_add_created_at.sql
 ```
 
 </Code>

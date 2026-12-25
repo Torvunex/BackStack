@@ -41,6 +41,12 @@ An **automated test** is a small program that makes the requests for you and che
 
 </Only>
 
+<Only go>
+
+Go needs no extra tools: the `testing` package runs your tests, and `net/http/httptest` sends requests to your app without opening a port.
+
+</Only>
+
 Work in your T11 project folder, with the notes API from T11. Install the tools as development tools, because the finished server does not need them:
 
 <Code node>
@@ -55,6 +61,14 @@ npm install -D vitest supertest @types/supertest
 
 ```bash
 pip install pytest httpx
+```
+
+</Code>
+
+<Code go>
+
+```bash
+# nothing to install: testing and httptest come with Go
 ```
 
 </Code>
@@ -91,6 +105,80 @@ Start it as before: `npx tsx --env-file=.env server.ts`. It behaves exactly as i
 <Only python>
 
 Your `main.py` from T11 already ends with `if __name__ == "__main__":`. That line starts the server only when you run `python main.py` yourself. When a test does `from main import app`, the line does not run, so nothing listens. You do not have to change `main.py` at all.
+
+</Only>
+
+<Only go>
+
+In Go, a test in the same folder can use any function of your program. But `main` both loads settings and listens, so split `main.go` in two. Rename `main.go` to `app.go`. In it, delete the whole `main` function and add these two in its place:
+
+```go
+// app.go: put these where main() was
+func openPool(databaseURL string) error {
+	config, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		return err
+	}
+	delete(config.ConnConfig.RuntimeParams, "channel_binding") // as in T8
+	pool, err = pgxpool.NewWithConfig(context.Background(), config)
+	return err
+}
+
+// newApp builds the router with every route, without listening.
+func newApp() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /health", route(health))
+	mux.Handle("POST /signup", route(signup))
+	mux.Handle("POST /login", route(login))
+
+	notes := http.NewServeMux()
+	notes.Handle("GET /notes", route(listNotes))
+	notes.Handle("POST /notes", route(createNote))
+	notes.Handle("GET /notes/{id}", route(readNote))
+	notes.Handle("/", route(notFound))
+	// every path under /notes needs a token
+	mux.Handle("/notes", requireLogin(notes))
+	mux.Handle("/notes/", requireLogin(notes))
+	mux.Handle("/", route(notFound))
+	return mux
+}
+```
+
+Remove `"os"` and `"github.com/joho/godotenv"` from the imports of `app.go`, because Go refuses an import that is not used. Then create a new, short `main.go` that does only the start-up:
+
+```go
+// main.go
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	godotenv.Load()
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is not set. Put it in your .env file.")
+	}
+	if err := openPool(databaseURL); err != nil {
+		log.Fatal(err)
+	}
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	fmt.Println("Server listening on port " + port)
+	log.Fatal(http.ListenAndServe(":"+port, newApp()))
+}
+```
+
+Start it as before: `go run .`. It behaves exactly as in T11.
 
 </Only>
 
@@ -195,6 +283,49 @@ The top part reads `DATABASE_URL` from `.env.test` and puts it in the environmen
 
 </Only>
 
+<Only go>
+
+Now tell the tests to use that file. Create `setup_test.go`. A file whose name ends in `_test.go` is only built when you test, and Go runs `TestMain` once before the tests:
+
+```go
+// setup_test.go
+package main
+
+import (
+	"log"
+	"os"
+	"testing"
+
+	"github.com/joho/godotenv"
+)
+
+func readDatabaseURL(file string) string {
+	values, err := godotenv.Read(file)
+	if err != nil {
+		return ""
+	}
+	return values["DATABASE_URL"]
+}
+
+func TestMain(m *testing.M) {
+	testURL := readDatabaseURL(".env.test")
+	if testURL == "" {
+		log.Fatal("Put DATABASE_URL of your TEST database in a file named .env.test")
+	}
+	if testURL == readDatabaseURL(".env") {
+		log.Fatal(".env.test points at the same database as .env. Tests delete all data, so use a separate database.")
+	}
+	if err := openPool(testURL); err != nil {
+		log.Fatal(err)
+	}
+	os.Exit(m.Run())
+}
+```
+
+It opens the pool with the URL from `.env.test`, and stops before anything is deleted if that URL is the same as the one in `.env`. The check compares only the text of the two URLs, so keep the test database a clearly separate Neon project.
+
+</Only>
+
 ## Step 3: start every test from empty tables
 
 One statement empties all three tables:
@@ -214,6 +345,12 @@ The test file runs it in `beforeEach`, a function Vitest calls before every sing
 <Only python>
 
 That is the `clean_tables` fixture. `autouse=True` means pytest runs it before every single test, even though no test asks for it. `with psycopg.connect(...)` commits the statement and closes the connection when the block ends.
+
+</Only>
+
+<Only go>
+
+Here `cleanTables` in the test file runs that statement, and every test calls it first.
 
 </Only>
 
@@ -381,6 +518,107 @@ def test_another_users_note_answers_404(client):
 
 </Code>
 
+<Code go>
+
+```go
+// app_test.go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+var app = newApp()
+
+// cleanTables empties every table, so each test starts clean.
+func cleanTables(t *testing.T) {
+	_, err := pool.Exec(context.Background(), "truncate users, notes, sessions restart identity cascade")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// call sends one request to the app. An empty token or body is left out.
+func call(method, path, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res := httptest.NewRecorder()
+	app.ServeHTTP(res, req)
+	return res
+}
+
+// check fails the test if the status or the body is not the expected one.
+func check(t *testing.T, res *httptest.ResponseRecorder, status int, body string) {
+	t.Helper()
+	got := strings.TrimSpace(res.Body.String())
+	if res.Code != status || got != body {
+		t.Errorf("expected %d %s, got %d %s", status, body, res.Code, got)
+	}
+}
+
+func signUpAndLogIn(t *testing.T, email string) string {
+	call("POST", "/signup", "", `{"email":"`+email+`","password":"correct horse battery","name":"Test"}`)
+	res := call("POST", "/login", "", `{"email":"`+email+`","password":"correct horse battery"}`)
+	var answer struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	return answer.Token
+}
+
+func TestHealthAnswers200(t *testing.T) {
+	cleanTables(t)
+	check(t, call("GET", "/health", "", ""), 200, `{"status":"ok"}`)
+}
+
+func TestSignupNeverReturnsThePassword(t *testing.T) {
+	cleanTables(t)
+	res := call("POST", "/signup", "", `{"email":"asha@example.com","password":"correct horse battery","name":"Asha"}`)
+	check(t, res, 201, `{"id":1,"email":"asha@example.com","name":"Asha"}`)
+}
+
+func TestSignupAnswers409ForAUsedEmail(t *testing.T) {
+	cleanTables(t)
+	account := `{"email":"asha@example.com","password":"correct horse battery","name":"Asha"}`
+	call("POST", "/signup", "", account)
+	res := call("POST", "/signup", "", account)
+	check(t, res, 409, `{"error":"An account with this email already exists"}`)
+}
+
+func TestNotesAnswers401WithoutAToken(t *testing.T) {
+	cleanTables(t)
+	check(t, call("GET", "/notes", "", ""), 401, `{"error":"Missing or invalid token"}`)
+}
+
+func TestASignedInUserCanSaveAndListANote(t *testing.T) {
+	cleanTables(t)
+	token := signUpAndLogIn(t, "asha@example.com")
+	created := call("POST", "/notes", token, `{"text":"buy rice"}`)
+	check(t, created, 201, `{"id":1,"text":"buy rice"}`)
+	list := call("GET", "/notes", token, "")
+	check(t, list, 200, `[{"id":1,"text":"buy rice"}]`)
+}
+
+func TestAnotherUsersNoteAnswers404(t *testing.T) {
+	cleanTables(t)
+	asha := signUpAndLogIn(t, "asha@example.com")
+	ben := signUpAndLogIn(t, "ben@example.com")
+	call("POST", "/notes", asha, `{"text":"private"}`)
+
+	check(t, call("GET", "/notes/1", ben, ""), 404, `{"error":"Note not found"}`)
+}
+```
+
+</Code>
+
 <Only node>
 
 How to read it:
@@ -405,6 +643,16 @@ How to read it:
 
 </Only>
 
+<Only go>
+
+How to read it:
+
+- A **test** is a function whose name starts with `Test` and takes `t *testing.T`, in a file ending in `_test.go`.
+- `call` uses `httptest.NewRequest` and `httptest.NewRecorder` to send a request straight to the app and record the answer.
+- `check` calls `t.Errorf` when the status or body differs, which fails the test and prints both.
+
+</Only>
+
 ## Run them
 
 <Code node>
@@ -423,7 +671,21 @@ pytest
 
 </Code>
 
+<Code go>
+
+```bash
+go test -v
+```
+
+</Code>
+
 Run it in your project folder, where `.env.test` is. You should see six tests pass. Your own server, if it is running, is not touched, and the real database stays as it was.
+
+<Only go>
+
+`-v` lists each test with `PASS` or `FAIL`. All six should say `PASS`.
+
+</Only>
 
 Now break something on purpose. In your route for `GET /notes/:id`, change the `404` to a `403` and run the tests again. The last test fails and shows `404` as expected and `403` as received. Put the `404` back and run again: green.
 
