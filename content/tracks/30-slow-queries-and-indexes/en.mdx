@@ -153,12 +153,7 @@ func run(ctx context.Context, command, email string) error {
 	if err != nil {
 		return err
 	}
-	config, err := pgx.ParseConfig(values["DATABASE_URL"])
-	if err != nil {
-		return err
-	}
-	delete(config.RuntimeParams, "channel_binding") // as in T8
-	conn, err := pgx.ConnectConfig(ctx, config)
+	conn, err := pgx.Connect(ctx, values["DATABASE_URL"])
 	if err != nil {
 		return err
 	}
