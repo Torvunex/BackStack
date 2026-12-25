@@ -64,6 +64,41 @@ def ready():
 
 </Code>
 
+<Code go>
+
+```go
+// app.go
+func ready(w http.ResponseWriter, r *http.Request) error {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := pool.Exec(ctx, "select 1")
+		if err == nil {
+			err = cache.Ping(ctx).Err()
+		}
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+			return nil
+		}
+	case <-ctx.Done(): // give up after 2 seconds either way
+	}
+	return httpError{http.StatusServiceUnavailable, "Not ready"}
+}
+```
+
+In `newApp`, add the route:
+
+```go
+mux.Handle("GET /ready", route(ready))
+```
+
+</Code>
+
 ### 2. Shut down cleanly
 
 <Code node>
@@ -132,6 +167,100 @@ Your T18 `Dockerfile` already runs `CMD ["python", "main.py"]`, so the signal re
 
 </Code>
 
+<Code go>
+
+`Shutdown` stops taking new connections and waits for the requests in progress. It doesn't wait for WebSockets, so close those yourself:
+
+```go
+// app.go
+// closeSockets tells every open WebSocket that the server is going away.
+func closeSockets() {
+	sockets.Lock()
+	var open []*websocket.Conn
+	for _, conns := range sockets.byUser {
+		for conn := range conns {
+			open = append(open, conn)
+		}
+	}
+	sockets.Unlock()
+
+	var closing sync.WaitGroup
+	for _, conn := range open {
+		closing.Add(1)
+		go func() {
+			defer closing.Done()
+			conn.Close(websocket.StatusGoingAway, "Server is restarting") // code 1001
+		}()
+	}
+	closing.Wait()
+}
+```
+
+Then replace `main.go`:
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func main() {
+	config = loadConfig()
+	if err := openPool(config.databaseURL); err != nil {
+		log.Fatal(err)
+	}
+	if err := openRedis(config.redisURL); err != nil {
+		log.Fatal(err)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "worker" {
+		runWorker()
+		return
+	}
+
+	server := &http.Server{Addr: ":" + config.port, Handler: newApp()}
+	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		fmt.Println("Server listening on port " + config.port)
+		// after Shutdown, ListenAndServe returns ErrServerClosed, which is not a failure
+		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	<-signalled.Done()
+	stop() // from here on, a second Ctrl+C stops the program at once
+	fmt.Println("Stopping: finishing requests in progress")
+	socketsClosed := make(chan struct{})
+	go func() {
+		closeSockets()
+		close(socketsClosed)
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		log.Fatal("Requests still running after 10 s, exiting anyway")
+	}
+	<-socketsClosed
+	pool.Close()
+	cache.Close()
+	fmt.Println("Shut down cleanly")
+}
+```
+
+Your T18 `Dockerfile` already runs `CMD ["/app/server"]`, so the signal reaches your program directly.
+
+</Code>
+
 ### 3. A slow route to test with
 
 Add it for the check, and remove it afterwards:
@@ -160,6 +289,23 @@ Add `import asyncio` at the top.
 
 </Code>
 
+<Code go>
+
+```go
+// app.go
+func slow(w http.ResponseWriter, r *http.Request) error {
+	time.Sleep(5 * time.Second)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "done"})
+	return nil
+}
+```
+
+```go
+mux.Handle("GET /slow", route(slow))
+```
+
+</Code>
+
 ## Check it works
 
 Start Redis and the server (on Windows, type `curl.exe`):
@@ -183,3 +329,9 @@ On Render, open your service's **Settings** and set **Health Check Path** to `/r
 1. Build your Docker image (T18), start a container, call `/slow`, and run `docker stop` on it. Does the request finish? Change the Node `CMD` back to `npx` and try again.
 2. Why would `/ready` checking another company's API (T24) be a bad idea?
 3. Make `/slow` take 15 seconds. What happens at 10 seconds, and why is a limit needed at all?
+
+<Only go>
+
+For item 1 in Go, there is no `npx` to try: compare with `docker kill`, which sends SIGKILL.
+
+</Only>

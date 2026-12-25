@@ -72,6 +72,60 @@ async def deliver_locally(user_id: int, message: dict) -> None:
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: replaces the T32 notify
+const eventsChannel = "notes.events"
+
+type noteEvent struct {
+	UserID  int             `json:"userId"`
+	Message json.RawMessage `json:"message"` // kept as written, so the fields stay in order
+}
+
+// encodeJSON is like json.Marshal, but leaves <, > and & as they are.
+func encodeJSON(value any) ([]byte, error) {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
+	return bytes.TrimSpace(data.Bytes()), err
+}
+
+func notify(userID int, message noteMessage) {
+	data, err := encodeJSON(message)
+	if err == nil {
+		data, err = encodeJSON(noteEvent{userID, data})
+	}
+	if err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err = cache.Publish(ctx, eventsChannel, data).Err()
+	}
+	if err != nil {
+		log.Println("Publish failed:", err)
+	}
+}
+
+func deliverLocally(userID int, message []byte) {
+	sockets.Lock()
+	var open []*websocket.Conn
+	for conn := range sockets.byUser[userID] {
+		open = append(open, conn)
+	}
+	sockets.Unlock()
+
+	for _, conn := range open {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// a failed write closes that socket, and its read loop then removes it
+		conn.Write(ctx, websocket.MessageText, message)
+		cancel()
+	}
+}
+```
+
+</Code>
+
 If Redis is down, the note is still created; only the live message is lost.
 
 ### 2. Subscribe in every server
@@ -138,6 +192,33 @@ async def lifespan(app: FastAPI):
 
 </Code>
 
+<Code go>
+
+`Subscribe` takes a connection of its own, so your other Redis commands keep working:
+
+```go
+// app.go
+// forwardEvents sends every published event to the sockets this copy holds.
+func forwardEvents() {
+	// go-redis reconnects and subscribes again by itself if Redis restarts
+	for item := range cache.Subscribe(context.Background(), eventsChannel).Channel() {
+		var event noteEvent
+		if err := json.Unmarshal([]byte(item.Payload), &event); err != nil {
+			log.Println("Bad event:", err)
+			continue
+		}
+		deliverLocally(event.UserID, event.Message)
+	}
+}
+```
+
+```go
+// main.go: right after the worker's if block
+go forwardEvents()
+```
+
+</Code>
+
 The create route from T32 already calls `notify(...)`, so nothing else changes.
 
 ## Check it works
@@ -157,6 +238,12 @@ npx wscat -c "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
 ```bash
 python -m websockets "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"
 ```
+
+</Only>
+
+<Only go>
+
+In Go, use the client from T32: `go run ./wscat "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"`.
 
 </Only>
 
