@@ -16,7 +16,7 @@ export function Hero({ action, actionLabel }: { action: HeroAction; actionLabel:
         Learn backend by running <span className="text-subtle">real servers</span>
       </h1>
       <p className="mx-auto mt-6 max-w-[46ch] text-[clamp(1rem,1.6vw,1.15rem)] leading-relaxed text-muted">
-        Short lessons, then challenges your own server has to pass. Node or Python, free to start.
+        Short lessons, then challenges your own server has to pass. Node, Python or Go, free to start.
       </p>
       <div className="mt-9 flex justify-center">
         <CommandPill />

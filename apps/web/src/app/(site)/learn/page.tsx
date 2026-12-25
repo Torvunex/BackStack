@@ -23,9 +23,9 @@ import { OG_BASE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Learn",
-  description: "Every BackStack lesson in order: Foundations first, then your Node or Python track.",
+  description: "Every BackStack lesson in order: Foundations first, then your Node, Python or Go track.",
   alternates: { canonical: "/learn" },
-  openGraph: { ...OG_BASE, title: "Learn", description: "Every BackStack lesson in order: Foundations first, then your Node or Python track.", url: "/learn" },
+  openGraph: { ...OG_BASE, title: "Learn", description: "Every BackStack lesson in order: Foundations first, then your Node, Python or Go track.", url: "/learn" },
 };
 
 type Params = { mode?: string | string[]; list?: string | string[] };

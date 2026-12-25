@@ -14,8 +14,8 @@ export const persistNotes: Challenge = {
   needsDatabase: true,
   setupSql: "create table notes (id serial primary key, text text not null);",
   hints: [
-    "Read the address with process.env.DATABASE_URL (os.environ in Python) and stop with a clear message when it is missing. Do not write the address in your code.",
-    "Use a placeholder for the text: insert into notes (text) values ($1) returning id, text (%s in Python). Never glue the text into the SQL.",
+    "Read the address with process.env.DATABASE_URL (os.environ in Python, os.Getenv in Go) and stop with a clear message when it is missing. Do not write the address in your code.",
+    "Use a placeholder for the text: insert into notes (text) values ($1) returning id, text (Node and Go use $1, Python uses %s). Never glue the text into the SQL.",
     "Do not create the table in your server. The checker makes it. Answer 400 when the text is empty, and list the notes with order by id.",
   ],
   steps: [

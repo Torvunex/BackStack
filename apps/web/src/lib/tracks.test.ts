@@ -3,10 +3,10 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { Track } from "@backstack/shared";
 import { defaultContentRoot } from "./content";
 import { findCodePairProblems, getTrackLesson, listTrackLessons, listTrackLessonsOrEmpty } from "./tracks";
 import en from "../messages/en.json";
+import { SITE_DESCRIPTION } from "./site";
 
 let root: string;
 
@@ -153,9 +153,6 @@ describe("findCodePairProblems", () => {
   });
 });
 
-/** Lessons up to this order must have Go code; each batch of Go lessons raises it. */
-const GO_LESSONS_THROUGH = 39;
-
 describe("repository content", () => {
   let lessons: Awaited<ReturnType<typeof listTrackLessons>> = [];
   const tracksDir = path.join(defaultContentRoot(), "tracks");
@@ -179,8 +176,7 @@ describe("repository content", () => {
       await expect(serialize(r.source, mdxOptions), l.slug).resolves.toBeTruthy();
       expect(r.source, l.slug).toMatch(/\*\*Goal:\*\*/);
       expect(r.source, l.slug).toMatch(/^## Try it\s*$/m);
-      const required: Track[] = l.order <= GO_LESSONS_THROUGH ? ["node", "python", "go"] : ["node", "python"];
-      expect(findCodePairProblems(r.source, required), l.slug).toEqual([]);
+      expect(findCodePairProblems(r.source, ["node", "python", "go"]), l.slug).toEqual([]);
       expect(r.source, l.slug).toMatch(/<Code node>/);
     }
   });
@@ -211,6 +207,14 @@ describe("honest copy: the Lab and the exam are coming soon", () => {
     expect(en["home.feat3Body"]).not.toMatch(/coming soon|once the tracks open/i);
     expect(en["home.topic4Body"]).toContain("The Lab is open.");
     expect(en["home.topic4Body"]).toContain("Coming soon: a final project exam");
+  });
+
+  it("the copy about choosing a track names Go", () => {
+    expect(en["home.topic3Body"]).toContain("Node.js, Python or Go");
+    expect(en["home.feat3Body"]).toBe("Same lessons in every language. Pick Node.js, Python or Go and switch any time.");
+    expect(SITE_DESCRIPTION).toContain("Node, Python or Go");
+    const welcome = readFileSync(path.join(defaultContentRoot(), "foundation", "00-welcome", "en.mdx"), "utf8");
+    expect(welcome).toContain("**Node.js**, **Python** or **Go**");
   });
 
   it("the welcome lesson does not call the tracks coming soon", () => {

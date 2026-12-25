@@ -47,6 +47,15 @@ describe("tracks", () => {
     expect(rows).toHaveLength(1);
   });
 
+  it("PUT /me accepts go", async () => {
+    const { cookie } = await signUp();
+    const put = await request(app).put("/api/v1/tracks/me").set("Cookie", cookie).send({ track: "go" });
+    expect(put.status).toBe(200);
+    expect(put.body).toEqual({ track: "go" });
+    const res = await request(app).get("/api/v1/tracks/me").set("Cookie", cookie);
+    expect(res.body).toEqual({ track: "go" });
+  });
+
   it("PUT /me rejects other tracks", async () => {
     const { cookie } = await signUp();
     for (const body of [{ track: "ruby" }, {}, { track: 1 }]) {
@@ -56,7 +65,7 @@ describe("tracks", () => {
     }
   });
 
-  it("the database accepts go, ahead of the picker", async () => {
+  it("the database accepts go", async () => {
     const { id } = await signUp();
     await db.insert(userTracks).values({ userId: id, track: "go" });
     const rows = (await db.select().from(userTracks)).filter((r) => r.userId === id);

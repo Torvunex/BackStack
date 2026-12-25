@@ -95,9 +95,10 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
   }
 
   return (
-    <div>
+    // Columns follow the space the chooser gets, not the screen: the sidebar takes some of it.
+    <div className="@container">
       {note}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @3xl:grid-cols-3">
         {PICKABLE_TRACKS.map((track) => (
           <div
             key={track}
@@ -106,7 +107,7 @@ export function TrackChooser({ lang, current, variant, signedIn, lessonCount, ho
             <h3 className="text-lg font-semibold">{name(track)}</h3>
             <p className="mt-1 text-sm text-muted">{t(lang, `track.${track}Line`)}</p>
             <p className="mt-2 text-xs font-medium text-subtle">{t(lang, "track.meta", { n: lessonCount, h: hours })}</p>
-            <div className="mt-4">{action(track)}</div>
+            <div className="mt-auto pt-4">{action(track)}</div>
           </div>
         ))}
       </div>

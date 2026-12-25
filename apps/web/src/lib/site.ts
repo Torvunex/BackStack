@@ -3,7 +3,7 @@ import { FREE_LESSONS } from "./access";
 
 export const SITE_NAME = "BackStack";
 export const SITE_TITLE = "BackStack: learn backend by running real servers";
-export const SITE_DESCRIPTION = "Short lessons, then challenges your own server has to pass. Node or Python, free to start.";
+export const SITE_DESCRIPTION = "Short lessons, then challenges your own server has to pass. Node, Python or Go, free to start.";
 
 /**
  * The site's public address, for full URLs in the sitemap and link previews. On Vercel the

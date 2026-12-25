@@ -45,7 +45,7 @@ describe("trackPutSchema", () => {
   it("accepts only pickable tracks", () => {
     expect(trackPutSchema.safeParse({ track: "node" }).success).toBe(true);
     expect(trackPutSchema.safeParse({ track: "python" }).success).toBe(true);
-    expect(trackPutSchema.safeParse({ track: "go" }).success).toBe(false);
+    expect(trackPutSchema.safeParse({ track: "go" }).success).toBe(true);
   });
   it("TRACKS lists node, python and go in that order", () => {
     expect(TRACKS).toEqual(["node", "python", "go"]);

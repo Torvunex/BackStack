@@ -65,3 +65,13 @@ describe("database challenges 05 to 07", () => {
     });
   }
 });
+
+describe("hints", () => {
+  it("a hint that names Node or Python covers Go too", () => {
+    for (const c of challenges) {
+      for (const hint of c.hints ?? []) {
+        if (/\b(Node|Python|Express|FastAPI)\b/.test(hint)) expect(hint, c.slug).toMatch(/\bGo\b/);
+      }
+    }
+  });
+});
