@@ -640,13 +640,14 @@ func deleteNote(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	tag, err := pool.Exec(r.Context(),
-		"delete from notes where id = $1 and user_id = $2", id, userID(r))
+	err = pool.QueryRow(r.Context(),
+		"delete from notes where id = $1 and user_id = $2 returning id", id, userID(r),
+	).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpError{http.StatusNotFound, "Note not found"}
+	}
 	if err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return httpError{http.StatusNotFound, "Note not found"}
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
