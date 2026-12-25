@@ -44,11 +44,17 @@ export function Sidebar({ lang, session, progress, lessons, track, trackLessons,
 
       {session.status === "signedIn" ? (
         <AccountMenu lang={lang} user={session.user} progress={progress} lessons={lessons} next={next} trackLine={trackLine} />
-      ) : session.status === "signedOut" ? (
+      ) : (
+        // Unknown = a sign-in cookie, but the API didn't answer (e.g. waking up): offer the buttons anyway, and say why.
         <div className="flex flex-col gap-0.5">
+          {session.status === "unknown" ? (
+            <p role="status" className="px-2.5 pb-1 text-xs text-subtle">
+              {t(lang, "sidebar.unreachable")}
+            </p>
+          ) : null}
           <AuthButtons lang={lang} />
         </div>
-      ) : null}
+      )}
     </aside>
   );
 }
