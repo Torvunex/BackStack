@@ -57,6 +57,28 @@ async def served_by(request: Request, call_next):
 
 </Code>
 
+<Code go>
+
+```go
+// app.go
+// servedBy says which copy of the API answered.
+func servedBy(next http.Handler) http.Handler {
+	name, _ := os.Hostname()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Served-By", name)
+		next.ServeHTTP(w, r)
+	})
+}
+```
+
+The last line of `newApp` becomes:
+
+```go
+return logRequests(servedBy(addSecurityHeaders(allowFrontEnd(mux))))
+```
+
+</Code>
+
 ### 2. Configure nginx
 
 Create `nginx.conf` next to `compose.yaml`:
@@ -95,6 +117,12 @@ server {
 - The `Upgrade` lines let WebSocket connections (T32) through.
 - `proxy_connect_timeout` gives up on a copy that doesn't answer within 2 seconds and tries the other one. The default is 60 seconds.
 - `client_max_body_size` lets the 2 MB uploads from T22 through. nginx's own limit is 1 MB.
+
+<Only go>
+
+In Go, that is the `clientIP` function from T21.
+
+</Only>
 
 ### 3. Run two copies
 
@@ -164,6 +192,38 @@ In `compose.yaml`, replace the `api` service with these three. Keep `redis` and 
 
 </Code>
 
+<Code go>
+
+```yaml
+  api1:
+    build: .
+    hostname: api1
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - redis
+  api2:
+    build: .
+    hostname: api2
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - redis
+  nginx:
+    image: nginx:1.27
+    ports:
+      - "3000:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api1
+      - api2
+```
+
+</Code>
+
 Only nginx has a port on your computer. The two copies are reached through it. Stop your local server (it also uses port 3000), then:
 
 ```bash
@@ -192,6 +252,12 @@ On Windows, write `-o NUL` instead of `-o /dev/null`. `X-Served-By` alternates b
 
 - **WebSockets (T32).** Connect with `wscat` or `python -m websockets` through port 3000, then create four notes. You only get about half of the messages: the socket is held by one copy, and the other copy's `sockets` map is empty. T39 fixes this.
 - **Uploaded files (T22).** A file is saved on the disk of the copy that received it. Ask for it through the other copy and you get an error instead of the file. Real apps store files in object storage (S3, Cloudflare R2, or Render's disks), which every copy can reach.
+
+<Only go>
+
+In Go, connect with the client from T32: `go run ./wscat "ws://localhost:3000/ws?token=PASTE_TOKEN_HERE"`.
+
+</Only>
 
 Stop everything with `docker compose down`.
 
