@@ -98,6 +98,63 @@ router.post("/:id/pin", async (req, res) => {
 
 </Code>
 
+<Code go>
+
+`pgx.BeginFunc` (T17) commits when the function returns `nil` and rolls back when it returns an error. Run every query on `tx`, not on `pool`.
+
+```go
+// app.go: near the other handlers
+type pinnedAnswer struct {
+	ID          int  `json:"id"`
+	Pinned      bool `json:"pinned"`
+	CreditsLeft int  `json:"creditsLeft"`
+}
+
+func pinNote(w http.ResponseWriter, r *http.Request) error {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	owner := userID(r)
+	var credits int
+	err = pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(r.Context(), "select credits from users where id = $1 for update", owner).Scan(&credits)
+		if err != nil {
+			return err
+		}
+		if credits < 1 {
+			return httpError{http.StatusPaymentRequired, "Not enough credits"}
+		}
+		var found int
+		err = tx.QueryRow(r.Context(),
+			"update notes set pinned = true where id = $1 and user_id = $2 returning id", id, owner,
+		).Scan(&found)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpError{http.StatusNotFound, "Note not found"}
+		}
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(r.Context(),
+			"update users set credits = credits - 1 where id = $1 returning credits", owner,
+		).Scan(&credits)
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, pinnedAnswer{id, true, credits})
+	return nil
+}
+```
+
+In `notesRouter`, add the route:
+
+```go
+router.Handle("POST "+prefix+"/{id}/pin", route(pinNote))
+```
+
+</Code>
+
 `402 Payment Required` tells the client it is out of credits.
 
 ## Check it works
@@ -123,3 +180,9 @@ Try `POST /v2/notes/999/pin` as well. You get `404`, and the credits don't chang
 1. Remove `for update`, and right after the `select` add a pause: `await client.query("select pg_sleep(1)")` / `conn.execute("select pg_sleep(1)")`. Set the credits to 1 and send the two parallel requests again. What are the two answers now, and what are the credits afterwards? Put the lock back and remove the pause.
 2. Pinning a note that is already pinned still costs a credit. Change the `update notes` query so it only matches notes that are not pinned yet. Which answer should a second pin get?
 3. Could you do the whole check in one statement instead: `update users set credits = credits - 1 where id = $1 and credits > 0 returning credits`? What would no returned row mean?
+
+<Only go>
+
+For item 1 in Go, the pause is `tx.Exec(r.Context(), "select pg_sleep(1)")`.
+
+</Only>
