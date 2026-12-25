@@ -103,7 +103,7 @@ go get github.com/alexedwards/argon2id@v1.0.0 golang.org/x/crypto@v0.62.0
 
 <Only go>
 
-`argon2id` is a Go library for the algorithm. `argon2id.CreateHash(password, argon2id.DefaultParams)` returns the hash text, and `argon2id.ComparePasswordAndHash(password, hash)` (T11) checks a password against it. `golang.org/x/crypto` does the hashing underneath, and naming its version gets you its security fixes.
+`argon2id` is a Go library for the algorithm; `golang.org/x/crypto` does the hashing underneath, and naming its version gets you its security fixes. `argon2id.CreateHash(password, argon2id.DefaultParams)` returns the hash text, and `argon2id.ComparePasswordAndHash(password, hash)` (T11) checks a password against it.
 
 </Only>
 
