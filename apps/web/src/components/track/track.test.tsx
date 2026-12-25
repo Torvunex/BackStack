@@ -10,7 +10,6 @@ import { PracticeQuiz, quizFeedback } from "./PracticeQuiz";
 import { ChallengeNote, challengeTitle } from "./ChallengeNote";
 import { TrackChooser, chooseTrack } from "./TrackChooser";
 import { TrackSections } from "./TrackSections";
-import { PICKABLE_TRACKS } from "@backstack/shared";
 import enMessages from "@/messages/en.json";
 
 describe("trackComponents", () => {
@@ -104,28 +103,30 @@ describe("TrackChooser", () => {
     expect(html).toMatch(/<span[^>]*>Your track<\/span>/);
     expect(html).not.toMatch(/<button[^>]*>(?:<span[^>]*>)?Your track</);
     expect(html).not.toContain("disabled=\"\"");
-    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html.match(/<button/g)).toHaveLength(2);
     expect(html).toContain("Switch to Python");
+    expect(html).toContain("Switch to Go");
     expect(html).not.toContain("Switch to Node.js");
     expect(html).toContain("17 lessons · about 5 hours");
   });
-  it("offers both tracks when none is chosen", () => {
+  it("offers every track when none is chosen", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn />);
     expect(html).toContain("Choose Node.js");
     expect(html).toContain("Choose Python");
+    expect(html).toContain("Choose Go");
   });
-  it("renders one card per pickable track, so Go stays hidden", () => {
+  it("renders three cards, Go included", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn />);
-    expect(html.match(/<h3/g)).toHaveLength(PICKABLE_TRACKS.length);
-    for (const track of PICKABLE_TRACKS) expect(html).toContain(`>${enMessages[`track.${track}`]}</h3>`);
-    expect(html).not.toContain("Choose Go");
+    expect(html.match(/<h3/g)).toHaveLength(3);
+    for (const name of ["Node.js", "Python", "Go"]) expect(html).toContain(`>${name}</h3>`);
+    expect(html).toContain(enMessages["track.goLine"]);
   });
   it("sends signed-out visitors to sign up", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn={false} />);
-    expect(html.match(/href="\/register\?next=\/learn"/g)).toHaveLength(2);
+    expect(html.match(/href="\/register\?next=\/learn"/g)).toHaveLength(3);
     expect(html).not.toContain("<button");
   });
-  it("says when the track could not be loaded, and still offers both tracks", () => {
+  it("says when the track could not be loaded, and still offers every track", () => {
     const note = "We couldn&#x27;t load your track just now. Pick it again, or refresh in a moment.";
     for (const variant of ["cards", "prompt"] as const) {
       const html = renderToStaticMarkup(<TrackChooser {...props} variant={variant} current={null} signedIn unavailable />);
@@ -136,10 +137,10 @@ describe("TrackChooser", () => {
     }
     expect(renderToStaticMarkup(<TrackChooser {...props} variant="cards" current={null} signedIn />)).not.toContain("couldn");
   });
-  it("prompts with two buttons", () => {
+  it("prompts with three buttons", () => {
     const html = renderToStaticMarkup(<TrackChooser {...props} variant="prompt" current={null} signedIn />);
     expect(html).toContain("Choose your track to read this lesson");
-    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html.match(/<button/g)).toHaveLength(3);
   });
 });
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { PICKABLE_TRACKS } from "@backstack/shared";
 import { challenges } from "@backstack/challenges";
 import { defaultContentRoot, listLessons } from "./content";
 import { listTrackLessons } from "./tracks";
@@ -30,7 +29,7 @@ describe("courseStats", () => {
     for (const l of lessons) tryIt += countTryIt(await readFile(path.join(root, "foundation", l.slug, "en.mdx"), "utf8"));
 
     expect(stats).toEqual({
-      languages: PICKABLE_TRACKS.length,
+      languages: 3,
       foundationLessons: lessons.filter((l) => l.order > 0).length,
       trackLessons: trackLessons.length,
       challenges: challenges.length,
