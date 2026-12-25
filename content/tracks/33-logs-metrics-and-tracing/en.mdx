@@ -149,6 +149,123 @@ async def log_requests(request: Request, call_next):
 
 </Code>
 
+<Code go>
+
+Go's standard `log/slog` writes the JSON line. The route that answered is in `r.Pattern`, such as `GET /v2/notes/{id}`, but `requireLogin` passes a copy of the request on, so each `route` notes its pattern on the recorder.
+
+```go
+// app.go: add "log/slog", "maps" and "slices" to the imports
+var logger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	// only the lesson's fields: no "level" or "msg", and the time in UTC with milliseconds
+	ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
+		switch attr.Key {
+		case slog.LevelKey, slog.MessageKey:
+			return slog.Attr{}
+		case slog.TimeKey:
+			return slog.String(slog.TimeKey, attr.Value.Time().UTC().Format("2006-01-02T15:04:05.000Z"))
+		}
+		return attr
+	},
+}))
+
+var durationBuckets = []float64{0.005, 0.01, 0.05, 0.1, 0.5, 1}
+
+type histogram struct {
+	buckets []int
+	sum     float64
+	count   int
+}
+
+// metrics is written by many requests at the same time, so a lock guards it.
+var metrics = struct {
+	sync.Mutex
+	requests  map[string]int
+	durations map[string]*histogram
+}{requests: map[string]int{}, durations: map[string]*histogram{}}
+
+// routeLabel turns "GET /v2/notes/{id}" into "/v2/notes/{id}".
+// A pattern without a method, such as "/", is not a real route.
+func routeLabel(pattern string) string {
+	_, path, found := strings.Cut(pattern, " ")
+	if !found {
+		return "unmatched"
+	}
+	return path
+}
+
+func recordRequest(method, label string, status int, seconds float64) {
+	metrics.Lock()
+	defer metrics.Unlock()
+	metrics.requests[fmt.Sprintf(`method="%s",route="%s",status="%d"`, method, label, status)]++
+	entry := metrics.durations[label]
+	if entry == nil {
+		entry = &histogram{buckets: make([]int, len(durationBuckets))}
+		metrics.durations[label] = entry
+	}
+	for i, limit := range durationBuckets {
+		if seconds <= limit {
+			entry.buckets[i]++
+		}
+	}
+	entry.sum += seconds
+	entry.count++
+}
+```
+
+Then replace your T13 `logRequests`:
+
+```go
+// app.go: replaces the T13 logRequests
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		requestID := r.Header.Get("X-Request-Id")
+		if requestID == "" || len(requestID) > 100 {
+			requestID = uuid.NewString()
+		}
+		w.Header().Set("X-Request-Id", requestID)
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(recorder, r)
+		elapsed := time.Since(start)
+
+		pattern := recorder.pattern
+		if pattern == "" {
+			pattern = r.Pattern
+		}
+		recordRequest(r.Method, routeLabel(pattern), recorder.status, elapsed.Seconds())
+		logger.Info("request",
+			"requestId", requestID,
+			"method", r.Method,
+			"path", r.URL.EscapedPath(),
+			"status", recorder.status,
+			"ms", elapsed.Round(time.Millisecond).Milliseconds(),
+		)
+	})
+}
+```
+
+Give the recorder a `pattern` field, and fill it in at the top of `route`'s `ServeHTTP`:
+
+```go
+// app.go: the recorder above logRequests gets a new field
+type statusRecorder struct {
+	http.ResponseWriter
+	status  int
+	pattern string
+}
+```
+
+```go
+// app.go: add these as the first lines of func (h route) ServeHTTP
+if recorder, ok := w.(*statusRecorder); ok && r.Pattern != "" {
+	recorder.pattern = r.Pattern
+}
+```
+
+Run `gofmt -w .` to line up the struct fields.
+
+</Code>
+
 The client may send its own `X-Request-Id` (for example, a front end that logs the same id). The code keeps it if it is at most 100 characters, and otherwise makes a new one.
 
 ### 2. Serve the numbers
@@ -208,6 +325,49 @@ Add `PlainTextResponse` to your `fastapi.responses` import. In an f-string, `{{`
 
 </Code>
 
+<Code go>
+
+```go
+// app.go
+func metricsText() string {
+	metrics.Lock()
+	defer metrics.Unlock()
+	lines := []string{"# TYPE http_requests_total counter"}
+	for _, labels := range slices.Sorted(maps.Keys(metrics.requests)) {
+		lines = append(lines, fmt.Sprintf("http_requests_total{%s} %d", labels, metrics.requests[labels]))
+	}
+	lines = append(lines, "# TYPE http_request_duration_seconds histogram")
+	for _, label := range slices.Sorted(maps.Keys(metrics.durations)) {
+		entry := metrics.durations[label]
+		for i, limit := range durationBuckets {
+			lines = append(lines, fmt.Sprintf(`http_request_duration_seconds_bucket{route="%s",le="%v"} %d`, label, limit, entry.buckets[i]))
+		}
+		lines = append(lines,
+			fmt.Sprintf(`http_request_duration_seconds_bucket{route="%s",le="+Inf"} %d`, label, entry.count),
+			fmt.Sprintf(`http_request_duration_seconds_sum{route="%s"} %v`, label, entry.sum),
+			fmt.Sprintf(`http_request_duration_seconds_count{route="%s"} %d`, label, entry.count),
+		)
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func serveMetrics(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, err := io.WriteString(w, metricsText())
+	return err
+}
+```
+
+In `newApp`, next to `/health`:
+
+```go
+mux.Handle("GET /metrics", route(serveMetrics))
+```
+
+The `prometheus/client_golang` library does this counting for you in a bigger app.
+
+</Code>
+
 A **histogram** counts how many requests finished within each limit (`le` means "less than or equal"): 5 ms, 10 ms, 50 ms, and so on. A monitoring tool turns these counts into "95% of requests took under X".
 
 `/metrics` shows how busy your API is, so on a public server, protect it the way your host suggests (a private network, or a secret token) before relying on it.
@@ -215,6 +375,12 @@ A **histogram** counts how many requests finished within each limit (`le` means 
 ### 3. Tracing, in one paragraph
 
 When one request passes through several services (your API, a queue worker, another API from T24), a **trace** links all their logs and timings with one trace id, so you can see where the time went. The standard tool is **OpenTelemetry**: its auto-instrumentation packages wrap Express or FastAPI, `pg` or `psycopg`, and HTTP clients without code changes, and send the traces to a tool such as Grafana Tempo, Jaeger or Honeycomb. The request id you just added is the same idea, inside one service.
+
+<Only go>
+
+Go has no auto-instrumentation like this: you add wrappers such as `otelhttp` (the server and HTTP clients), `otelpgx` and `redisotel` in code.
+
+</Only>
 
 ## Check it works
 
@@ -231,6 +397,12 @@ curl http://localhost:3000/metrics
 - `/metrics` contains `http_requests_total{method="GET",route="/health",status="200"} 2` and the `http_request_duration_seconds_bucket{route="/health",...}` lines.
 
 Request `GET /v2/notes/1` and `GET /v2/notes/999` (which doesn't exist), then look at `/metrics` again: both are counted under one route, with status `200` and `404`, `/v2/notes/:id` (Node) or `/v2/notes/{note_id}` (Python).
+
+<Only go>
+
+In Go the shared route is `/v2/notes/{id}`.
+
+</Only>
 
 ## Try it
 
