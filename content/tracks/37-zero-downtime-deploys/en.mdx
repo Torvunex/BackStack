@@ -65,6 +65,20 @@ Then change every query that **writes** a note so it fills both columns. In the 
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: the query in createNote
+"insert into notes (user_id, text, body) values ($1, $2, $2) returning id, text, created_at"
+```
+
+```go
+// app.go: the query in updateNote
+"update notes set text = $1, body = $1 where id = $2 and user_id = $3 returning id, text"
+```
+
+</Code>
+
 Commit, push, and let Render deploy (**deploy 1**).
 
 ### 2. Migrate: fill `body`, then read from it
@@ -83,6 +97,12 @@ create index notes_search_idx on notes using gin (search);
 The T28 `search` column is built from `text`, so it moves to `body` now, while both columns hold the same words. And `text` may now be empty, because deploy 3 will stop filling it.
 
 Then change every query that **reads** a note to read `body`, named `text` so the rest of your code is unchanged: `select id, body as text, created_at ...` and `returning id, body as text, created_at`. Keep writing both columns. Commit, push: **deploy 2**.
+
+<Only go>
+
+In Go these are the queries in `findNote` and `findNotesPage`, and the two `returning` clauses. `updateNote` reads two columns, so its query ends `returning id, body as text`.
+
+</Only>
 
 ### 3. Contract: stop using `text`, then drop it
 
@@ -112,6 +132,20 @@ Change the writes to fill only `body`:
 
 </Code>
 
+<Code go>
+
+```go
+// app.go: the query in createNote
+"insert into notes (user_id, body) values ($1, $2) returning id, body as text, created_at"
+```
+
+```go
+// app.go: the query in updateNote
+"update notes set body = $1 where id = $2 and user_id = $3 returning id, body as text"
+```
+
+</Code>
+
 Commit, push: **deploy 3**. Once it's live, nothing uses `text` any more. Create `migrations/015_notes_drop_text.sql` and run it:
 
 ```sql
@@ -119,6 +153,12 @@ alter table notes drop column text;
 ```
 
 Search your code for `text` in SQL (`grep -n "text" app.ts` / `main.py`) to make sure no query still names the column. The `"text"` in JSON and in `body as text` stays.
+
+<Only go>
+
+In Go, that is `grep -n "text" app.go`.
+
+</Only>
 
 ### 4. Rolling back
 
