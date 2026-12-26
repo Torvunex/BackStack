@@ -299,7 +299,7 @@ npm install
 npm start -w apps/web
 ```
 
-It prints `Pro costs $9.00`. A Next.js app also needs `transpilePackages: ["@shop/shared"]` in `next.config.ts`, because the package is TypeScript source.
+It prints `Pro costs $9.00`. A Next.js 16 app can import `@shop/shared` as it is: Next.js compiles workspace packages for you.
 
 In [CI](/learn/track/27-ci-with-github-actions), run `npm ci` once at the root, then `npm test --workspaces --if-present`.
 
