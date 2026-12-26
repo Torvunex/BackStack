@@ -21,7 +21,7 @@ Do not set the plan when the browser lands on the success page: anyone can type 
 
 ## 1. Set up
 
-Start with the [Sessions](/guides/sessions) guide: its folder, server, `.env` and signed-in account. Add Stripe's library:
+Start with the [Sessions](/guides/sessions) guide: its folder, server, `.env` and signed-in account, as they were at the end of that guide. If you went on to [Roles](/guides/roles) or [Access control](/guides/access-control) in that folder, put the Sessions server back and delete `auth.ts`, `auth.py` or `auth.go`. Add Stripe's library:
 
 <Code node>
 
@@ -56,7 +56,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 APP_URL=http://localhost:3000
 ```
 
-For now `whsec_...` can stay as it is: step 5 signs with whatever is there. The [Sandbox](/guides/sandbox) guide shows how to keep live keys away from your own computer.
+Before step 5, replace `whsec_...` with a long random value of your own, letters and digits only. While it is still `whsec_...`, the webhook answers `503`: that text is printed here, so anyone could sign with it. The [Sandbox](/guides/sandbox) guide shows how to keep live keys away from your own computer.
 
 ## 2. A plan for each user, and a list of handled events
 
@@ -124,7 +124,7 @@ export function billingRoutes(app: Express, pool: Pool, requireLogin: RequestHan
   });
 
   app.post("/webhooks/stripe", async (req, res) => {
-    if (!webhookSecret) {
+    if (!webhookSecret || webhookSecret === "whsec_...") {
       res.status(503).json({ error: "Webhooks are not configured" });
       return;
     }
@@ -225,7 +225,7 @@ def billing_router(connect, require_login, require_csrf) -> APIRouter:
         body: Annotated[bytes, Depends(raw_body)],
         stripe_signature: Annotated[str, Header()] = "",
     ):
-        if not webhook_secret:
+        if webhook_secret in ("", "whsec_..."):
             raise HTTPException(status_code=503, detail="Webhooks are not configured")
         try:
             event = client.construct_event(body, stripe_signature, webhook_secret)
@@ -355,7 +355,7 @@ type webhookAnswer struct {
 
 func stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	secret := os.Getenv("STRIPE_WEBHOOK_SECRET")
-	if secret == "" {
+	if secret == "" || secret == "whsec_..." {
 		writeError(w, http.StatusServiceUnavailable, "Webhooks are not configured")
 		return
 	}
@@ -658,6 +658,6 @@ curl -i -b cookies.txt -X POST http://localhost:3000/checkout -H "X-CSRF-Token: 
 
 You get `200` with a `url`. Open it and pay with the test card `4242 4242 4242 4242`, any future date and any CVC. Stripe then sends the browser to `/billing/done` (or `/billing` if you go back). Those are pages you still have to build, so a "not found" there does not mean the payment failed. The `listen` window shows the event, and `/billing/plan` says `pro`. With a key that Stripe does not know, the answer is `502` `{"error":"Could not reach the payment service"}`.
 
-When you deploy, add your public `/webhooks/stripe` URL as a webhook in the Dashboard, for `checkout.session.completed` and `checkout.session.async_payment_succeeded`, and use the secret it shows there.
+When you deploy, add your public `/webhooks/stripe` URL as a webhook in the Dashboard, for `checkout.session.completed` and `checkout.session.async_payment_succeeded`, and use the secret it shows there. Never deploy with a made-up or placeholder secret, only the Dashboard's.
 
 Before real users: refuse a second checkout for someone already on `pro`, and take the plan away when a subscription ends (store the session's `customer` id and handle `customer.subscription.deleted`).
