@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LessonMeta } from "@backstack/shared";
 import { getLesson, listLessons } from "./content";
-import { searchHref, searchLessons, toSearchItems, toTrackSearchItems, type SearchItem } from "./search";
+import { searchHref, searchLessons, toGuideSearchItems, toSearchItems, toTrackSearchItems, type SearchItem } from "./search";
 import { getTrackLesson, listTrackLessons } from "./tracks";
 import { trackKey } from "./trackCourse";
 import { buildSearchIndex, type SearchDoc } from "./searchIndex";
@@ -158,6 +158,11 @@ describe("track lessons in search", () => {
 
 describe("searchHref", () => {
   const base = { title: "t", summary: "s" };
+  it("links a guide straight to its page, signed out too", () => {
+    const [item] = toGuideSearchItems([{ slug: "requests", title: { en: "Requests" }, summary: "s", group: "basics", order: 1, related: [] }]);
+    expect(item).toEqual({ slug: "guide-requests", title: "Requests", summary: "s", href: "/guides/requests" });
+    expect(searchHref(item, true)).toBe("/guides/requests");
+  });
   it("sends signed-out visitors to sign in, keeping the track page as next", () => {
     const item = { ...base, slug: "track-04-x", href: "/learn/track/04-x" };
     expect(searchHref(item, true)).toBe("/login?next=%2Flearn%2Ftrack%2F04-x");

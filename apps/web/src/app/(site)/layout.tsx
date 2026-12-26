@@ -1,9 +1,10 @@
 import { ViewTransition } from "react";
 import { communityUrl } from "@/lib/community";
 import { listLessonsOrEmpty } from "@/lib/content";
+import { listGuidesOrEmpty } from "@/lib/guides";
 import { getLabPasses } from "@/lib/lab";
 import { getPrefs } from "@/lib/prefsServer";
-import { toSearchItems, toTrackSearchItems } from "@/lib/search";
+import { toGuideSearchItems, toSearchItems, toTrackSearchItems } from "@/lib/search";
 import { getProgress, getSession, getTrack } from "@/lib/session";
 import { listTrackLessonsOrEmpty } from "@/lib/tracks";
 import { AppShell } from "@/components/shell/AppShell";
@@ -12,12 +13,13 @@ import { PAGE_NAV } from "@/components/ui/Button";
 
 /** Every page except the home page: the top bar, the sidebar and the page area. */
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  // The lessons feed the search palette for everyone.
-  const [{ lang, theme, sidebarCollapsed }, session, lessons, allTrackLessons] = await Promise.all([
+  // The lessons and guides feed the search palette for everyone.
+  const [{ lang, theme, sidebarCollapsed }, session, lessons, allTrackLessons, guides] = await Promise.all([
     getPrefs(),
     getSession(),
     listLessonsOrEmpty(),
     listTrackLessonsOrEmpty(),
+    listGuidesOrEmpty(),
   ]);
   // Course progress only shows when signed in; skip the extra work otherwise.
   const signedIn = session.status === "signedIn";
@@ -31,7 +33,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       lang={lang}
       theme={theme}
       collapsed={sidebarCollapsed}
-      searchItems={[...toSearchItems(lessons), ...toTrackSearchItems(allTrackLessons)]}
+      searchItems={[...toSearchItems(lessons), ...toTrackSearchItems(allTrackLessons), ...toGuideSearchItems(guides)]}
       signedOut={session.status === "signedOut"}
       labPasses={labPasses}
       sidebar={<Sidebar lang={lang} session={session} progress={progress} lessons={lessons} track={track} trackLessons={trackLessons} community={communityUrl()} />}

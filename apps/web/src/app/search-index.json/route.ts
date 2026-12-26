@@ -1,4 +1,5 @@
 import { getLesson, listLessons } from "@/lib/content";
+import { getGuide, guideKey, listGuides } from "@/lib/guides";
 import { buildSearchIndex } from "@/lib/searchIndex";
 import { trackKey } from "@/lib/trackCourse";
 import { getTrackLesson, listTrackLessons } from "@/lib/tracks";
@@ -14,5 +15,9 @@ export async function GET() {
   const tracks = trackLessons
     .filter((l) => l !== null)
     .map((l) => ({ meta: { ...l.meta, slug: trackKey(l.meta.slug) }, source: l.source }));
-  return Response.json(buildSearchIndex([...lessons.filter((l) => l !== null), ...tracks]));
+  const guideMetas = await listGuides();
+  const guides = (await Promise.all(guideMetas.map((m) => getGuide(m.slug))))
+    .filter((g) => g !== null)
+    .map((g) => ({ meta: { slug: guideKey(g.meta.slug) }, source: g.source }));
+  return Response.json(buildSearchIndex([...lessons.filter((l) => l !== null), ...tracks, ...guides]));
 }
