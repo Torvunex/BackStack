@@ -92,6 +92,10 @@ describe("repo guides", () => {
     for (const slug of EXPECTED_GUIDES) expect(slugs).toContain(slug);
   });
 
+  it("has exactly the 15 guides, in group order", async () => {
+    expect((await listGuides()).map((g) => g.slug)).toEqual(EXPECTED_GUIDES);
+  });
+
   it("has no problems in any guide", async () => {
     for (const { slug } of await listGuides()) {
       expect({ slug, problems: await findGuideProblems((await getGuide(slug))!) }).toEqual({ slug, problems: [] });
