@@ -289,7 +289,7 @@ $ADMIN = (curl.exe -s -X POST http://localhost:3000/login -H "Content-Type: appl
 $MEMBER = (curl.exe -s -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@member.json" | ConvertFrom-Json).token
 ```
 
-In the same terminal:
+In the same terminal (on Windows PowerShell, type `curl.exe` instead of `curl`):
 
 ```bash
 curl -i http://localhost:3000/notes/1002 -H "Authorization: Bearer $MEMBER"
