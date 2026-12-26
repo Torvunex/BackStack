@@ -227,7 +227,7 @@ lsof -i :3000                   # macOS and Linux
 netstat -ano | findstr :3000    # Windows; the last column is the process id
 ```
 
-Stop that program, or start yours on another port with `PORT=3001`.
+Stop that program, or start yours on another port: put `PORT=3001` before the run command, or run `$env:PORT="3001"` first in PowerShell.
 
 ## 6. From a name to an answer
 

@@ -48,7 +48,7 @@ go mod init errors-demo
 
 ## 2. One handler for every error
 
-A route only says what went wrong. One place turns that into the answer. `/boom` fails on purpose, to stand in for a bug.
+A route only says what went wrong. One place turns that into the answer. `/boom` fails on purpose, to stand in for a bug. These routes read no body. A JSON body brings errors of its own (broken JSON, a missing field); the [status codes lesson](/learn/track/07-status-codes-and-errors) sends those through the same handler.
 
 <Code node>
 
