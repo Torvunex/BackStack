@@ -1,0 +1,663 @@
+---
+slug: "monetization"
+title:
+  en: "Monetization"
+summary: "Sell a subscription with Stripe Checkout, and change the user's plan only when a signed webhook says so."
+group: product
+order: 3
+related: ["track/24-calling-other-apis", "track/25-receiving-webhooks"]
+---
+
+Your app never sees a card number. It asks Stripe for a payment page, and Stripe calls your app back when the payment is done.
+
+| Step | Who |
+|---|---|
+| create a Checkout session, send back its URL | your server |
+| take the card | Stripe's page |
+| call `/webhooks/stripe` with a signed event | Stripe |
+| check the signature, set the plan | your server |
+
+Do not set the plan when the browser lands on the success page: anyone can type that address.
+
+## 1. Set up
+
+Start with the [Sessions](/guides/sessions) guide: its folder, server, `.env` and signed-in account. Add Stripe's library:
+
+<Code node>
+
+```bash
+npm install stripe@23.4.0
+```
+
+</Code>
+
+<Code python>
+
+```bash
+pip install stripe==17.2.0
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go get github.com/stripe/stripe-go/v87@v87.3.0
+```
+
+</Code>
+
+In the Stripe Dashboard, in test mode, copy your secret key, then create a product with a monthly price and copy the price id. Add these to `.env`, and keep it out of Git:
+
+```bash
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_PRICE_ID=price_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+APP_URL=http://localhost:3000
+```
+
+For now `whsec_...` can stay as it is: step 5 signs with whatever is there. The [Sandbox](/guides/sandbox) guide shows how to keep live keys away from your own computer.
+
+## 2. A plan for each user, and a list of handled events
+
+```sql
+alter table users add column if not exists plan text not null default 'free';
+
+create table if not exists processed_events (
+  id text primary key,
+  type text not null,
+  received_at timestamptz not null default now()
+);
+```
+
+## 3. Checkout and the webhook
+
+The server takes the user from the session and the price from `.env`. The webhook checks the signature on the raw body, then records the event id and changes the plan in one transaction. Stripe can send an event more than once: the second time, the id is already there and nothing changes.
+
+<Code node>
+
+```ts
+// billing.ts
+import express from "express";
+import type { Express, Request, RequestHandler } from "express";
+import type { Pool } from "pg";
+import Stripe from "stripe";
+
+type RawRequest = Request & { rawBody?: Buffer };
+
+// express.json, but it also keeps the exact bytes: the signature is over those.
+export const jsonWithRawBody = express.json({
+  verify: (req, _res, buf) => {
+    (req as RawRequest).rawBody = buf;
+  },
+});
+
+export function billingRoutes(app: Express, pool: Pool, requireLogin: RequestHandler, requireCsrf: RequestHandler) {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) throw new Error("Set STRIPE_SECRET_KEY");
+  const stripe = new Stripe(key);
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET ?? "";
+  const priceId = process.env.STRIPE_PRICE_ID ?? "";
+  const appUrl = process.env.APP_URL ?? "http://localhost:3000";
+
+  app.post("/checkout", requireLogin, requireCsrf, async (_req, res) => {
+    try {
+      // The server picks the price and the user. Nothing comes from the request body.
+      const session = await stripe.checkout.sessions.create({
+        mode: "subscription",
+        line_items: [{ price: priceId, quantity: 1 }],
+        client_reference_id: String(res.locals.user.id),
+        success_url: `${appUrl}/billing/done`,
+        cancel_url: `${appUrl}/billing`,
+      });
+      res.json({ url: session.url });
+    } catch (error) {
+      if (!(error instanceof Stripe.errors.StripeError)) throw error;
+      console.error(error.message);
+      res.status(502).json({ error: "Could not reach the payment service" });
+    }
+  });
+
+  app.get("/billing/plan", requireLogin, async (_req, res) => {
+    const result = await pool.query("select plan from users where id = $1", [res.locals.user.id]);
+    res.json(result.rows[0]);
+  });
+
+  app.post("/webhooks/stripe", async (req, res) => {
+    if (!webhookSecret) {
+      res.status(503).json({ error: "Webhooks are not configured" });
+      return;
+    }
+    let event: Stripe.Event;
+    try {
+      const { rawBody = "" } = req as RawRequest;
+      event = stripe.webhooks.constructEvent(rawBody, req.get("Stripe-Signature") ?? "", webhookSecret);
+    } catch (error) {
+      if (!(error instanceof Stripe.errors.StripeSignatureVerificationError)) throw error;
+      res.status(401).json({ error: "Invalid signature" });
+      return;
+    }
+
+    // One transaction: the event is marked as handled only if the plan change is saved too.
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      const first = await client.query(
+        "insert into processed_events (id, type) values ($1, $2) on conflict (id) do nothing returning id",
+        [event.id, event.type],
+      );
+      if (
+        first.rows.length > 0 &&
+        (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded")
+      ) {
+        const session = event.data.object;
+        const userId = session.client_reference_id ?? "";
+        // Some bank payments complete as "unpaid" and succeed days later.
+        if (session.mode === "subscription" && session.payment_status !== "unpaid" && /^[0-9]{1,9}$/.test(userId)) {
+          await client.query("update users set plan = 'pro' where id = $1", [userId]);
+        }
+      }
+      await client.query("commit");
+      res.json({ received: true, duplicate: first.rows.length === 0 });
+    } catch (error) {
+      await client.query("rollback");
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+}
+```
+
+</Code>
+
+<Code python>
+
+```python
+# billing.py
+import os
+import re
+from typing import Annotated
+
+import stripe
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+
+UPGRADES = ("checkout.session.completed", "checkout.session.async_payment_succeeded")
+
+
+# The exact bytes: the signature is over those.
+async def raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
+def billing_router(connect, require_login, require_csrf) -> APIRouter:
+    client = stripe.StripeClient(os.environ["STRIPE_SECRET_KEY"])
+    webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+    price_id = os.environ.get("STRIPE_PRICE_ID", "")
+    app_url = os.environ.get("APP_URL", "http://localhost:3000")
+    router = APIRouter()
+
+    @router.post("/checkout")
+    def checkout(user: Annotated[dict, Depends(require_csrf)]):
+        try:
+            # The server picks the price and the user. Nothing comes from the request body.
+            session = client.v1.checkout.sessions.create(
+                params={
+                    "mode": "subscription",
+                    "line_items": [{"price": price_id, "quantity": 1}],
+                    "client_reference_id": str(user["id"]),
+                    "success_url": f"{app_url}/billing/done",
+                    "cancel_url": f"{app_url}/billing",
+                }
+            )
+        except stripe.StripeError as error:
+            print(error, flush=True)
+            raise HTTPException(status_code=502, detail="Could not reach the payment service")
+        return {"url": session.url}
+
+    @router.get("/billing/plan")
+    def read_plan(user: Annotated[dict, Depends(require_login)]):
+        with connect() as conn:
+            return conn.execute("select plan from users where id = %s", (user["id"],)).fetchone()
+
+    @router.post("/webhooks/stripe")
+    def stripe_webhook(
+        body: Annotated[bytes, Depends(raw_body)],
+        stripe_signature: Annotated[str, Header()] = "",
+    ):
+        if not webhook_secret:
+            raise HTTPException(status_code=503, detail="Webhooks are not configured")
+        try:
+            event = client.construct_event(body, stripe_signature, webhook_secret)
+        except stripe.SignatureVerificationError:
+            raise HTTPException(status_code=401, detail="Invalid signature")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid request body")
+
+        # One transaction (the `with` block): the event is marked as handled only if the plan change is saved too.
+        with connect() as conn:
+            first = conn.execute(
+                "insert into processed_events (id, type) values (%s, %s) on conflict (id) do nothing returning id",
+                (event.id, event.type),
+            ).fetchone()
+            if first and event.type in UPGRADES:
+                session = event.data.object.to_dict()
+                user_id = session.get("client_reference_id") or ""
+                # Some bank payments complete as "unpaid" and succeed days later.
+                if (
+                    session.get("mode") == "subscription"
+                    and session.get("payment_status") != "unpaid"
+                    and re.fullmatch("[0-9]{1,9}", user_id)
+                ):
+                    conn.execute("update users set plan = 'pro' where id = %s", (int(user_id),))
+        return {"received": True, "duplicate": first is None}
+
+    return router
+```
+
+</Code>
+
+<Code go>
+
+```go
+// billing.go
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"regexp"
+
+	"github.com/stripe/stripe-go/v87"
+	"github.com/stripe/stripe-go/v87/webhook"
+)
+
+var userIDPattern = regexp.MustCompile(`^[0-9]{1,9}$`)
+
+func env(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// addBillingRoutes is called from main, after .env is loaded.
+func addBillingRoutes(mux *http.ServeMux) {
+	key := os.Getenv("STRIPE_SECRET_KEY")
+	if key == "" {
+		log.Fatal("Set STRIPE_SECRET_KEY")
+	}
+	client := stripe.NewClient(key)
+	mux.HandleFunc("POST /checkout", requireLogin(requireCsrf(checkout(client))))
+	mux.HandleFunc("GET /billing/plan", requireLogin(readPlan))
+	mux.HandleFunc("POST /webhooks/stripe", stripeWebhook)
+}
+
+func checkout(client *stripe.Client) signedIn {
+	return func(w http.ResponseWriter, r *http.Request, email, _ string) {
+		var userID string
+		err := pool.QueryRow(r.Context(), "select id::text from users where email = $1", email).Scan(&userID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		appURL := env("APP_URL", "http://localhost:3000")
+		// The server picks the price and the user. Nothing comes from the request body.
+		session, err := client.V1CheckoutSessions.Create(r.Context(), &stripe.CheckoutSessionCreateParams{
+			Mode: stripe.String("subscription"),
+			LineItems: []*stripe.CheckoutSessionCreateLineItemParams{
+				{Price: stripe.String(os.Getenv("STRIPE_PRICE_ID")), Quantity: stripe.Int64(1)},
+			},
+			ClientReferenceID: stripe.String(userID),
+			SuccessURL:        stripe.String(appURL + "/billing/done"),
+			CancelURL:         stripe.String(appURL + "/billing"),
+		})
+		if err != nil {
+			log.Println(err)
+			writeError(w, http.StatusBadGateway, "Could not reach the payment service")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"url": session.URL})
+	}
+}
+
+func readPlan(w http.ResponseWriter, r *http.Request, email, _ string) {
+	var plan string
+	err := pool.QueryRow(r.Context(), "select plan from users where email = $1", email).Scan(&plan)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"plan": plan})
+}
+
+// stripeEvent holds the parts of an event this server reads.
+type stripeEvent struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	Data struct {
+		Object struct {
+			Mode              string `json:"mode"`
+			PaymentStatus     string `json:"payment_status"`
+			ClientReferenceID string `json:"client_reference_id"`
+		} `json:"object"`
+	} `json:"data"`
+}
+
+// webhookAnswer is a struct, so the fields keep this order.
+type webhookAnswer struct {
+	Received  bool `json:"received"`
+	Duplicate bool `json:"duplicate"`
+}
+
+func stripeWebhook(w http.ResponseWriter, r *http.Request) {
+	secret := os.Getenv("STRIPE_WEBHOOK_SECRET")
+	if secret == "" {
+		writeError(w, http.StatusServiceUnavailable, "Webhooks are not configured")
+		return
+	}
+	// The exact bytes: the signature is over those.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 100_000))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	// Checks the signature and that it is at most five minutes old.
+	if webhook.ValidatePayload(body, r.Header.Get("Stripe-Signature"), secret) != nil {
+		writeError(w, http.StatusUnauthorized, "Invalid signature")
+		return
+	}
+	var event stripeEvent
+	if json.Unmarshal(body, &event) != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	// One transaction: the event is marked as handled only if the plan change is saved too.
+	tx, err := pool.Begin(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context()) // does nothing after a commit
+	tag, err := tx.Exec(r.Context(),
+		"insert into processed_events (id, type) values ($1, $2) on conflict (id) do nothing",
+		event.ID, event.Type)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	first := tag.RowsAffected() == 1
+	session := event.Data.Object
+	// Some bank payments complete as "unpaid" and succeed days later.
+	if first && (event.Type == "checkout.session.completed" || event.Type == "checkout.session.async_payment_succeeded") &&
+		session.Mode == "subscription" && session.PaymentStatus != "unpaid" && userIDPattern.MatchString(session.ClientReferenceID) {
+		_, err = tx.Exec(r.Context(), "update users set plan = 'pro' where id = $1::int", session.ClientReferenceID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, webhookAnswer{true, !first})
+}
+```
+
+</Code>
+
+## 4. Connect it to the server
+
+<Code node>
+
+In `server.ts`, add the import, then replace the `app.use(express.json());` line:
+
+```ts
+// server.ts: with the other imports
+import { billingRoutes, jsonWithRawBody } from "./billing";
+```
+
+```ts
+// server.ts: instead of app.use(express.json());
+app.use(jsonWithRawBody);
+billingRoutes(app, pool, requireLogin, requireCsrf);
+```
+
+</Code>
+
+<Code python>
+
+In `main.py`, add the import, and add the router above the `if __name__` line:
+
+```python
+# main.py: with the other imports
+from billing import billing_router
+```
+
+```python
+# main.py: above if __name__ == "__main__":
+app.include_router(billing_router(connect, require_login, require_csrf))
+```
+
+</Code>
+
+<Code go>
+
+In `main.go`, add one line in `main`, after the `/logout` route:
+
+```go
+// main.go: in main
+addBillingRoutes(mux)
+```
+
+</Code>
+
+Run the server:
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 5. Check it without a Stripe account
+
+To play Stripe, sign an event yourself. Stripe's `Stripe-Signature` header holds a time and an HMAC-SHA256 of `time.body`, made with your webhook secret. A signature older than five minutes is refused.
+
+<Code node>
+
+```ts
+// sign.ts
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const time = Math.floor(Date.now() / 1000);
+const hex = createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET ?? "")
+  .update(`${time}.`)
+  .update(readFileSync(process.argv[2]!))
+  .digest("hex");
+console.log(`t=${time},v1=${hex}`);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# sign.py
+import hashlib
+import hmac
+import os
+import sys
+import time
+
+from dotenv import load_dotenv
+
+load_dotenv()
+now = int(time.time())
+with open(sys.argv[1], "rb") as file:
+    payload = f"{now}.".encode() + file.read()
+secret = os.environ["STRIPE_WEBHOOK_SECRET"].encode()
+print(f"t={now},v1={hmac.new(secret, payload, hashlib.sha256).hexdigest()}")
+```
+
+</Code>
+
+<Code go>
+
+```go
+// sign/main.go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	godotenv.Load()
+	body, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	now := time.Now().Unix()
+	mac := hmac.New(sha256.New, []byte(os.Getenv("STRIPE_WEBHOOK_SECRET")))
+	fmt.Fprintf(mac, "%d.", now)
+	mac.Write(body)
+	fmt.Printf("t=%d,v1=%x\n", now, mac.Sum(nil))
+}
+```
+
+It gets its own folder, because one Go program has one `main`.
+
+</Code>
+
+In your editor, make `event.json`. The `client_reference_id` is your account's id in the `users` table (`1` if it was the first):
+
+```json
+{"id":"evt_1","object":"event","type":"checkout.session.completed","data":{"object":{"object":"checkout.session","mode":"subscription","payment_status":"paid","client_reference_id":"1"}}}
+```
+
+In a second terminal (on Windows PowerShell, type `curl.exe` instead of `curl`; keep the quotes around `@`), sign in with the `login.json` from [Authentication](/guides/authentication) and read the plan:
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@login.json"
+curl -i -b cookies.txt http://localhost:3000/billing/plan
+```
+
+The plan is `200` `{"plan":"free"}`. Now sign the event and send exactly those bytes:
+
+<Code node>
+
+```bash
+SIG=$(npx tsx --env-file=.env sign.ts event.json)
+curl -i -X POST http://localhost:3000/webhooks/stripe -H "Content-Type: application/json" -H "Stripe-Signature: $SIG" --data-binary "@event.json"
+```
+
+PowerShell:
+
+```powershell
+$sig = npx tsx --env-file=.env sign.ts event.json
+curl.exe -i -X POST http://localhost:3000/webhooks/stripe -H "Content-Type: application/json" -H "Stripe-Signature: $sig" --data-binary "@event.json"
+```
+
+</Code>
+
+<Code python>
+
+```bash
+SIG=$(python sign.py event.json)
+curl -i -X POST http://localhost:3000/webhooks/stripe -H "Content-Type: application/json" -H "Stripe-Signature: $SIG" --data-binary "@event.json"
+```
+
+PowerShell:
+
+```powershell
+$sig = python sign.py event.json
+curl.exe -i -X POST http://localhost:3000/webhooks/stripe -H "Content-Type: application/json" -H "Stripe-Signature: $sig" --data-binary "@event.json"
+```
+
+</Code>
+
+<Code go>
+
+```bash
+SIG=$(go run ./sign event.json)
+curl -i -X POST http://localhost:3000/webhooks/stripe -H "Content-Type: application/json" -H "Stripe-Signature: $SIG" --data-binary "@event.json"
+```
+
+PowerShell:
+
+```powershell
+$sig = go run ./sign event.json
+curl.exe -i -X POST http://localhost:3000/webhooks/stripe -H "Content-Type: application/json" -H "Stripe-Signature: $sig" --data-binary "@event.json"
+```
+
+</Code>
+
+You get `200` `{"received":true,"duplicate":false}`. Run the same two commands again: `200` `{"received":true,"duplicate":true}`. Then try a made-up signature, and read the plan again:
+
+```bash
+curl -i -X POST http://localhost:3000/webhooks/stripe -H "Content-Type: application/json" -H "Stripe-Signature: t=1,v1=00" --data-binary "@event.json"
+curl -i -b cookies.txt http://localhost:3000/billing/plan
+```
+
+In order:
+
+- `401` `{"error":"Invalid signature"}`
+- `200` `{"plan":"pro"}`
+
+## 6. Pay with a test card
+
+Step 5 already made you `pro`, so first put your account back, in your database's SQL editor (use your account's id):
+
+```sql
+update users set plan = 'free' where id = 1;
+```
+
+This needs your real test key and price id in `.env`, and the [Stripe CLI](https://docs.stripe.com/stripe-cli). It forwards Stripe's events to your computer and prints a `whsec_...` secret:
+
+```bash
+stripe listen --forward-to localhost:3000/webhooks/stripe
+```
+
+Put that secret in `.env` and restart the server. Then ask for a payment page, with the `csrf` value that sign-in answered:
+
+```bash
+curl -i -b cookies.txt -X POST http://localhost:3000/checkout -H "X-CSRF-Token: PASTE_CSRF_HERE"
+```
+
+You get `200` with a `url`. Open it and pay with the test card `4242 4242 4242 4242`, any future date and any CVC. Stripe then sends the browser to `/billing/done` (or `/billing` if you go back). Those are pages you still have to build, so a "not found" there does not mean the payment failed. The `listen` window shows the event, and `/billing/plan` says `pro`. With a key that Stripe does not know, the answer is `502` `{"error":"Could not reach the payment service"}`.
+
+When you deploy, add your public `/webhooks/stripe` URL as a webhook in the Dashboard, for `checkout.session.completed` and `checkout.session.async_payment_succeeded`, and use the secret it shows there.
+
+Before real users: refuse a second checkout for someone already on `pro`, and take the plan away when a subscription ends (store the session's `customer` id and handle `customer.subscription.deleted`).
