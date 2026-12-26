@@ -638,6 +638,12 @@ In order:
 
 ## 6. Pay with a test card
 
+Step 5 already made you `pro`, so first put your account back, in your database's SQL editor (use your account's id):
+
+```sql
+update users set plan = 'free' where id = 1;
+```
+
 This needs your real test key and price id in `.env`, and the [Stripe CLI](https://docs.stripe.com/stripe-cli). It forwards Stripe's events to your computer and prints a `whsec_...` secret:
 
 ```bash
@@ -650,7 +656,7 @@ Put that secret in `.env` and restart the server. Then ask for a payment page, w
 curl -i -b cookies.txt -X POST http://localhost:3000/checkout -H "X-CSRF-Token: PASTE_CSRF_HERE"
 ```
 
-You get `200` with a `url`. Open it and pay with the test card `4242 4242 4242 4242`, any future date and any CVC. The `listen` window shows the event, and `/billing/plan` says `pro`. With a key that Stripe does not know, the answer is `502` `{"error":"Could not reach the payment service"}`.
+You get `200` with a `url`. Open it and pay with the test card `4242 4242 4242 4242`, any future date and any CVC. Stripe then sends the browser to `/billing/done` (or `/billing` if you go back). Those are pages you still have to build, so a "not found" there does not mean the payment failed. The `listen` window shows the event, and `/billing/plan` says `pro`. With a key that Stripe does not know, the answer is `502` `{"error":"Could not reach the payment service"}`.
 
 When you deploy, add your public `/webhooks/stripe` URL as a webhook in the Dashboard, for `checkout.session.completed` and `checkout.session.async_payment_succeeded`, and use the secret it shows there.
 

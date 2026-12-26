@@ -10,9 +10,40 @@ related: ["track/24-calling-other-apis"]
 
 Money is a whole number of the smallest unit: `1999` is 19.99 dollars. Never store or add money as a decimal fraction, because `0.1 + 0.2` is not exactly `0.3`. Store the currency next to the amount. Some currencies, such as the Japanese yen, have no smaller unit, so `1999` yen is 1999.
 
-## 1. The fee on one payment
+## 1. Set up
 
-A card fee is usually a percentage plus a fixed amount, and it differs by country, card and currency: **check Stripe's pricing page for your country**. The numbers below are made up. Put yours in the environment:
+Use your [Monetization](/guides/monetization) folder and go to step 2, or start a new one:
+
+<Code node>
+
+```bash
+npm init -y
+npm install -D tsx
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init fees-demo
+```
+
+</Code>
+
+## 2. The fee on one payment
+
+A card fee is usually a percentage plus a fixed amount, and it differs by country, card and currency: **check Stripe's pricing page for your country**. The numbers below are made up. The program reads yours from the environment, not from `.env`:
 
 | Setting | Meaning | Example |
 |---|---|---|
@@ -121,7 +152,7 @@ It gets its own folder, `fees/`, because one Go program has one `main`.
 
 </Code>
 
-## 2. Run it
+## 3. Run it
 
 <Code node>
 
@@ -155,9 +186,40 @@ With the example settings you get:
 - `price 19.99, fee 0.70, you get 19.29`
 - `price 5.00, fee 0.33, you get 4.67`
 
+To try your own numbers (`$env:` stays set in that PowerShell window):
+
+<Code node>
+
+```bash
+FEE_BPS=290 FEE_FIXED=30 npx tsx fees.ts 1999
+# PowerShell: $env:FEE_BPS="290"; $env:FEE_FIXED="30"; npx tsx fees.ts 1999
+```
+
+</Code>
+
+<Code python>
+
+```bash
+FEE_BPS=290 FEE_FIXED=30 python fees.py 1999
+# PowerShell: $env:FEE_BPS="290"; $env:FEE_FIXED="30"; python fees.py 1999
+```
+
+</Code>
+
+<Code go>
+
+```bash
+FEE_BPS=290 FEE_FIXED=30 go run ./fees 1999
+# PowerShell: $env:FEE_BPS="290"; $env:FEE_FIXED="30"; go run ./fees 1999
+```
+
+</Code>
+
+With those, `1999` gives `price 19.99, fee 0.88, you get 19.11`.
+
 This is an estimate to show while someone picks a price. The fee Stripe actually took is on each payment in the Dashboard, and in the payment's balance transaction in the API. Use that one in your records.
 
-## 3. Tax
+## 4. Tax
 
 Stripe Tax is a setting. Turn it on in the Stripe Dashboard and follow its steps (your address and where you are registered to collect tax). Then tell the Checkout session from [Monetization](/guides/monetization) to use it, with `STRIPE_TAX=true` in `.env`:
 
