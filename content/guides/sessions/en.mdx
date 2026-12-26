@@ -1,0 +1,534 @@
+---
+slug: "sessions"
+title:
+  en: "Sessions"
+summary: "Keep people signed in with a server-side session and a safe cookie, and sign them out for real."
+group: users
+order: 2
+related: ["foundation/08-authentication-and-sessions", "track/11-sign-in-and-protecting-routes", "track/17-password-reset-and-change", "track/34-security-hardening"]
+---
+
+After sign-in the server makes a random token, keeps only its hash in a `sessions` table, and sends the token back in a cookie named `session`.
+
+| Cookie setting | What it does |
+|---|---|
+| `HttpOnly` | page scripts cannot read it |
+| `Secure` | it travels over HTTPS only |
+| `SameSite=Lax` | other sites' background requests and forms do not send it |
+| `Max-Age` | the browser drops it after 30 days |
+
+Some browsers, Safari for one, drop a `Secure` cookie from plain `http://localhost`. There, and only on your own computer, put `COOKIE_SECURE=false` in `.env`.
+
+A cookie suits a website, because the browser sends it by itself. Apps and scripts usually send the same kind of token in an `Authorization` header, as [sign-in and protecting routes](/learn/track/11-sign-in-and-protecting-routes) does.
+
+## 1. Set up
+
+Start with the [Authentication](/guides/authentication) guide: its folder, its `.env` and one signed-up account (`member@example.com`). Nothing new to install. Add the `sessions` table to `schema.sql` and run it:
+
+```sql
+create table if not exists sessions (
+  token_hash text primary key,
+  user_id integer not null references users (id) on delete cascade,
+  expires_at timestamptz not null
+);
+```
+
+## 2. Sign in, stay signed in, sign out
+
+This server replaces that guide's server. A cookie is sent by the browser on its own, so a route that changes data also asks for a second value in a header, the CSRF token. Another site cannot read it. The server derives it from the session token, so there is nothing more to store.
+
+Sign-out deletes the row, so the token stops working even if someone copied it.
+
+<Code node>
+
+```ts
+// server.ts
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import argon2 from "argon2";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { Pool } from "pg";
+import { z } from "zod";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const port = Number(process.env.PORT ?? 3000);
+const dummyHash = argon2.hash("no account has this password");
+
+// Set COOKIE_SECURE=false only on your own computer, if your browser needs it.
+const cookie = {
+  httpOnly: true,
+  secure: process.env.COOKIE_SECURE !== "false",
+  sameSite: "lax",
+} as const;
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const csrfFor = (token: string) => sha256(`csrf:${token}`);
+
+const loginBody = z.object({
+  email: z.string().trim().toLowerCase().max(254),
+  password: z.string().min(1).max(200),
+});
+
+async function requireLogin(req: Request, res: Response, next: NextFunction) {
+  const token = /(?:^|;\s*)session=([0-9a-f]{64})/.exec(req.get("Cookie") ?? "")?.[1] ?? "";
+  const result = await pool.query(
+    `select u.id, u.email from sessions s join users u on u.id = s.user_id
+     where s.token_hash = $1 and s.expires_at > now()`,
+    [sha256(token)],
+  );
+  if (token === "" || result.rows.length === 0) {
+    res.status(401).json({ error: "Missing or invalid token" });
+    return;
+  }
+  res.locals.user = result.rows[0];
+  res.locals.token = token;
+  next();
+}
+
+// For routes that change data. It goes after requireLogin.
+function requireCsrf(req: Request, res: Response, next: NextFunction) {
+  const sent = Buffer.from(req.get("X-CSRF-Token") ?? "");
+  const expected = Buffer.from(csrfFor(res.locals.token));
+  if (sent.length !== expected.length || !timingSafeEqual(sent, expected)) {
+    res.status(403).json({ error: "Missing or invalid CSRF token" });
+    return;
+  }
+  next();
+}
+
+const app = express();
+app.use(express.json());
+
+app.post("/login", async (req, res) => {
+  const body = loginBody.parse(req.body);
+  const result = await pool.query("select id, email, password_hash from users where email = $1", [body.email]);
+  const user = result.rows[0];
+  const matches = await argon2.verify(user ? user.password_hash : await dummyHash, body.password);
+  if (!user || !matches) {
+    res.status(401).json({ error: "Wrong email or password" });
+    return;
+  }
+  const token = randomBytes(32).toString("hex");
+  await pool.query(
+    "insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '30 days')",
+    [sha256(token), user.id],
+  );
+  res.cookie("session", token, { ...cookie, maxAge: 30 * 24 * 60 * 60 * 1000 }); // milliseconds
+  res.json({ email: user.email, csrf: csrfFor(token) });
+});
+
+app.get("/me", requireLogin, (_req, res) => {
+  const { email } = res.locals.user;
+  res.json({ email, csrf: csrfFor(res.locals.token) });
+});
+
+app.post("/logout", requireLogin, requireCsrf, async (_req, res) => {
+  await pool.query("delete from sessions where token_hash = $1", [sha256(res.locals.token)]);
+  res.clearCookie("session", cookie).status(204).end();
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof z.ZodError || (error instanceof Error && "type" in error)) {
+    res.status(400).json({ error: "Invalid request body" });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import hashlib
+import hmac
+import os
+import secrets
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from dotenv import load_dotenv
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+from pydantic import BaseModel, StringConstraints
+
+load_dotenv()
+DATABASE_URL = os.environ["DATABASE_URL"]
+# Set COOKIE_SECURE=false only on your own computer, if your browser needs it.
+COOKIE = {"httponly": True, "secure": os.environ.get("COOKIE_SECURE") != "false", "samesite": "lax"}
+
+app = FastAPI()
+hasher = PasswordHasher()
+DUMMY_HASH = hasher.hash("no account has this password")
+
+
+class LoginBody(BaseModel):
+    email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254)]
+    password: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+def connect():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def csrf_for(token: str) -> str:
+    return sha256(f"csrf:{token}")
+
+
+def require_login(session: Annotated[str, Cookie()] = "") -> dict:
+    with connect() as conn:
+        user = conn.execute(
+            """select u.id, u.email from sessions s join users u on u.id = s.user_id
+               where s.token_hash = %s and s.expires_at > now()""",
+            (sha256(session),),
+        ).fetchone()
+    if session == "" or user is None:
+        raise HTTPException(status_code=401, detail="Missing or invalid token")
+    return {**user, "token": session}
+
+
+# For routes that change data. It signs the user in first.
+def require_csrf(
+    user: Annotated[dict, Depends(require_login)],
+    x_csrf_token: Annotated[str, Header()] = "",
+) -> dict:
+    if not hmac.compare_digest(x_csrf_token.encode(), csrf_for(user["token"]).encode()):
+        raise HTTPException(status_code=403, detail="Missing or invalid CSRF token")
+    return user
+
+
+@app.exception_handler(HTTPException)
+async def handle_http_error(_request: Request, error: HTTPException):
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_bad_body(_request: Request, _error: RequestValidationError):
+    return JSONResponse(status_code=400, content={"error": "Invalid request body"})
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+@app.post("/login")
+def login(body: LoginBody, response: Response):
+    with connect() as conn:
+        user = conn.execute("select id, email, password_hash from users where email = %s", (body.email,)).fetchone()
+    try:
+        hasher.verify(user["password_hash"] if user else DUMMY_HASH, body.password)
+        matches = True
+    except VerifyMismatchError:
+        matches = False
+    if user is None or not matches:
+        raise HTTPException(status_code=401, detail="Wrong email or password")
+    token = secrets.token_hex(32)
+    with connect() as conn:
+        conn.execute(
+            "insert into sessions (token_hash, user_id, expires_at) values (%s, %s, now() + interval '30 days')",
+            (sha256(token), user["id"]),
+        )
+    response.set_cookie("session", token, max_age=30 * 24 * 60 * 60, **COOKIE)  # seconds
+    return {"email": user["email"], "csrf": csrf_for(token)}
+
+
+@app.get("/me")
+def me(user: Annotated[dict, Depends(require_login)]):
+    return {"email": user["email"], "csrf": csrf_for(user["token"])}
+
+
+@app.post("/logout", status_code=204)
+def logout(response: Response, user: Annotated[dict, Depends(require_csrf)]):
+    with connect() as conn:
+        conn.execute("delete from sessions where token_hash = %s", (sha256(user["token"]),))
+    response.delete_cookie("session", **COOKIE)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/alexedwards/argon2id"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+const maxAge = 30 * 24 * 60 * 60 // seconds
+
+var (
+	pool      *pgxpool.Pool
+	dummyHash string
+)
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Println(err) // the details stay in your log
+	writeError(w, http.StatusInternalServerError, "Internal Server Error")
+}
+
+func hash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+func csrfFor(token string) string { return hash("csrf:" + token) }
+
+// session is what sign-in and /me answer with.
+type session struct {
+	Email string `json:"email"`
+	CSRF  string `json:"csrf"`
+}
+
+func sessionCookie(value string, age int) *http.Cookie {
+	return &http.Cookie{
+		Name:     "session",
+		Value:    value,
+		Path:     "/",
+		MaxAge:   age,
+		HttpOnly: true,
+		// Set COOKIE_SECURE=false only on your own computer, if your browser needs it.
+		Secure:   os.Getenv("COOKIE_SECURE") != "false",
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+// signedIn is a handler that needs a signed-in user.
+type signedIn func(w http.ResponseWriter, r *http.Request, email, token string)
+
+func requireLogin(next signedIn) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := ""
+		if c, err := r.Cookie("session"); err == nil {
+			token = c.Value
+		}
+		var email string
+		err := pool.QueryRow(r.Context(),
+			`select u.email from sessions s join users u on u.id = s.user_id
+			 where s.token_hash = $1 and s.expires_at > now()`, hash(token),
+		).Scan(&email)
+		if errors.Is(err, pgx.ErrNoRows) || token == "" {
+			writeError(w, http.StatusUnauthorized, "Missing or invalid token")
+			return
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		next(w, r, email, token)
+	}
+}
+
+// requireCsrf is for routes that change data.
+func requireCsrf(next signedIn) signedIn {
+	return func(w http.ResponseWriter, r *http.Request, email, token string) {
+		sent := []byte(r.Header.Get("X-CSRF-Token"))
+		if subtle.ConstantTimeCompare(sent, []byte(csrfFor(token))) != 1 {
+			writeError(w, http.StatusForbidden, "Missing or invalid CSRF token")
+			return
+		}
+		next(w, r, email, token)
+	}
+}
+
+func login(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 100_000))
+	if kind != "application/json" || err != nil || json.Unmarshal(data, &body) != nil ||
+		body.Email == "" || body.Password == "" || utf8.RuneCountInString(body.Password) > 200 {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	var id int
+	var email string
+	stored := dummyHash
+	err = pool.QueryRow(r.Context(),
+		"select id, email, password_hash from users where email = $1",
+		strings.ToLower(strings.TrimSpace(body.Email)),
+	).Scan(&id, &email, &stored)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		serverError(w, err)
+		return
+	}
+	known := err == nil
+	matches, err := argon2id.ComparePasswordAndHash(body.Password, stored)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !known || !matches {
+		writeError(w, http.StatusUnauthorized, "Wrong email or password")
+		return
+	}
+
+	random := make([]byte, 32)
+	rand.Read(random)
+	token := hex.EncodeToString(random)
+	_, err = pool.Exec(r.Context(),
+		"insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '30 days')",
+		hash(token), id,
+	)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	http.SetCookie(w, sessionCookie(token, maxAge))
+	writeJSON(w, http.StatusOK, session{email, csrfFor(token)})
+}
+
+func me(w http.ResponseWriter, r *http.Request, email, token string) {
+	writeJSON(w, http.StatusOK, session{email, csrfFor(token)})
+}
+
+func logout(w http.ResponseWriter, r *http.Request, email, token string) {
+	if _, err := pool.Exec(r.Context(), "delete from sessions where token_hash = $1", hash(token)); err != nil {
+		serverError(w, err)
+		return
+	}
+	http.SetCookie(w, sessionCookie("", -1)) // a negative MaxAge removes it
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func main() {
+	godotenv.Load()
+	var err error
+	pool, err = pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	dummyHash, err = argon2id.CreateHash("no account has this password", argon2id.DefaultParams)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login", login)
+	mux.HandleFunc("GET /me", requireLogin(me))
+	mux.HandleFunc("POST /logout", requireLogin(requireCsrf(logout)))
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 3. Run it
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 4. Check it
+
+`login.json` is the one from the Authentication guide. In a second terminal (on Windows PowerShell, type `curl.exe`), `-c` saves the cookie to a file and `-b` sends it back:
+
+```bash
+curl -i -c jar.txt -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@login.json"
+curl -i -b jar.txt http://localhost:3000/me
+curl -i -b jar.txt -X POST http://localhost:3000/logout
+```
+
+In order:
+
+- `200` `{"email":"member@example.com","csrf":"..."}`, with a `Set-Cookie: session=...` header that has `HttpOnly`, `Secure`, `SameSite` and `Max-Age`
+- `200` with the same body
+- `403` `{"error":"Missing or invalid CSRF token"}`
+
+Now sign out properly. Put your `csrf` value in place of `PASTE_CSRF`:
+
+```bash
+curl -i -b jar.txt -X POST http://localhost:3000/logout -H "X-CSRF-Token: PASTE_CSRF"
+curl -i -b jar.txt http://localhost:3000/me
+```
+
+You get `204`, then `401` `{"error":"Missing or invalid token"}`. The file still holds the old cookie, but the session is gone from the server.
+
+To see expiry, sign in again, then run this in your SQL editor and call `/me`: it answers `401`.
+
+```sql
+update sessions set expires_at = now() - interval '1 minute';
+```
+
+Delete old rows now and then with `delete from sessions where expires_at < now();`. When someone resets or changes their password, delete their sessions too, as [password reset and change](/learn/track/17-password-reset-and-change) does.

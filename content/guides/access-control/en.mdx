@@ -1,0 +1,380 @@
+---
+slug: "access-control"
+title:
+  en: "Access control"
+summary: "Check who owns a row inside the query, answer 404 for someone else's, and keep 403 for a missing role."
+group: users
+order: 4
+related: ["track/15-roles-and-access-control", "track/11-sign-in-and-protecting-routes"]
+---
+
+Two different questions, two different answers:
+
+| Check | Question | When it fails |
+|---|---|---|
+| role | may this kind of user do this? | `403` |
+| ownership | is this row theirs? | `404`, as if it did not exist |
+
+`403` for someone else's note would confirm that the note exists. An admin address is no secret, so `403` is honest there.
+
+## 1. Set up
+
+Start with the [Roles](/guides/roles) guide: its folder, `.env`, `schema.sql` and `demo.sql`. Nothing new to install. Add a `notes` table and one note for each demo user:
+
+```sql
+create table if not exists notes (
+  id serial primary key,
+  user_id integer not null references users (id) on delete cascade,
+  text text not null
+);
+
+insert into notes (id, user_id, text)
+select demo.id, users.id, demo.text
+from (values (1001, 'admin@example.com', 'Admin note'), (1002, 'member@example.com', 'Member note')) as demo (id, email, text)
+join users on users.email = demo.email
+on conflict (id) do nothing;
+```
+
+## 2. Put the owner in the query
+
+This server replaces that guide's server. `where id = ... and user_id = ...` answers "does it exist" and "is it theirs" in one step, so a route cannot forget the second. Put the same `user_id` condition on every `update` and `delete`. The user id comes from the session, never from the request.
+
+The admin route reads every note, so it has a role check instead.
+
+<Code node>
+
+```ts
+// server.ts
+import { createHash } from "node:crypto";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { Pool } from "pg";
+
+type User = { id: number; role: "user" | "admin" };
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const port = Number(process.env.PORT ?? 3000);
+
+async function requireLogin(req: Request, res: Response, next: NextFunction) {
+  const header = req.get("Authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+  const result = await pool.query<User>(
+    `select u.id, u.role from sessions s join users u on u.id = s.user_id
+     where s.token_hash = $1 and s.expires_at > now()`,
+    [createHash("sha256").update(token).digest("hex")],
+  );
+  if (token === "" || result.rows.length === 0) {
+    res.status(401).json({ error: "Missing or invalid token" });
+    return;
+  }
+  res.locals.user = result.rows[0];
+  next();
+}
+
+const app = express();
+
+app.get("/notes/:id", requireLogin, async (req, res) => {
+  const text = String(req.params.id);
+  const id = Number(text);
+  if (!/^[0-9]+$/.test(text) || id < 1 || id > 2147483647) {
+    res.status(400).json({ error: "id must be a whole number from 1 to 2147483647" });
+    return;
+  }
+  const result = await pool.query(
+    "select id, text from notes where id = $1 and user_id = $2",
+    [id, res.locals.user.id],
+  );
+  if (result.rows.length === 0) {
+    res.status(404).json({ error: "Note not found" });
+    return;
+  }
+  res.json(result.rows[0]);
+});
+
+app.get("/admin/notes", requireLogin, async (_req, res) => {
+  if (res.locals.user.role !== "admin") {
+    res.status(403).json({ error: "You are not allowed to do this" });
+    return;
+  }
+  const result = await pool.query("select id, text from notes order by id");
+  res.json(result.rows);
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import hashlib
+import os
+import re
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+
+load_dotenv()
+DATABASE_URL = os.environ["DATABASE_URL"]
+
+app = FastAPI()
+
+
+def connect():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+def require_login(authorization: Annotated[str, Header()] = "") -> dict:
+    token = authorization[len("Bearer "):].strip() if authorization.startswith("Bearer ") else ""
+    with connect() as conn:
+        user = conn.execute(
+            """select u.id, u.role from sessions s join users u on u.id = s.user_id
+               where s.token_hash = %s and s.expires_at > now()""",
+            (hashlib.sha256(token.encode()).hexdigest(),),
+        ).fetchone()
+    if token == "" or user is None:
+        raise HTTPException(status_code=401, detail="Missing or invalid token")
+    return user
+
+
+@app.exception_handler(HTTPException)
+async def handle_http_error(_request: Request, error: HTTPException):
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+@app.get("/notes/{note_id}")
+def read_note(note_id: str, user: Annotated[dict, Depends(require_login)]):
+    if not re.fullmatch("[0-9]+", note_id) or not 1 <= int(note_id) <= 2147483647:
+        raise HTTPException(status_code=400, detail="id must be a whole number from 1 to 2147483647")
+    with connect() as conn:
+        note = conn.execute(
+            "select id, text from notes where id = %s and user_id = %s",
+            (int(note_id), user["id"]),
+        ).fetchone()
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return note
+
+
+@app.get("/admin/notes")
+def admin_notes(user: Annotated[dict, Depends(require_login)]):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="You are not allowed to do this")
+    with connect() as conn:
+        return conn.execute("select id, text from notes order by id").fetchall()
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+type user struct {
+	ID   int
+	Role string
+}
+
+type note struct {
+	ID   int    `json:"id" db:"id"`
+	Text string `json:"text" db:"text"`
+}
+
+var pool *pgxpool.Pool
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Println(err) // the details stay in your log
+	writeError(w, http.StatusInternalServerError, "Internal Server Error")
+}
+
+// signedIn is a handler that needs a signed-in user.
+type signedIn func(w http.ResponseWriter, r *http.Request, current user)
+
+func requireLogin(next signedIn) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !found {
+			token = ""
+		}
+		token = strings.TrimSpace(token)
+		sum := sha256.Sum256([]byte(token))
+		var current user
+		err := pool.QueryRow(r.Context(),
+			`select u.id, u.role from sessions s join users u on u.id = s.user_id
+			 where s.token_hash = $1 and s.expires_at > now()`, hex.EncodeToString(sum[:]),
+		).Scan(&current.ID, &current.Role)
+		if errors.Is(err, pgx.ErrNoRows) || token == "" {
+			writeError(w, http.StatusUnauthorized, "Missing or invalid token")
+			return
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		next(w, r, current)
+	}
+}
+
+func readNote(w http.ResponseWriter, r *http.Request, current user) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 31)
+	if err != nil || id == 0 {
+		writeError(w, http.StatusBadRequest, "id must be a whole number from 1 to 2147483647")
+		return
+	}
+	var found note
+	err = pool.QueryRow(r.Context(),
+		"select id, text from notes where id = $1 and user_id = $2", int(id), current.ID,
+	).Scan(&found.ID, &found.Text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Note not found")
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, found)
+}
+
+func adminNotes(w http.ResponseWriter, r *http.Request, current user) {
+	if current.Role != "admin" {
+		writeError(w, http.StatusForbidden, "You are not allowed to do this")
+		return
+	}
+	rows, err := pool.Query(r.Context(), "select id, text from notes order by id")
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	notes, err := pgx.CollectRows(rows, pgx.RowToStructByName[note])
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, notes)
+}
+
+func main() {
+	godotenv.Load()
+	var err error
+	pool, err = pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /notes/{id}", requireLogin(readNote))
+	mux.HandleFunc("GET /admin/notes", requireLogin(adminNotes))
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 3. Run it
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 4. Check it
+
+In a second terminal (on Windows PowerShell, type `curl.exe`):
+
+```bash
+curl -i http://localhost:3000/notes/1002 -H "Authorization: Bearer demo-member-token"
+curl -i http://localhost:3000/notes/1001 -H "Authorization: Bearer demo-member-token"
+curl -i http://localhost:3000/notes/9999 -H "Authorization: Bearer demo-member-token"
+curl -i http://localhost:3000/admin/notes -H "Authorization: Bearer demo-member-token"
+curl -i http://localhost:3000/admin/notes -H "Authorization: Bearer demo-admin-token"
+curl -i http://localhost:3000/notes/1002 -H "Authorization: Bearer demo-admin-token"
+```
+
+In order, with only the demo notes in the table:
+
+- `200` `{"id":1002,"text":"Member note"}`
+- `404` `{"error":"Note not found"}` (it is the admin's)
+- `404` `{"error":"Note not found"}` (it does not exist: the same answer)
+- `403` `{"error":"You are not allowed to do this"}`
+- `200` `[{"id":1001,"text":"Admin note"},{"id":1002,"text":"Member note"}]`
+- `404` `{"error":"Note not found"}`: being an admin does not change who owns a note. An admin reads others' notes only through a route that says so.

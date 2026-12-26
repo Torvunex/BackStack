@@ -1,0 +1,476 @@
+---
+slug: "authentication"
+title:
+  en: "Authentication"
+summary: "Store a password as an argon2 hash, and check it at sign-in without telling who has an account."
+group: users
+order: 1
+related: ["foundation/08-authentication-and-sessions", "track/10-sign-up-and-passwords", "track/11-sign-in-and-protecting-routes"]
+---
+
+Authentication answers one question: is this person who they say they are?
+
+| Rule | How |
+|---|---|
+| never store a password | store its argon2 hash |
+| never log or send back a password or a hash | answer with the id and email only |
+| do not reveal who has an account at sign-in | one `401` for an unknown email and a wrong password |
+
+This guide checks the password. To keep the person signed in afterwards, continue with [Sessions](/guides/sessions).
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express zod pg argon2
+npm install -D tsx @types/node @types/express @types/pg
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+pip install fastapi uvicorn "psycopg[binary]" python-dotenv argon2-cffi
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init auth-demo
+go get github.com/jackc/pgx/v5/pgxpool@v5.14.0 github.com/joho/godotenv
+go get github.com/alexedwards/argon2id@v1.0.0 golang.org/x/crypto@v0.62.0
+```
+
+</Code>
+
+Make a file named `.env` with the address of your Postgres database, and keep it out of Git:
+
+```bash
+DATABASE_URL=postgresql://user:password@localhost:5432/mydb
+```
+
+## 2. The table
+
+Save this as `schema.sql` and run it in your database's SQL editor. It is the `users` table from [designing your tables](/learn/track/09-designing-your-tables).
+
+```sql
+create table if not exists users (
+  id serial primary key,
+  email text not null unique,
+  password_hash text not null,
+  name text not null
+);
+```
+
+## 3. Sign-up and sign-in
+
+The library picks the argon2 settings and adds a random salt. Its `verify` compares in constant time. When you compare a secret yourself, use `timingSafeEqual` (Node), `hmac.compare_digest` (Python) or `subtle.ConstantTimeCompare` (Go), not `==`.
+
+An unknown email is checked against a dummy hash, so it takes about as long to answer as a wrong password.
+
+<Code node>
+
+```ts
+// server.ts
+import argon2 from "argon2";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { DatabaseError, Pool } from "pg";
+import { z } from "zod";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const port = Number(process.env.PORT ?? 3000);
+
+// Checked when no account has the email, so both cases do the same work.
+const dummyHash = argon2.hash("no account has this password");
+
+const email = z.string().trim().toLowerCase().max(254).regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/);
+const signupBody = z.object({
+  email,
+  password: z.string().min(8).max(200),
+  name: z.string().trim().min(1).max(100),
+});
+const loginBody = z.object({ email, password: z.string().min(1).max(200) });
+
+const app = express();
+app.use(express.json());
+
+app.post("/signup", async (req, res) => {
+  const body = signupBody.parse(req.body);
+  const hash = await argon2.hash(body.password);
+  try {
+    const result = await pool.query(
+      "insert into users (email, password_hash, name) values ($1, $2, $3) returning id, email",
+      [body.email, hash, body.name],
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    // 23505 is Postgres for "that value already exists".
+    if (error instanceof DatabaseError && error.code === "23505") {
+      res.status(409).json({ error: "An account with this email already exists" });
+      return;
+    }
+    throw error;
+  }
+});
+
+app.post("/login", async (req, res) => {
+  const body = loginBody.parse(req.body);
+  const result = await pool.query("select id, email, password_hash from users where email = $1", [body.email]);
+  const user = result.rows[0];
+  const matches = await argon2.verify(user ? user.password_hash : await dummyHash, body.password);
+  if (!user || !matches) {
+    res.status(401).json({ error: "Wrong email or password" });
+    return;
+  }
+  res.json({ id: user.id, email: user.email });
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  // A body that is not valid JSON has a `type`; a wrong field is a ZodError.
+  if (error instanceof z.ZodError || (error instanceof Error && "type" in error)) {
+    res.status(400).json({ error: "Invalid request body" });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from dotenv import load_dotenv
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+from pydantic import BaseModel, StringConstraints
+
+load_dotenv()
+DATABASE_URL = os.environ["DATABASE_URL"]
+
+app = FastAPI()
+hasher = PasswordHasher()
+
+# Checked when no account has the email, so both cases do the same work.
+DUMMY_HASH = hasher.hash("no account has this password")
+
+Email = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
+]
+
+
+class SignupBody(BaseModel):
+    email: Email
+    password: Annotated[str, StringConstraints(min_length=8, max_length=200)]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class LoginBody(BaseModel):
+    email: Email
+    password: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+def connect():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+def error(status: int, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": message})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_bad_body(_request: Request, _error: RequestValidationError):
+    return error(400, "Invalid request body")
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return error(500, "Internal Server Error")
+
+
+@app.post("/signup", status_code=201)
+def signup(body: SignupBody):
+    password_hash = hasher.hash(body.password)
+    try:
+        with connect() as conn:
+            return conn.execute(
+                "insert into users (email, password_hash, name) values (%s, %s, %s) returning id, email",
+                (body.email, password_hash, body.name),
+            ).fetchone()
+    except psycopg.errors.UniqueViolation:
+        return error(409, "An account with this email already exists")
+
+
+@app.post("/login")
+def login(body: LoginBody):
+    with connect() as conn:
+        user = conn.execute("select id, email, password_hash from users where email = %s", (body.email,)).fetchone()
+    try:
+        hasher.verify(user["password_hash"] if user else DUMMY_HASH, body.password)
+        matches = True
+    except VerifyMismatchError:
+        matches = False
+    if user is None or not matches:
+        return error(401, "Wrong email or password")
+    return {"id": user["id"], "email": user["email"]}
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/alexedwards/argon2id"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+type credentials struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Name     string `json:"name"`
+}
+
+type user struct {
+	ID    int    `json:"id"`
+	Email string `json:"email"`
+}
+
+var (
+	pool *pgxpool.Pool
+	// Checked when no account has the email, so both cases do the same work.
+	dummyHash    string
+	emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+)
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Println(err) // the details stay in your log
+	writeError(w, http.StatusInternalServerError, "Internal Server Error")
+}
+
+// readBody reads a JSON body and tidies the email.
+func readBody(w http.ResponseWriter, r *http.Request) (credentials, bool) {
+	var body credentials
+	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 100_000))
+	if kind != "application/json" || err != nil || json.Unmarshal(data, &body) != nil {
+		return body, false
+	}
+	body.Email = strings.ToLower(strings.TrimSpace(body.Email))
+	body.Name = strings.TrimSpace(body.Name)
+	return body, len(body.Email) <= 254 && emailPattern.MatchString(body.Email)
+}
+
+func between(value string, min, max int) bool {
+	n := utf8.RuneCountInString(value)
+	return n >= min && n <= max
+}
+
+func signup(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r)
+	if !ok || !between(body.Password, 8, 200) || !between(body.Name, 1, 100) {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	hash, err := argon2id.CreateHash(body.Password, argon2id.DefaultParams)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	var created user
+	err = pool.QueryRow(r.Context(),
+		"insert into users (email, password_hash, name) values ($1, $2, $3) returning id, email",
+		body.Email, hash, body.Name,
+	).Scan(&created.ID, &created.Email)
+	// 23505 is Postgres for "that value already exists".
+	var dbError *pgconn.PgError
+	if errors.As(err, &dbError) && dbError.Code == "23505" {
+		writeError(w, http.StatusConflict, "An account with this email already exists")
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func login(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r)
+	if !ok || !between(body.Password, 1, 200) {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	var found user
+	hash := dummyHash
+	err := pool.QueryRow(r.Context(),
+		"select id, email, password_hash from users where email = $1", body.Email,
+	).Scan(&found.ID, &found.Email, &hash)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		serverError(w, err)
+		return
+	}
+	known := err == nil
+	matches, err := argon2id.ComparePasswordAndHash(body.Password, hash)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !known || !matches {
+		writeError(w, http.StatusUnauthorized, "Wrong email or password")
+		return
+	}
+	writeJSON(w, http.StatusOK, found)
+}
+
+func main() {
+	godotenv.Load() // copies .env into the environment, if the file is there
+	var err error
+	pool, err = pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	dummyHash, err = argon2id.CreateHash("no account has this password", argon2id.DefaultParams)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /signup", signup)
+	mux.HandleFunc("POST /login", login)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 4. Run it
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 5. Check it
+
+In your editor, make `signup.json`:
+
+```json
+{"email":"Member@Example.com","password":"correct horse battery","name":"Member"}
+```
+
+`login.json`:
+
+```json
+{"email":"member@example.com","password":"correct horse battery"}
+```
+
+and `wrong.json`:
+
+```json
+{"email":"member@example.com","password":"not the password"}
+```
+
+In a second terminal (on Windows PowerShell, type `curl.exe` instead of `curl`; keep the quotes around `@`):
+
+```bash
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" --data "@signup.json"
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" --data "@signup.json"
+curl -i -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@login.json"
+curl -i -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@wrong.json"
+```
+
+In order, on an empty table, you get:
+
+- `201` `{"id":1,"email":"member@example.com"}`
+- `409` `{"error":"An account with this email already exists"}`
+- `200` `{"id":1,"email":"member@example.com"}`
+- `401` `{"error":"Wrong email or password"}`
+
+Change the email in `wrong.json` to one that never signed up: the same `401`. Then look at `password_hash` in the table. It starts with `$argon2id$`, and the password is nowhere.
+
+Before real users: serve it over HTTPS only, and [limit how often someone can try](/learn/track/21-rate-limiting).
