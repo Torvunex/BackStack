@@ -5,7 +5,7 @@ title:
 summary: "Give every user a role in the database, attach it to each request, and guard admin routes with it."
 group: users
 order: 3
-related: ["track/15-roles-and-access-control", "track/11-sign-in-and-protecting-routes"]
+related: ["track/15-roles-and-access-control"]
 ---
 
 A **role** says what kind of user someone is. It lives in your database, and the server reads it there on every request. It never comes from the body, a header or the token.
@@ -102,7 +102,7 @@ on conflict (token_hash) do update set user_id = excluded.user_id, expires_at = 
 
 ## 4. Attach the role, then check it
 
-One guard finds the user and their role from the token and puts them on the request. A second one refuses the wrong role. With the cookie from [Sessions](/guides/sessions), read the token from the cookie instead of the `Authorization` header.
+One guard finds the user and their role from the [session token](/learn/track/11-sign-in-and-protecting-routes) and puts them on the request. A second one refuses the wrong role. With the cookie from [Sessions](/guides/sessions), read the token from the cookie instead of the `Authorization` header.
 
 <Code node>
 

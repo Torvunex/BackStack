@@ -5,7 +5,7 @@ title:
 summary: "Check who owns a row inside the query, answer 404 for someone else's, and keep 403 for a missing role."
 group: users
 order: 4
-related: ["track/15-roles-and-access-control", "track/11-sign-in-and-protecting-routes"]
+related: ["track/15-roles-and-access-control"]
 ---
 
 Two different questions, two different answers:
@@ -39,7 +39,7 @@ on conflict (id) do nothing;
 
 This server replaces that guide's server. `where id = ... and user_id = ...` answers "does it exist" and "is it theirs" in one step, so a route cannot forget the second. Put the same `user_id` condition on every `update` and `delete`. The user id comes from the session, never from the request.
 
-The admin route reads every note, so it has a role check instead.
+The admin route reads every note, so it is guarded with `requireRole` from the Roles guide instead.
 
 <Code node>
 
@@ -71,6 +71,17 @@ async function requireLogin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+// Goes after requireLogin.
+function requireRole(role: User["role"]) {
+  return (_req: Request, res: Response, next: NextFunction) => {
+    if (res.locals.user.role !== role) {
+      res.status(403).json({ error: "You are not allowed to do this" });
+      return;
+    }
+    next();
+  };
+}
+
 const app = express();
 
 app.get("/notes/:id", requireLogin, async (req, res) => {
@@ -91,11 +102,7 @@ app.get("/notes/:id", requireLogin, async (req, res) => {
   res.json(result.rows[0]);
 });
 
-app.get("/admin/notes", requireLogin, async (_req, res) => {
-  if (res.locals.user.role !== "admin") {
-    res.status(403).json({ error: "You are not allowed to do this" });
-    return;
-  }
+app.get("/admin/notes", requireLogin, requireRole("admin"), async (_req, res) => {
   const result = await pool.query("select id, text from notes order by id");
   res.json(result.rows);
 });
@@ -152,6 +159,16 @@ def require_login(authorization: Annotated[str, Header()] = "") -> dict:
     return user
 
 
+# Makes a dependency that signs the user in, then checks the role.
+def require_role(role: str):
+    def check(user: Annotated[dict, Depends(require_login)]) -> dict:
+        if user["role"] != role:
+            raise HTTPException(status_code=403, detail="You are not allowed to do this")
+        return user
+
+    return check
+
+
 @app.exception_handler(HTTPException)
 async def handle_http_error(_request: Request, error: HTTPException):
     return JSONResponse(status_code=error.status_code, content={"error": error.detail})
@@ -176,10 +193,8 @@ def read_note(note_id: str, user: Annotated[dict, Depends(require_login)]):
     return note
 
 
-@app.get("/admin/notes")
-def admin_notes(user: Annotated[dict, Depends(require_login)]):
-    if user["role"] != "admin":
-        raise HTTPException(status_code=403, detail="You are not allowed to do this")
+@app.get("/admin/notes", dependencies=[Depends(require_role("admin"))])
+def admin_notes():
     with connect() as conn:
         return conn.execute("select id, text from notes order by id").fetchall()
 
@@ -269,6 +284,17 @@ func requireLogin(next signedIn) http.HandlerFunc {
 	}
 }
 
+// requireRole goes inside requireLogin.
+func requireRole(role string, next signedIn) signedIn {
+	return func(w http.ResponseWriter, r *http.Request, current user) {
+		if current.Role != role {
+			writeError(w, http.StatusForbidden, "You are not allowed to do this")
+			return
+		}
+		next(w, r, current)
+	}
+}
+
 func readNote(w http.ResponseWriter, r *http.Request, current user) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 31)
 	if err != nil || id == 0 {
@@ -291,10 +317,6 @@ func readNote(w http.ResponseWriter, r *http.Request, current user) {
 }
 
 func adminNotes(w http.ResponseWriter, r *http.Request, current user) {
-	if current.Role != "admin" {
-		writeError(w, http.StatusForbidden, "You are not allowed to do this")
-		return
-	}
 	rows, err := pool.Query(r.Context(), "select id, text from notes order by id")
 	if err != nil {
 		serverError(w, err)
@@ -318,7 +340,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /notes/{id}", requireLogin(readNote))
-	mux.HandleFunc("GET /admin/notes", requireLogin(adminNotes))
+	mux.HandleFunc("GET /admin/notes", requireLogin(requireRole("admin", adminNotes)))
 
 	port := os.Getenv("PORT")
 	if port == "" {

@@ -5,7 +5,7 @@ title:
 summary: "Keep people signed in with a server-side session and a safe cookie, and sign them out for real."
 group: users
 order: 2
-related: ["foundation/08-authentication-and-sessions", "track/11-sign-in-and-protecting-routes", "track/17-password-reset-and-change", "track/34-security-hardening"]
+related: ["foundation/08-authentication-and-sessions", "track/11-sign-in-and-protecting-routes", "track/17-password-reset-and-change"]
 ---
 
 After sign-in the server makes a random token, keeps only its hash in a `sessions` table, and sends the token back in a cookie named `session`.
@@ -14,7 +14,7 @@ After sign-in the server makes a random token, keeps only its hash in a `session
 |---|---|
 | `HttpOnly` | page scripts cannot read it |
 | `Secure` | it travels over HTTPS only |
-| `SameSite=Lax` | other sites' background requests and forms do not send it |
+| `SameSite=Lax` | other sites' background requests and POST forms do not send it |
 | `Max-Age` | the browser drops it after 30 days |
 
 Some browsers, Safari for one, drop a `Secure` cookie from plain `http://localhost`. There, and only on your own computer, put `COOKIE_SECURE=false` in `.env`.
@@ -35,7 +35,7 @@ create table if not exists sessions (
 
 ## 2. Sign in, stay signed in, sign out
 
-This server replaces that guide's server. A cookie is sent by the browser on its own, so a route that changes data also asks for a second value in a header, the CSRF token. Another site cannot read it. The server derives it from the session token, so there is nothing more to store.
+This server replaces that guide's server. A cookie is sent by the browser on its own, so a route that changes data also asks for a second value in a header, the CSRF token, as [security hardening](/learn/track/34-security-hardening) asks for any cookie sign-in. Another site cannot read it. The server derives it from the session token, so there is nothing more to store.
 
 Sign-out deletes the row, so the token stops working even if someone copied it.
 
