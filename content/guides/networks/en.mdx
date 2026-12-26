@@ -1,0 +1,259 @@
+---
+slug: "networks"
+title:
+  en: "Networks"
+summary: "Ports, localhost vs 0.0.0.0, DNS with curl -v, and the CORS setting."
+group: basics
+order: 4
+related: ["foundation/01-how-the-internet-works", "foundation/02-client-and-server"]
+---
+
+A server listens on an **address** and a **port**. `http://localhost:3000` means this computer, port `3000`.
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express cors
+npm install -D tsx @types/node @types/express @types/cors
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+pip install fastapi uvicorn
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init networks-demo
+go get github.com/rs/cors@v1.11.1
+```
+
+</Code>
+
+## 2. A server with its address, port and allowed site
+
+All three settings come from the environment, so the same code runs on your computer and on a host.
+
+<Code node>
+
+```ts
+// server.ts
+import cors from "cors";
+import express from "express";
+
+const host = process.env.HOST ?? "127.0.0.1";
+const port = Number(process.env.PORT ?? 3000);
+const corsOrigin = process.env.CORS_ORIGIN ?? "http://localhost:5173";
+
+const app = express();
+
+// Only pages from this origin may read the answers in a browser.
+app.use(cors({ origin: [corsOrigin] }));
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.listen(port, host, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on ${host}:${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+host = os.environ.get("HOST", "127.0.0.1")
+port = int(os.environ.get("PORT", "3000"))
+cors_origin = os.environ.get("CORS_ORIGIN", "http://localhost:5173")
+
+app = FastAPI()
+
+# Only pages from this origin may read the answers in a browser.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[cors_origin],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host=host, port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"log"
+	"net"
+	"net/http"
+	"os"
+
+	"github.com/rs/cors"
+)
+
+func env(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"status":"ok"}`))
+}
+
+func main() {
+	address := net.JoinHostPort(env("HOST", "127.0.0.1"), env("PORT", "3000"))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", health)
+
+	// Only pages from this origin may read the answers in a browser.
+	handler := cors.New(cors.Options{
+		AllowedOrigins: []string{env("CORS_ORIGIN", "http://localhost:5173")},
+		AllowedMethods: []string{"GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"},
+		AllowedHeaders: []string{"*"},
+	}).Handler(mux)
+
+	log.Printf("Server listening on %s", address)
+	log.Fatal(http.ListenAndServe(address, handler))
+}
+```
+
+</Code>
+
+## 3. Run it
+
+<Code node>
+
+```bash
+npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 4. localhost or 0.0.0.0
+
+| `HOST` | Who can connect | Use it |
+|---|---|---|
+| `127.0.0.1` (`localhost`) | only this computer | while you build |
+| `0.0.0.0` | anyone who can reach the machine | in a container or on a host |
+
+To try your app from a phone on the same Wi-Fi, stop the server and start it on `0.0.0.0`, then open `http://<your computer's IP>:3000/health` on the phone. Find the IP with `ipconfig` (Windows), `ipconfig getifaddr en0` (macOS) or `hostname -I` (Linux). Do this only on a network you trust, and allow it if your firewall asks. In PowerShell, `HOST` stays set in that window until you run `Remove-Item Env:HOST`.
+
+<Code node>
+
+```bash
+HOST=0.0.0.0 npx tsx server.ts
+# PowerShell: $env:HOST="0.0.0.0"; npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+HOST=0.0.0.0 python main.py
+# PowerShell: $env:HOST="0.0.0.0"; python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+HOST=0.0.0.0 go run .
+# PowerShell: $env:HOST="0.0.0.0"; go run .
+```
+
+</Code>
+
+## 5. "Address already in use"
+
+Only one program can listen on a port. Find the one that has it:
+
+```bash
+lsof -i :3000                   # macOS and Linux
+netstat -ano | findstr :3000    # Windows; the last column is the process id
+```
+
+Stop that program, or start yours on another port: put `PORT=3001` before the run command, or run `$env:PORT="3001"` first in PowerShell.
+
+## 6. From a name to an answer
+
+DNS turns a name such as `example.com` into an IP address. `curl -v` shows each stage (on Windows PowerShell, type `curl.exe`):
+
+```bash
+nslookup example.com
+curl -v https://example.com
+```
+
+In the `curl -v` output, lines that start with:
+
+- `*` are the connection: the address it found, the port (`443` for `https`) and the certificate
+- `>` are what you sent
+- `<` are what came back, starting with the status
+
+## 7. CORS
+
+A browser does not let a page from one origin (scheme, name and port) read answers from another, unless the answer says so in `Access-Control-Allow-Origin`. The setting in step 2 sends that header for one origin. Set `CORS_ORIGIN` to your front end's address. CORS is enforced by browsers only: `curl` and other servers ignore it, so it does not replace sign-in.
+
+Ask as the allowed site, then as another one:
+
+```bash
+curl -i http://localhost:3000/health -H "Origin: http://localhost:5173"
+curl -i http://localhost:3000/health -H "Origin: https://other.example"
+```
+
+Both answer `200` with `{"status":"ok"}`. Only the first has `Access-Control-Allow-Origin: http://localhost:5173`.

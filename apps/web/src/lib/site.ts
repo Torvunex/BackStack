@@ -28,7 +28,7 @@ export const OG_BASE = {
 };
 
 /** Pages a signed-out visitor can open; everything else sends them to sign in. */
-export const PUBLIC_PATHS = ["/", "/learn", ...FREE_LESSONS.map((s) => `/learn/${s}`), "/privacy", "/terms"];
+export const PUBLIC_PATHS = ["/", "/learn", "/guides", ...FREE_LESSONS.map((s) => `/learn/${s}`), "/privacy", "/terms"];
 
 /** For pages with nothing to find in search: sign-in steps and personal pages. */
 export const NO_INDEX: Metadata["robots"] = { index: false, follow: true };

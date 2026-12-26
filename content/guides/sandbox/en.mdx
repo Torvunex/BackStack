@@ -1,0 +1,301 @@
+---
+slug: "sandbox"
+title:
+  en: "Sandbox"
+summary: "Keep test and real money apart: keys from the environment, no live key outside production, test cards and a test database."
+group: product
+order: 2
+related: ["track/13-config-logs-and-deploying"]
+---
+
+A sandbox is a copy of your app where no real money moves and no real data changes. The code is the same; only the environment differs.
+
+| Setting | On your computer and in tests | In production |
+|---|---|---|
+| `APP_ENV` | `development` | `production` |
+| `STRIPE_SECRET_KEY` | a test key, `sk_test_...` | a live key, `sk_live_...` |
+| `DATABASE_URL` | a test database | the real database |
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express pg
+npm install -D tsx @types/node @types/express @types/pg
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+pip install fastapi uvicorn "psycopg[binary]" python-dotenv
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init sandbox-demo
+go get github.com/jackc/pgx/v5/pgxpool@v5.14.0 github.com/joho/godotenv
+```
+
+</Code>
+
+## 2. A separate test database
+
+Run this once in your database's SQL editor. It is empty, so run your schema in it too.
+
+```sql
+create database shop_test;
+```
+
+Then make a file named `.env`. Copy your test key from the Stripe Dashboard; this guide runs even with the placeholder, because it does not call Stripe.
+
+```bash
+APP_ENV=development
+STRIPE_SECRET_KEY=sk_test_...
+DATABASE_URL=postgresql://user:password@localhost:5432/shop_test
+```
+
+Add `.env` to `.gitignore`. Live values go only in your host's environment settings, never in a file in your project.
+
+## 3. Refuse a live key outside production
+
+The server checks before it starts. Anything that is not `production` must have a test key, so a live key, a mistyped key and a missing key are all refused. The message never prints the key.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { Pool } from "pg";
+
+const production = process.env.APP_ENV === "production";
+const stripeKey = process.env.STRIPE_SECRET_KEY ?? "";
+const testKey = stripeKey.startsWith("sk_test_") || stripeKey.startsWith("rk_test_");
+
+if (!production && !testKey) {
+  console.error("Refusing to start: outside production, STRIPE_SECRET_KEY must be a test key (sk_test_ or rk_test_).");
+  process.exit(1);
+}
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const port = Number(process.env.PORT ?? 3000);
+const app = express();
+
+// Which copy of the app is this? Remove it, or protect it, on a public server.
+app.get("/mode", async (_req, res) => {
+  const result = await pool.query("select current_database() as name");
+  res.json({ production, database: result.rows[0].name });
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+import sys
+
+import psycopg
+import uvicorn
+from dotenv import load_dotenv
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+load_dotenv()
+
+production = os.environ.get("APP_ENV") == "production"
+stripe_key = os.environ.get("STRIPE_SECRET_KEY", "")
+
+if not production and not stripe_key.startswith(("sk_test_", "rk_test_")):
+    sys.exit("Refusing to start: outside production, STRIPE_SECRET_KEY must be a test key (sk_test_ or rk_test_).")
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+app = FastAPI()
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+# Which copy of the app is this? Remove it, or protect it, on a public server.
+@app.get("/mode")
+def mode():
+    with psycopg.connect(DATABASE_URL) as conn:
+        name = conn.execute("select current_database()").fetchone()[0]
+    return {"production": production, "database": name}
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+type mode struct {
+	Production bool   `json:"production"`
+	Database   string `json:"database"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func main() {
+	godotenv.Load()
+	production := os.Getenv("APP_ENV") == "production"
+	stripeKey := os.Getenv("STRIPE_SECRET_KEY")
+	testKey := strings.HasPrefix(stripeKey, "sk_test_") || strings.HasPrefix(stripeKey, "rk_test_")
+
+	if !production && !testKey {
+		log.Fatal("Refusing to start: outside production, STRIPE_SECRET_KEY must be a test key (sk_test_ or rk_test_).")
+	}
+
+	pool, err := pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	// Which copy of the app is this? Remove it, or protect it, on a public server.
+	mux.HandleFunc("GET /mode", func(w http.ResponseWriter, r *http.Request) {
+		var name string
+		if err := pool.QueryRow(r.Context(), "select current_database()").Scan(&name); err != nil {
+			log.Println(err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Internal Server Error"})
+			return
+		}
+		writeJSON(w, http.StatusOK, mode{production, name})
+	})
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 4. Run it and check
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+In a second terminal (on Windows PowerShell, type `curl.exe`):
+
+```bash
+curl -i http://localhost:3000/mode
+```
+
+You get `200` `{"production":false,"database":"shop_test"}`.
+
+Now stop the server and try a live key. A value set in the terminal wins over `.env`, and `sk_live_...` here is only a made-up placeholder.
+
+<Code node>
+
+```bash
+STRIPE_SECRET_KEY="sk_live_..." npx tsx --env-file=.env server.ts
+# PowerShell: $env:STRIPE_SECRET_KEY="sk_live_..."; npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+STRIPE_SECRET_KEY="sk_live_..." python main.py
+# PowerShell: $env:STRIPE_SECRET_KEY="sk_live_..."; python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+STRIPE_SECRET_KEY="sk_live_..." go run .
+# PowerShell: $env:STRIPE_SECRET_KEY="sk_live_..."; go run .
+```
+
+</Code>
+
+It stops at once with `Refusing to start: outside production, STRIPE_SECRET_KEY must be a test key (sk_test_ or rk_test_).` In PowerShell, run `Remove-Item Env:STRIPE_SECRET_KEY` afterwards.
+
+## 5. Test cards
+
+With a test key, Stripe's checkout takes these numbers from [Stripe's testing page](https://docs.stripe.com/testing). Use any future expiry date and any three digits as the CVC. Never type a real card into a test.
+
+| Card number | What happens |
+|---|---|
+| `4242 4242 4242 4242` | the payment succeeds |
+| `4000 0000 0000 0002` | declined |
+| `4000 0000 0000 9995` | declined, insufficient funds |
+| `4000 0000 0000 3220` | asks for 3D Secure confirmation first |
+
+Test objects and live objects are separate in Stripe: a price or customer made with a test key does not exist for your live key. Make them again before you go live. [Stripe's key page](https://docs.stripe.com/keys) lists the key types.

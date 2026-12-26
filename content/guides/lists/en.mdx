@@ -1,0 +1,549 @@
+---
+slug: "lists"
+title:
+  en: "Lists"
+summary: "Return a list in pages with a cursor, and allow only the sorts and filters you wrote down."
+group: data
+order: 2
+related: ["track/14-lists-paging-sorting-filtering"]
+---
+
+| Query | Allowed | Default |
+|---|---|---|
+| `limit` | 1 to 50 | `20` |
+| `cursor` | the `next` of the answer before | the first page |
+| `sort` | `created_at`, `-created_at` (newest first) | `created_at` |
+| `status` | `draft`, `published` | both |
+
+The answer is `{"items": [...], "next": "..."}`, and `next` is `null` on the last page. The cursor says "continue after this row", so rows added or deleted before it do not shift the next page. The [lists lesson](/learn/track/14-lists-paging-sorting-filtering) explains why not to use offset, and how to search with `?q=`.
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express zod pg
+npm install -D tsx @types/node @types/express @types/pg
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+pip install fastapi uvicorn "psycopg[binary]" python-dotenv
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init lists-demo
+go get github.com/jackc/pgx/v5/pgxpool@v5.14.0 github.com/joho/godotenv
+```
+
+</Code>
+
+Make a file named `.env` with the address of your Postgres database, and keep it out of Git:
+
+```bash
+DATABASE_URL=postgresql://user:password@localhost:5432/mydb
+```
+
+## 2. The table
+
+Save this as `schema.sql` and run it in your database's SQL editor. Rows 2 and 3 share a time on purpose.
+
+```sql
+create table if not exists articles (
+  id integer primary key,
+  title text not null,
+  status text not null check (status in ('draft', 'published')),
+  created_at timestamptz not null default now()
+);
+create index if not exists articles_page on articles (created_at, id);
+
+insert into articles (id, title, status, created_at) values
+  (1, 'Hello', 'published', '2026-01-01 09:00:00+00'),
+  (2, 'Second post', 'draft', '2026-01-02 09:00:00+00'),
+  (3, 'Third post', 'published', '2026-01-02 09:00:00+00'),
+  (4, 'Fourth post', 'published', '2026-01-03 09:00:00+00'),
+  (5, 'Ideas', 'draft', '2026-01-04 09:00:00+00')
+on conflict (id) do nothing;
+```
+
+## 3. The route
+
+A placeholder can carry a value, never a column name or `desc`. So the client only picks a name from your list, and the SQL for that name is text you wrote. Every value from the client is a placeholder.
+
+The order is `created_at`, then `id` to break ties. The query asks for `limit + 1` rows: the extra one means there is a next page. In an app with accounts, make `user_id = ...` the first condition, as [Access control](/guides/access-control) does.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { Pool } from "pg";
+import { z } from "zod";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const port = Number(process.env.PORT ?? 3000);
+const MAX_CURSOR_TIME = 4102444800000000; // the year 2100, in microseconds
+
+// The allow-list of sorts.
+const sorts = {
+  created_at: { order: "created_at, id", after: ">" },
+  "-created_at": { order: "created_at desc, id desc", after: "<" },
+};
+
+const messages: Record<string, string> = {
+  limit: "limit must be a whole number from 1 to 50",
+  sort: "sort must be created_at or -created_at",
+  status: "status must be draft or published",
+  cursor: "cursor is not valid",
+};
+
+const listQuery = z.object({
+  limit: z.string().regex(/^([1-9]|[1-4][0-9]|50)$/).default("20").transform(Number),
+  sort: z.enum(["created_at", "-created_at"]).default("created_at"),
+  status: z.enum(["draft", "published"]).optional(),
+  cursor: z.string().max(200).regex(/^[A-Za-z0-9_-]+$/).optional(),
+});
+
+const cursorShape = z.object({
+  t: z.number().int().min(0).max(MAX_CURSOR_TIME),
+  i: z.number().int().min(1).max(2147483647),
+});
+
+// Anyone can send any cursor, so check what is inside.
+function decodeCursor(cursor: string) {
+  try {
+    return cursorShape.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")));
+  } catch {
+    return null;
+  }
+}
+
+const app = express();
+
+app.get("/articles", async (req, res) => {
+  const query = listQuery.safeParse(req.query);
+  if (!query.success) {
+    res.status(400).json({ error: messages[String(query.error.issues[0].path[0])] });
+    return;
+  }
+  const { limit, sort, status, cursor } = query.data;
+  const { order, after } = sorts[sort];
+
+  const params: unknown[] = [];
+  let where = "true";
+  if (status !== undefined) {
+    params.push(status);
+    where += ` and status = $${params.length}`;
+  }
+  if (cursor !== undefined) {
+    const last = decodeCursor(cursor);
+    if (last === null) {
+      res.status(400).json({ error: messages.cursor });
+      return;
+    }
+    params.push(last.t, last.i);
+    where +=
+      ` and (created_at, id) ${after}` +
+      ` (timestamptz 'epoch' + $${params.length - 1}::bigint * interval '1 microsecond', $${params.length})`;
+  }
+  params.push(limit + 1);
+
+  const result = await pool.query(
+    `select id, title, status, (extract(epoch from created_at) * 1000000)::bigint as created_us
+     from articles where ${where} order by ${order} limit $${params.length}`,
+    params,
+  );
+  const rows = result.rows.slice(0, limit);
+  let next: string | null = null;
+  if (result.rows.length > limit) {
+    const last = rows[rows.length - 1];
+    next = Buffer.from(JSON.stringify({ t: Number(last.created_us), i: last.id })).toString("base64url");
+  }
+  res.json({ items: rows.map(({ id, title, status }) => ({ id, title, status })), next });
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import base64
+import json
+import os
+from typing import Annotated, Literal
+
+import psycopg
+import uvicorn
+from dotenv import load_dotenv
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+
+load_dotenv()
+DATABASE_URL = os.environ["DATABASE_URL"]
+MAX_CURSOR_TIME = 4102444800000000  # the year 2100, in microseconds
+
+# The allow-list of sorts.
+SORTS = {
+    "created_at": ("created_at, id", ">"),
+    "-created_at": ("created_at desc, id desc", "<"),
+}
+
+MESSAGES = {
+    "limit": "limit must be a whole number from 1 to 50",
+    "sort": "sort must be created_at or -created_at",
+    "status": "status must be draft or published",
+    "cursor": "cursor is not valid",
+}
+
+app = FastAPI()
+
+
+def bad_request(name: str):
+    return JSONResponse(status_code=400, content={"error": MESSAGES[name]})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_bad_query(_request: Request, error: RequestValidationError):
+    return bad_request(error.errors()[0]["loc"][1])  # ("query", "limit")
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+# Anyone can send any cursor, so check what is inside.
+def decode_cursor(cursor: str) -> tuple[int, int] | None:
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        t, i = data["t"], data["i"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if type(t) is not int or type(i) is not int:
+        return None
+    if not (0 <= t <= MAX_CURSOR_TIME and 1 <= i <= 2147483647):
+        return None
+    return t, i
+
+
+@app.get("/articles")
+def list_articles(
+    limit: Annotated[str, Query(pattern=r"^([1-9]|[1-4][0-9]|50)$")] = "20",
+    sort: Literal["created_at", "-created_at"] = "created_at",
+    status: Literal["draft", "published"] | None = None,
+    cursor: Annotated[str | None, Query(max_length=200, pattern=r"^[A-Za-z0-9_-]+$")] = None,
+):
+    size = int(limit)
+    order, after = SORTS[sort]
+
+    args: list = []
+    where = "true"
+    if status is not None:
+        args.append(status)
+        where += " and status = %s"
+    if cursor is not None:
+        last = decode_cursor(cursor)
+        if last is None:
+            return bad_request("cursor")
+        args.extend(last)
+        where += f" and (created_at, id) {after} (timestamptz 'epoch' + %s::bigint * interval '1 microsecond', %s)"
+    args.append(size + 1)
+
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+        found = conn.execute(
+            "select id, title, status, (extract(epoch from created_at) * 1000000)::bigint as created_us "
+            f"from articles where {where} order by {order} limit %s",
+            args,
+        ).fetchall()
+
+    rows = found[:size]
+    next_cursor = None
+    if len(found) > size:
+        data = {"t": rows[-1]["created_us"], "i": rows[-1]["id"]}
+        text = json.dumps(data, separators=(",", ":"))
+        next_cursor = base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+    items = [{"id": row["id"], "title": row["title"], "status": row["status"]} for row in rows]
+    return {"items": items, "next": next_cursor}
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+const maxCursorTime = 4102444800000000 // the year 2100, in microseconds
+
+var (
+	pool          *pgxpool.Pool
+	limitPattern  = regexp.MustCompile(`^([1-9]|[1-4][0-9]|50)$`)
+	cursorPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+)
+
+// sorts is the allow-list.
+var sorts = map[string]struct{ order, after string }{
+	"created_at":  {"created_at, id", ">"},
+	"-created_at": {"created_at desc, id desc", "<"},
+}
+
+type article struct {
+	ID     int    `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+type cursorData struct {
+	T *int64 `json:"t"`
+	I *int   `json:"i"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Println(err) // the details stay in your log
+	writeError(w, http.StatusInternalServerError, "Internal Server Error")
+}
+
+// Anyone can send any cursor, so check what is inside.
+func decodeCursor(cursor string) (int64, int, bool) {
+	var data cursorData
+	text, err := base64.RawURLEncoding.DecodeString(cursor)
+	if len(cursor) > 200 || !cursorPattern.MatchString(cursor) || err != nil ||
+		json.Unmarshal(text, &data) != nil || data.T == nil || data.I == nil ||
+		*data.T < 0 || *data.T > maxCursorTime || *data.I < 1 || *data.I > 2147483647 {
+		return 0, 0, false
+	}
+	return *data.T, *data.I, true
+}
+
+func listArticles(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	// Has tells a missing parameter from an empty one.
+	param := func(name, fallback string) string {
+		if query.Has(name) {
+			return query.Get(name)
+		}
+		return fallback
+	}
+
+	text := param("limit", "20")
+	if !limitPattern.MatchString(text) {
+		writeError(w, http.StatusBadRequest, "limit must be a whole number from 1 to 50")
+		return
+	}
+	limit, _ := strconv.Atoi(text)
+
+	sort, ok := sorts[param("sort", "created_at")]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "sort must be created_at or -created_at")
+		return
+	}
+
+	params := []any{}
+	where := "true"
+	if query.Has("status") {
+		status := query.Get("status")
+		if status != "draft" && status != "published" {
+			writeError(w, http.StatusBadRequest, "status must be draft or published")
+			return
+		}
+		params = append(params, status)
+		where += fmt.Sprintf(" and status = $%d", len(params))
+	}
+	if query.Has("cursor") {
+		t, i, ok := decodeCursor(query.Get("cursor"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "cursor is not valid")
+			return
+		}
+		params = append(params, t, i)
+		where += fmt.Sprintf(" and (created_at, id) %s (timestamptz 'epoch' + $%d::bigint * interval '1 microsecond', $%d)",
+			sort.after, len(params)-1, len(params))
+	}
+	params = append(params, limit+1)
+
+	sql := fmt.Sprintf(`select id, title, status, (extract(epoch from created_at) * 1000000)::bigint
+		from articles where %s order by %s limit $%d`, where, sort.order, len(params))
+	rows, err := pool.Query(r.Context(), sql, params...)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer rows.Close()
+
+	items := []article{} // an empty page must be [], not null
+	var next *string
+	var lastTime int64
+	for rows.Next() {
+		var a article
+		var created int64
+		if err := rows.Scan(&a.ID, &a.Title, &a.Status, &created); err != nil {
+			serverError(w, err)
+			return
+		}
+		if len(items) == limit { // the extra row: there is a next page
+			data, _ := json.Marshal(cursorData{T: &lastTime, I: &items[limit-1].ID})
+			cursor := base64.RawURLEncoding.EncodeToString(data)
+			next = &cursor
+			break
+		}
+		items = append(items, a)
+		lastTime = created
+	}
+	if err := rows.Err(); err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next": next})
+}
+
+func main() {
+	godotenv.Load()
+	var err error
+	pool, err = pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /articles", listArticles)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 4. Run it
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 5. Check it
+
+In a second terminal (on Windows PowerShell, type `curl.exe`; keep the quotes around each address):
+
+```bash
+curl -i "http://localhost:3000/articles?limit=2"
+```
+
+`200`, rows 1 and 2, and a `next`:
+
+```json
+{"items":[{"id":1,"title":"Hello","status":"published"},{"id":2,"title":"Second post","status":"draft"}],"next":"CURSOR"}
+```
+
+Send it back as the cursor:
+
+```bash
+curl -i "http://localhost:3000/articles?limit=2&cursor=CURSOR"
+```
+
+You get rows 3 and 4: row 3 has the same time as row 2 and was not skipped. Its `next` gets you row 5 and `"next":null`.
+
+Sort and filter:
+
+```bash
+curl -i "http://localhost:3000/articles?sort=-created_at&limit=2"
+curl -i "http://localhost:3000/articles?status=published"
+```
+
+The first gives rows 5 and 4. The second gives rows 1, 3 and 4.
+
+Anything outside the lists is refused:
+
+```bash
+curl -i "http://localhost:3000/articles?sort=title"
+curl -i "http://localhost:3000/articles?limit=100"
+curl -i "http://localhost:3000/articles?cursor=hello"
+```
+
+In order:
+
+- `400` `{"error":"sort must be created_at or -created_at"}`
+- `400` `{"error":"limit must be a whole number from 1 to 50"}`
+- `400` `{"error":"cursor is not valid"}`

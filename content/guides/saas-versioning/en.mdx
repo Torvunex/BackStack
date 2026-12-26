@@ -1,0 +1,503 @@
+---
+slug: "saas-versioning"
+title:
+  en: "SaaS versioning"
+summary: "Version your API by URL or header, announce the old one, and change a price without changing what customers already pay."
+group: product
+order: 1
+related: ["track/16-versioning-your-api"]
+---
+
+Two things in a paid product change over time, and both need versions:
+
+| What changes | Version it | Who keeps the old one |
+|---|---|---|
+| the shape of an API answer | `/v1`, `/v2` or a header | programs written for the old shape |
+| the price of a plan | a new row, never an edit | customers who already pay it |
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express pg
+npm install -D tsx @types/node @types/express @types/pg
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+pip install fastapi uvicorn "psycopg[binary]" python-dotenv
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init versions-demo
+go get github.com/jackc/pgx/v5/pgxpool@v5.14.0 github.com/joho/godotenv
+```
+
+</Code>
+
+Make a file named `.env` with the address of your Postgres database, and keep it out of Git:
+
+```bash
+DATABASE_URL=postgresql://user:password@localhost:5432/mydb
+```
+
+## 2. Plans and versioned prices
+
+Save this as `schema.sql` and run it in your database's SQL editor. A subscription points at one price row, not at the plan, so a new price does not touch it. Prices are whole cents.
+
+```sql
+create table if not exists plans (
+  id text primary key,
+  name text not null
+);
+
+create table if not exists plan_prices (
+  id serial primary key,
+  plan_id text not null references plans (id),
+  version integer not null,
+  cents integer not null,
+  unique (plan_id, version)
+);
+
+create table if not exists subscriptions (
+  customer text primary key,
+  price_id integer not null references plan_prices (id)
+);
+
+insert into plans (id, name) values ('pro', 'Pro') on conflict do nothing;
+insert into plan_prices (plan_id, version, cents) values ('pro', 1, 900) on conflict do nothing;
+insert into subscriptions (customer, price_id)
+  select 'customer-1', id from plan_prices where plan_id = 'pro' and version = 1
+  on conflict do nothing;
+```
+
+## 3. Two versions, two ways to ask
+
+Version 1 answers with a bare list and `price` as a number. Version 2 wraps the list and turns `price` into an object, which breaks a version 1 client, so it gets a new version.
+
+| Request | Gets |
+|---|---|
+| `/v1/plans` | version 1 |
+| `/v2/plans` | version 2 |
+| `/plans` | version 1 |
+| `/plans` with `API-Version: 2` | version 2 |
+
+Pick one way for a real API. The URL is easier to see in logs and links; the header keeps one address. A header route sends `Vary: API-Version`, so a cache does not give one client the other's answer. Version 1 also carries the `Deprecation`, `Sunset` and `Link` headers from [versioning your API](/learn/track/16-versioning-your-api).
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { Pool } from "pg";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const port = Number(process.env.PORT ?? 3000);
+
+// The newest price of each plan.
+async function latestPrices() {
+  const result = await pool.query<{ id: string; name: string; cents: number; version: number }>(
+    `select distinct on (p.id) p.id, p.name, r.cents, r.version
+     from plans p join plan_prices r on r.plan_id = p.id
+     order by p.id, r.version desc`,
+  );
+  return result.rows;
+}
+
+async function sendPlans(res: Response, version: 1 | 2) {
+  const rows = await latestPrices();
+  if (version === 1) {
+    res.set({
+      Deprecation: "@1796083200", // Unix time: 1 December 2026
+      Sunset: "Thu, 01 Jul 2027 00:00:00 GMT",
+      Link: '</v2/plans>; rel="successor-version"',
+    });
+    res.json(rows.map((row) => ({ id: row.id, name: row.name, price: row.cents })));
+    return;
+  }
+  res.json({
+    plans: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      price: { cents: row.cents, currency: "usd", version: row.version },
+    })),
+  });
+}
+
+const app = express();
+
+app.get("/v1/plans", (_req, res) => sendPlans(res, 1));
+app.get("/v2/plans", (_req, res) => sendPlans(res, 2));
+
+app.get("/plans", async (req, res) => {
+  res.vary("API-Version");
+  const version = req.get("API-Version") || "1";
+  if (version !== "1" && version !== "2") {
+    res.status(400).json({ error: "API-Version must be 1 or 2" });
+    return;
+  }
+  await sendPlans(res, version === "1" ? 1 : 2);
+});
+
+// What one customer pays: the price row they signed up with.
+app.get("/subscriptions/:customer", async (req, res) => {
+  const result = await pool.query(
+    `select s.customer, r.plan_id, r.cents, r.version
+     from subscriptions s join plan_prices r on r.id = s.price_id
+     where s.customer = $1`,
+    [req.params.customer],
+  );
+  const row = result.rows[0];
+  if (!row) {
+    res.status(404).json({ error: "No subscription" });
+    return;
+  }
+  res.json({ customer: row.customer, plan: row.plan_id, cents: row.cents, priceVersion: row.version });
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from dotenv import load_dotenv
+from fastapi import FastAPI, Header, Request, Response
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+
+load_dotenv()
+DATABASE_URL = os.environ["DATABASE_URL"]
+
+app = FastAPI()
+
+
+def connect():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+# The newest price of each plan.
+def latest_prices() -> list[dict]:
+    with connect() as conn:
+        return conn.execute(
+            """select distinct on (p.id) p.id, p.name, r.cents, r.version
+               from plans p join plan_prices r on r.plan_id = p.id
+               order by p.id, r.version desc"""
+        ).fetchall()
+
+
+def plans(response: Response, version: int):
+    rows = latest_prices()
+    if version == 1:
+        response.headers["Deprecation"] = "@1796083200"  # Unix time: 1 December 2026
+        response.headers["Sunset"] = "Thu, 01 Jul 2027 00:00:00 GMT"
+        response.headers["Link"] = '</v2/plans>; rel="successor-version"'
+        return [{"id": r["id"], "name": r["name"], "price": r["cents"]} for r in rows]
+    return {
+        "plans": [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "price": {"cents": r["cents"], "currency": "usd", "version": r["version"]},
+            }
+            for r in rows
+        ]
+    }
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _error: Exception):
+    return JSONResponse(status_code=500, content={"error": "Internal Server Error"})
+
+
+@app.get("/v1/plans")
+def plans_v1(response: Response):
+    return plans(response, 1)
+
+
+@app.get("/v2/plans")
+def plans_v2(response: Response):
+    return plans(response, 2)
+
+
+@app.get("/plans")
+def plans_by_header(response: Response, api_version: Annotated[str, Header()] = ""):
+    version = api_version or "1"
+    if version not in ("1", "2"):
+        return JSONResponse(
+            status_code=400, content={"error": "API-Version must be 1 or 2"}, headers={"Vary": "API-Version"}
+        )
+    response.headers["Vary"] = "API-Version"
+    return plans(response, int(version))
+
+
+# What one customer pays: the price row they signed up with.
+@app.get("/subscriptions/{customer}")
+def subscription(customer: str):
+    with connect() as conn:
+        row = conn.execute(
+            """select s.customer, r.plan_id, r.cents, r.version
+               from subscriptions s join plan_prices r on r.id = s.price_id
+               where s.customer = %s""",
+            (customer,),
+        ).fetchone()
+    if row is None:
+        return JSONResponse(status_code=404, content={"error": "No subscription"})
+    return {"customer": row["customer"], "plan": row["plan_id"], "cents": row["cents"], "priceVersion": row["version"]}
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+var pool *pgxpool.Pool
+
+type planV1 struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Price int    `json:"price"`
+}
+
+type price struct {
+	Cents    int    `json:"cents"`
+	Currency string `json:"currency"`
+	Version  int    `json:"version"`
+}
+
+type planV2 struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Price price  `json:"price"`
+}
+
+type subscription struct {
+	Customer     string `json:"customer"`
+	Plan         string `json:"plan"`
+	Cents        int    `json:"cents"`
+	PriceVersion int    `json:"priceVersion"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Println(err) // the details stay in your log
+	writeError(w, http.StatusInternalServerError, "Internal Server Error")
+}
+
+// latestPrices reads the newest price of each plan.
+func latestPrices(ctx context.Context) ([]planV2, error) {
+	rows, err := pool.Query(ctx,
+		`select distinct on (p.id) p.id, p.name, r.cents, r.version
+		 from plans p join plan_prices r on r.plan_id = p.id
+		 order by p.id, r.version desc`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	plans := []planV2{}
+	for rows.Next() {
+		p := planV2{Price: price{Currency: "usd"}}
+		if err := rows.Scan(&p.ID, &p.Name, &p.Price.Cents, &p.Price.Version); err != nil {
+			return nil, err
+		}
+		plans = append(plans, p)
+	}
+	return plans, rows.Err()
+}
+
+func sendPlans(w http.ResponseWriter, r *http.Request, version int) {
+	plans, err := latestPrices(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if version == 1 {
+		w.Header().Set("Deprecation", "@1796083200") // Unix time: 1 December 2026
+		w.Header().Set("Sunset", "Thu, 01 Jul 2027 00:00:00 GMT")
+		w.Header().Set("Link", `</v2/plans>; rel="successor-version"`)
+		old := []planV1{}
+		for _, p := range plans {
+			old = append(old, planV1{p.ID, p.Name, p.Price.Cents})
+		}
+		writeJSON(w, http.StatusOK, old)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"plans": plans})
+}
+
+func plansByHeader(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "API-Version")
+	switch r.Header.Get("API-Version") {
+	case "", "1":
+		sendPlans(w, r, 1)
+	case "2":
+		sendPlans(w, r, 2)
+	default:
+		writeError(w, http.StatusBadRequest, "API-Version must be 1 or 2")
+	}
+}
+
+// showSubscription says what one customer pays: the price row they signed up with.
+func showSubscription(w http.ResponseWriter, r *http.Request) {
+	var s subscription
+	err := pool.QueryRow(r.Context(),
+		`select s.customer, r.plan_id, r.cents, r.version
+		 from subscriptions s join plan_prices r on r.id = s.price_id
+		 where s.customer = $1`, r.PathValue("customer"),
+	).Scan(&s.Customer, &s.Plan, &s.Cents, &s.PriceVersion)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "No subscription")
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s)
+}
+
+func main() {
+	godotenv.Load()
+	var err error
+	pool, err = pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/plans", func(w http.ResponseWriter, r *http.Request) { sendPlans(w, r, 1) })
+	mux.HandleFunc("GET /v2/plans", func(w http.ResponseWriter, r *http.Request) { sendPlans(w, r, 2) })
+	mux.HandleFunc("GET /plans", plansByHeader)
+	mux.HandleFunc("GET /subscriptions/{customer}", showSubscription)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 4. Run it
+
+<Code node>
+
+```bash
+npx tsx --env-file=.env server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 5. Check both versions
+
+In a second terminal (on Windows PowerShell, type `curl.exe`):
+
+```bash
+curl -i http://localhost:3000/v1/plans
+curl -i http://localhost:3000/v2/plans
+curl -i http://localhost:3000/plans -H "API-Version: 2"
+curl -i http://localhost:3000/plans -H "API-Version: 3"
+```
+
+In order:
+
+- `200` `[{"id":"pro","name":"Pro","price":900}]`, with `Deprecation`, `Sunset` and `Link` headers
+- `200` `{"plans":[{"id":"pro","name":"Pro","price":{"cents":900,"currency":"usd","version":1}}]}`
+- `200` with the same body as `/v2/plans`, and `Vary: API-Version`
+- `400` `{"error":"API-Version must be 1 or 2"}`
+
+## 6. Raise the price
+
+Run this in your SQL editor. It adds a row and edits nothing.
+
+```sql
+insert into plan_prices (plan_id, version, cents) values ('pro', 2, 1200) on conflict do nothing;
+```
+
+```bash
+curl -i http://localhost:3000/v2/plans
+curl -i http://localhost:3000/subscriptions/customer-1
+```
+
+- `200` `{"plans":[{"id":"pro","name":"Pro","price":{"cents":1200,"currency":"usd","version":2}}]}`: new customers see the new price
+- `200` `{"customer":"customer-1","plan":"pro","cents":900,"priceVersion":1}`: that customer still pays the old one
+
+To move someone to the new price, tell them first, then point their `price_id` at the new row. A payment provider works the same way: you make a new price there too, and existing subscriptions stay on the old one until you change them.

@@ -1,0 +1,234 @@
+---
+slug: "requests"
+title:
+  en: "Requests"
+summary: "Read the method, path, query, header and JSON body in one route."
+group: basics
+order: 1
+related: ["foundation/03-http-requests-and-responses", "track/05-routes-and-methods", "track/06-request-bodies-and-validation"]
+---
+
+One request, five places to read from:
+
+| Part | In the request below |
+|---|---|
+| Method | `POST` |
+| Path parameter | the `42` in `/users/42/notes` |
+| Query parameter | `?tag=work` |
+| Header | `X-Client: cli` |
+| JSON body | `{"title":"Buy milk"}` |
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express
+npm install -D tsx @types/node @types/express
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+pip install fastapi uvicorn
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init requests-demo
+```
+
+</Code>
+
+## 2. Write the route
+
+It reads all five parts and sends them back.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+// Puts a JSON body in req.body.
+app.use(express.json());
+
+app.post("/users/:id/notes", (req, res) => {
+  res.json({
+    method: req.method,
+    id: req.params.id,
+    tag: String(req.query.tag ?? ""),
+    client: req.get("X-Client") ?? "",
+    title: req.body?.title ?? "",
+  });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import uvicorn
+from fastapi import FastAPI, Header, Request
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class NoteBody(BaseModel):
+    title: str = ""
+
+
+# user_id comes from the path, tag from the query, body from the JSON,
+# and x_client from the X-Client header.
+@app.post("/users/{user_id}/notes")
+def create_note(
+    request: Request,
+    user_id: str,
+    body: NoteBody,
+    tag: str = "",
+    x_client: Annotated[str, Header()] = "",
+):
+    return {
+        "method": request.method,
+        "id": user_id,
+        "tag": tag,
+        "client": x_client,
+        "title": body.title,
+    }
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+)
+
+type noteBody struct {
+	Title string `json:"title"`
+}
+
+type reply struct {
+	Method string `json:"method"`
+	ID     string `json:"id"`
+	Tag    string `json:"tag"`
+	Client string `json:"client"`
+	Title  string `json:"title"`
+}
+
+func createNote(w http.ResponseWriter, r *http.Request) {
+	var body noteBody
+	// MaxBytesReader stops a huge body.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 100_000)).Decode(&body); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(reply{
+		Method: r.Method,
+		ID:     r.PathValue("id"),
+		Tag:    r.URL.Query().Get("tag"),
+		Client: r.Header.Get("X-Client"),
+		Title:  body.Title,
+	})
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /users/{id}/notes", createNote)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 3. Run it
+
+<Code node>
+
+```bash
+npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 4. Check it with curl
+
+In your editor, make `body.json`:
+
+```json
+{"title":"Buy milk"}
+```
+
+In a second terminal (on Windows PowerShell, type `curl.exe` instead of `curl`; keep the quotes around `@`):
+
+```bash
+curl -i -X POST "http://localhost:3000/users/42/notes?tag=work" -H "Content-Type: application/json" -H "X-Client: cli" --data "@body.json"
+```
+
+You get `200` and each part back:
+
+```json
+{"method":"POST","id":"42","tag":"work","client":"cli","title":"Buy milk"}
+```
+
+Change the id, the tag, the `X-Client` value or the title, send it again, and watch that value change.

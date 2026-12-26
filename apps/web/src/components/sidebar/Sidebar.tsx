@@ -1,12 +1,11 @@
 import type { LessonMeta, Track, TrackLessonMeta } from "@backstack/shared";
-import { Tag } from "@/components/ui/Tag";
 import type { Session } from "@/lib/access";
 import { CommunityLink } from "@/components/community/CommunityLink";
 import { t, type Lang } from "@/lib/i18n";
 import type { Progress } from "@/lib/session";
 import { continueTarget, trackLessonCount } from "@/lib/trackCourse";
 import { AccountMenu, type TrackLine } from "./AccountMenu";
-import { Icon, itemClass, stagger, type IconName } from "./parts";
+import { Icon } from "./parts";
 import { AuthButtons, NavLink } from "./SidebarControls";
 
 interface Props {
@@ -34,7 +33,7 @@ export function Sidebar({ lang, session, progress, lessons, track, trackLessons,
         <NavLink href="/learn" index={1} icon={<Icon name="learn" />}>{t(lang, "nav.basics")}</NavLink>
         <NavLink href="/learn#track" index={2} icon={<Icon name="play" />}>{t(lang, "nav.track")}</NavLink>
         <NavLink href="/#intro" index={3} icon={<Icon name="intro" />}>{t(lang, "nav.intro")}</NavLink>
-        <SoonLink index={4} icon="guides" label={t(lang, "nav.guides")} soon={t(lang, "nav.soon")} />
+        <NavLink href="/guides" index={4} icon={<Icon name="guides" />}>{t(lang, "nav.guides")}</NavLink>
         <NavLink href="/lab" index={5} icon={<Icon name="lab" />}>{t(lang, "nav.lab")}</NavLink>
       </nav>
 
@@ -56,23 +55,5 @@ export function Sidebar({ lang, session, progress, lessons, track, trackLessons,
         </div>
       )}
     </aside>
-  );
-}
-
-/** Not built yet: a placeholder link (no href) so it is announced but cannot be followed. */
-function SoonLink({ index, icon, label, soon }: { index: number; icon: IconName; label: string; soon: string }) {
-  return (
-    <a
-      role="link"
-      aria-disabled="true"
-      style={stagger(index)}
-      className={`${itemClass} shell-link cursor-default opacity-70 hover:bg-transparent hover:text-muted`}
-    >
-      <Icon name={icon} />
-      <span>{label}</span>
-      <span className="ml-auto">
-        <Tag tone="done">{soon}</Tag>
-      </span>
-    </a>
   );
 }

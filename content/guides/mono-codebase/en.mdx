@@ -1,0 +1,318 @@
+---
+slug: "mono-codebase"
+title:
+  en: "Mono-codebase"
+summary: "Keep the web app, the API and the code they share in one repository."
+group: product
+order: 5
+related: ["track/12-testing-your-api", "track/27-ci-with-github-actions"]
+---
+
+One repository, several programs. A change to shared code and to everything that uses it goes in one commit. BackStack, the site you are reading, uses this layout with npm workspaces:
+
+```text
+shop/
+  apps/web/          the front end
+  apps/api/          the server
+  packages/shared/   code they both import
+```
+
+Code is shared between programs written in the same language. A JavaScript front end next to a Python or Go API still lives in the same repository, but shares nothing by import.
+
+## 1. The shared package
+
+It turns cents into a price to show. Create these files.
+
+<Code node>
+
+The root `package.json` says where the workspaces are:
+
+```json
+{
+  "name": "shop",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"]
+}
+```
+
+The shared package's own file is `packages/shared/package.json`:
+
+```json
+{
+  "name": "@shop/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts"
+}
+```
+
+```ts
+// packages/shared/src/index.ts
+export function formatPrice(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+```
+
+</Code>
+
+<Code python>
+
+A [uv](https://docs.astral.sh/uv/concepts/projects/workspaces/) workspace does the same job. The root `pyproject.toml` lists the members:
+
+```toml
+# pyproject.toml
+[project]
+name = "shop"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.uv.workspace]
+members = ["apps/api", "packages/shared"]
+```
+
+```toml
+# packages/shared/pyproject.toml
+[project]
+name = "shop-shared"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+```
+
+```python
+# packages/shared/src/shop_shared/__init__.py
+def format_price(cents: int) -> str:
+    return f"${cents / 100:.2f}"
+```
+
+</Code>
+
+<Code go>
+
+Go uses one module per folder and a `go.work` file that joins them.
+
+```go
+// packages/shared/price.go
+package shared
+
+import "fmt"
+
+// FormatPrice turns cents into a price to show.
+func FormatPrice(cents int) string {
+	return fmt.Sprintf("$%.2f", float64(cents)/100)
+}
+```
+
+</Code>
+
+## 2. The API imports it
+
+<Code node>
+
+The dependency on `@shop/shared` is the folder next door, not a download. Save this as `apps/api/package.json`:
+
+```json
+{
+  "name": "@shop/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "tsx server.ts" },
+  "dependencies": { "@shop/shared": "^0.1.0" }
+}
+```
+
+```ts
+// apps/api/server.ts
+import { formatPrice } from "@shop/shared";
+import express from "express";
+
+const port = Number(process.env.PORT ?? 3000);
+const app = express();
+
+app.get("/plan", (_req, res) => {
+  res.json({ plan: "Pro", price: formatPrice(900) });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+`workspace = true` means the folder next door, not a download.
+
+```toml
+# apps/api/pyproject.toml
+[project]
+name = "shop-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "uvicorn", "shop-shared"]
+
+[tool.uv.sources]
+shop-shared = { workspace = true }
+```
+
+```python
+# apps/api/main.py
+import os
+
+import uvicorn
+from fastapi import FastAPI
+from shop_shared import format_price
+
+app = FastAPI()
+
+
+@app.get("/plan")
+def plan():
+    return {"plan": "Pro", "price": format_price(900)}
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// apps/api/main.go
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+
+	"shop/shared"
+)
+
+type plan struct {
+	Plan  string `json:"plan"`
+	Price string `json:"price"`
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /plan", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(plan{"Pro", shared.FormatPrice(900)})
+	})
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 3. Install and run, from the root
+
+<Code node>
+
+One install at the root links every workspace. `-w` picks the one a command is for.
+
+```bash
+npm install express -w apps/api
+npm install -D tsx @types/node @types/express
+npm start -w apps/api
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m pip install uv
+python -m uv run --package shop-api python apps/api/main.py
+```
+
+</Code>
+
+<Code go>
+
+Name the two modules, then join them. Run these in `shop`:
+
+```bash
+cd packages/shared
+go mod init shop/shared
+cd ../../apps/api
+go mod init shop/api
+cd ../..
+go work init ./apps/api ./packages/shared
+go run ./apps/api
+```
+
+</Code>
+
+In a second terminal (on Windows PowerShell, type `curl.exe`):
+
+```bash
+curl -i http://localhost:3000/plan
+```
+
+You get `200` `{"plan":"Pro","price":"$9.00"}`. Change the format in the shared package, restart, and the API follows.
+
+## 4. The front end, and CI
+
+<Code node>
+
+A second app imports the same function. This small script stands in for your front end. Save this as `apps/web/package.json`:
+
+```json
+{
+  "name": "@shop/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "tsx main.ts" },
+  "dependencies": { "@shop/shared": "^0.1.0" }
+}
+```
+
+```ts
+// apps/web/main.ts
+import { formatPrice } from "@shop/shared";
+
+console.log(`Pro costs ${formatPrice(900)}`);
+```
+
+```bash
+npm install
+npm start -w apps/web
+```
+
+It prints `Pro costs $9.00`. A Next.js 16 app can import `@shop/shared` as it is: Next.js compiles workspace packages for you.
+
+In [CI](/learn/track/27-ci-with-github-actions), run `npm ci` once at the root, then `npm test --workspaces --if-present`.
+
+</Code>
+
+<Code python>
+
+Commit `uv.lock`. In [CI](/learn/track/27-ci-with-github-actions), `python -m uv sync --all-packages --locked` installs every member, and `python -m uv run --package shop-api ...` runs a command for one of them.
+
+</Code>
+
+<Code go>
+
+Commit `go.work`. In [CI](/learn/track/27-ci-with-github-actions), name the modules you [test](/learn/track/12-testing-your-api): `go test ./apps/api/... ./packages/shared/...`. `go.work` is what finds `shop/shared`, so it needs no download and no `require` line in `go.mod`.
+
+</Code>

@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { t, type Lang } from "@/lib/i18n";
-import { searchHref, searchLessons, type SearchItem } from "@/lib/search";
+import { searchHref, searchLessons, type SearchHit, type SearchItem } from "@/lib/search";
 import type { SearchDoc } from "@/lib/searchIndex";
 import { Icon } from "../sidebar/parts";
 import { Ripple } from "@/components/ui/ripple";
@@ -15,7 +15,22 @@ function useShortcutKey(): string {
   return useSyncExternalStore(noopSubscribe, () => (isMac() ? "⌘" : "Ctrl"), () => "Ctrl");
 }
 
-/** A search button plus the lesson-search dialog it opens (also Ctrl/⌘ + K). */
+/** One result: its title (tagged when it is a guide, not a lesson) over the summary or the matched section. */
+export function SearchRow({ lang, item }: { lang: Lang; item: SearchHit }) {
+  return (
+    <>
+      <div className="flex items-center gap-2 text-sm font-medium text-fg">
+        {item.title}
+        {item.kind === "guide" ? (
+          <span className="rounded border border-border px-1.5 text-[11px] font-normal text-subtle">{t(lang, "search.guide")}</span>
+        ) : null}
+      </div>
+      <div className="truncate text-xs text-muted">{item.section ? t(lang, "search.in", { section: item.section }) : item.summary}</div>
+    </>
+  );
+}
+
+/** A search button plus the search dialog it opens (also Ctrl/⌘ + K). */
 export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: SearchItem[]; signedOut: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -157,10 +172,7 @@ export function SearchPalette({ lang, items, signedOut }: { lang: Lang; items: S
                   onClick={() => choose(item)}
                   className={`cursor-pointer rounded-lg px-3 py-2 ${i === selected ? "bg-surface-2" : ""}`}
                 >
-                  <div className="text-sm font-medium text-fg">{item.title}</div>
-                  <div className="truncate text-xs text-muted">
-                    {item.section ? t(lang, "search.in", { section: item.section }) : item.summary}
-                  </div>
+                  <SearchRow lang={lang} item={item} />
                 </li>
               ))}
             </ul>

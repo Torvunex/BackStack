@@ -1,10 +1,11 @@
-import type { LessonMeta, TrackLessonMeta } from "@backstack/shared";
+import type { GuideMeta, LessonMeta, TrackLessonMeta } from "@backstack/shared";
 import { isFree, loginHref } from "./access";
+import { guideHref, guideKey } from "./guideLinks";
 import { toWords, type SearchDoc } from "./searchIndex";
 import { trackHref, trackKey } from "./trackCourse";
 
 /** `slug` is the progress/search key (`track-…` for track lessons); `href` is where the result goes. */
-export type SearchItem = { slug: string; title: string; summary: string; href: string };
+export type SearchItem = { slug: string; title: string; summary: string; href: string; kind?: "guide" };
 /** A result; `section` is the heading it matched under when only the lesson text matched. */
 export type SearchHit = SearchItem & { section?: string };
 
@@ -15,9 +16,12 @@ export const toSearchItems = (lessons: LessonMeta[]): SearchItem[] =>
 export const toTrackSearchItems = (lessons: TrackLessonMeta[]): SearchItem[] =>
   lessons.map((l) => ({ slug: trackKey(l.slug), title: l.title.en, summary: l.summary, href: trackHref(l.slug) }));
 
-/** Where a result goes: signed-out visitors are sent to sign in first, except on free lessons. */
+export const toGuideSearchItems = (guides: GuideMeta[]): SearchItem[] =>
+  guides.map((g) => ({ slug: guideKey(g.slug), title: g.title.en, summary: g.summary, href: guideHref(g.slug), kind: "guide" }));
+
+/** Where a result goes: signed-out visitors are sent to sign in first, except on free lessons and guides. */
 export const searchHref = (item: SearchItem, signedOut: boolean): string =>
-  signedOut && !isFree(item.slug) ? loginHref(item.href) : item.href;
+  signedOut && !isFree(item.slug) && !item.href.startsWith("/guides/") ? loginHref(item.href) : item.href;
 
 /** True when every query word is a prefix of some word in `words`. */
 const matchesAll = (query: string[], words: string[]) => query.every((q) => words.some((w) => w.startsWith(q)));

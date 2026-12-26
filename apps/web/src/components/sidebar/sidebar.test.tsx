@@ -70,15 +70,16 @@ describe("Sidebar", () => {
     expect(render({ status: "signedOut" }, null)).not.toContain("reach your account");
   });
 
-  it("shows only the headline links, with Guides marked Soon and unlinked and Lab linked", () => {
+  it("shows only the headline links, with Guides and Lab linked", () => {
     const html = render({ status: "signedOut" }, null);
     for (const label of [">Home<", ">Foundations<", ">Your track<", ">How it works<", ">Guides<", ">Lab<"]) expect(html).toContain(label);
     for (const gone of ["Basic topics", ">Introduction<"]) expect(html).not.toContain(gone);
     expect(html).toContain('href="/learn"');
     expect(html).toContain('href="/#intro"');
     expect(html).toContain('href="/lab"');
-    expect(html.match(/aria-disabled="true"/g)?.length).toBe(1);
-    expect(html.match(/>Soon</g)?.length).toBe(1);
+    expect(html).toMatch(/<a[^>]*href="\/guides"[^>]*>[\s\S]*?Guides/);
+    expect(html).not.toContain(">Soon<");
+    expect(html).not.toContain('aria-disabled="true"');
     expect(html).not.toContain("Lesson 3"); // no lesson list
   });
 
@@ -87,10 +88,9 @@ describe("Sidebar", () => {
     expect(html).toMatch(/<a[^>]*href="\/learn#track"[^>]*>[\s\S]*?Your track/);
   });
 
-  it("marks the current section and leaves the Soon placeholders without a link", () => {
+  it("marks the current section", () => {
     const html = render({ status: "signedOut" }, null);
     expect(html).toMatch(/<a[^>]*href="\/learn"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/learn"/);
-    for (const soon of html.match(/<a[^>]*aria-disabled="true"[^>]*>/g) ?? []) expect(soon).not.toContain("href=");
   });
 
   it("has no language switch (the site is English only)", () => {

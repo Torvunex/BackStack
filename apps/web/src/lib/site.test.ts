@@ -18,12 +18,15 @@ describe("siteUrl", () => {
 });
 
 describe("sitemap", () => {
-  it("lists only the pages a signed-out visitor can open, as full addresses", () => {
-    const urls = sitemap().map((e) => new URL(e.url).pathname);
-    expect(urls).toEqual(PUBLIC_PATHS);
+  it("lists only the pages a signed-out visitor can open, as full addresses", async () => {
+    const entries = await sitemap();
+    const urls = entries.map((e) => new URL(e.url).pathname);
+    expect(urls.slice(0, PUBLIC_PATHS.length)).toEqual(PUBLIC_PATHS);
+    expect(urls).toContain("/guides");
+    expect(urls).toContain("/guides/requests");
     expect(urls).toContain("/learn/00-welcome");
     expect(urls).not.toContain("/profile");
-    expect(sitemap()[0].url).toMatch(/^https?:\/\//);
+    expect(entries[0].url).toMatch(/^https?:\/\//);
   });
 });
 
