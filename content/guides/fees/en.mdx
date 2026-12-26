@@ -1,0 +1,191 @@
+---
+slug: "fees"
+title:
+  en: "Fees"
+summary: "Keep prices in whole cents, work out what a payment fee leaves you, and let Stripe Tax handle tax."
+group: product
+order: 4
+related: ["track/24-calling-other-apis"]
+---
+
+Money is a whole number of the smallest unit: `1999` is 19.99 dollars. Never store or add money as a decimal fraction, because `0.1 + 0.2` is not exactly `0.3`. Store the currency next to the amount. Some currencies, such as the Japanese yen, have no smaller unit, so `1999` yen is 1999.
+
+## 1. The fee on one payment
+
+A card fee is usually a percentage plus a fixed amount, and it differs by country, card and currency: **check Stripe's pricing page for your country**. The numbers below are made up. Put yours in the environment:
+
+| Setting | Meaning | Example |
+|---|---|---|
+| `FEE_BPS` | percentage in basis points (`250` is 2.5%) | `250` |
+| `FEE_FIXED` | fixed part, in cents | `20` |
+
+The sum stays in whole numbers. Adding `5000` before dividing by `10000` rounds halves up, the same way in every language.
+
+<Code node>
+
+```ts
+// fees.ts
+const bps = Number(process.env.FEE_BPS ?? 250); // made-up examples: use your own rate
+const fixed = Number(process.env.FEE_FIXED ?? 20);
+
+// For currencies with two decimals.
+const money = (cents: number) => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+
+const input = process.argv[2] ?? "";
+const price = Number(input);
+const fee = Math.floor((price * bps + 5000) / 10000) + fixed;
+
+if (!/^[0-9]{1,9}$/.test(input) || price < fee) {
+  console.error("Give a price in cents that is at least the fee");
+  process.exit(1);
+}
+console.log(`price ${money(price)}, fee ${money(fee)}, you get ${money(price - fee)}`);
+```
+
+</Code>
+
+<Code python>
+
+```python
+# fees.py
+import os
+import re
+import sys
+
+BPS = int(os.environ.get("FEE_BPS", "250"))  # made-up examples: use your own rate
+FIXED = int(os.environ.get("FEE_FIXED", "20"))
+
+
+# For currencies with two decimals.
+def money(cents: int) -> str:
+    return f"{cents // 100}.{cents % 100:02}"
+
+
+text = sys.argv[1] if len(sys.argv) > 1 else ""
+price = int(text) if re.fullmatch("[0-9]{1,9}", text) else -1
+fee = (price * BPS + 5000) // 10000 + FIXED
+
+if price < 0 or price < fee:
+    sys.exit("Give a price in cents that is at least the fee")
+print(f"price {money(price)}, fee {money(fee)}, you get {money(price - fee)}")
+```
+
+</Code>
+
+<Code go>
+
+```go
+// fees/main.go
+package main
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+)
+
+// number reads a setting, or uses the fallback.
+func number(name string, fallback int) int {
+	if value, err := strconv.Atoi(os.Getenv(name)); err == nil {
+		return value
+	}
+	return fallback
+}
+
+// money is for currencies with two decimals.
+func money(cents int) string {
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
+}
+
+func main() {
+	bps := number("FEE_BPS", 250) // made-up examples: use your own rate
+	fixed := number("FEE_FIXED", 20)
+
+	text := ""
+	if len(os.Args) > 1 {
+		text = os.Args[1]
+	}
+	price, _ := strconv.Atoi(text)
+	fee := (price*bps+5000)/10000 + fixed
+
+	if !regexp.MustCompile(`^[0-9]{1,9}$`).MatchString(text) || price < fee {
+		fmt.Fprintln(os.Stderr, "Give a price in cents that is at least the fee")
+		os.Exit(1)
+	}
+	fmt.Printf("price %s, fee %s, you get %s\n", money(price), money(fee), money(price-fee))
+}
+```
+
+It gets its own folder, `fees/`, because one Go program has one `main`.
+
+</Code>
+
+## 2. Run it
+
+<Code node>
+
+```bash
+npx tsx fees.ts 1999
+npx tsx fees.ts 500
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python fees.py 1999
+python fees.py 500
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run ./fees 1999
+go run ./fees 500
+```
+
+</Code>
+
+With the example settings you get:
+
+- `price 19.99, fee 0.70, you get 19.29`
+- `price 5.00, fee 0.33, you get 4.67`
+
+This is an estimate to show while someone picks a price. The fee Stripe actually took is on each payment in the Dashboard, and in the payment's balance transaction in the API. Use that one in your records.
+
+## 3. Tax
+
+Stripe Tax is a setting. Turn it on in the Stripe Dashboard and follow its steps (your address and where you are registered to collect tax). Then tell the Checkout session from [Monetization](/guides/monetization) to use it, with `STRIPE_TAX=true` in `.env`:
+
+<Code node>
+
+```ts
+// billing.ts: inside stripe.checkout.sessions.create
+automatic_tax: { enabled: process.env.STRIPE_TAX === "true" },
+```
+
+</Code>
+
+<Code python>
+
+```python
+# billing.py: inside params
+"automatic_tax": {"enabled": os.environ.get("STRIPE_TAX") == "true"},
+```
+
+</Code>
+
+<Code go>
+
+```go
+// billing.go: inside stripe.CheckoutSessionCreateParams
+AutomaticTax: &stripe.CheckoutSessionCreateAutomaticTaxParams{Enabled: stripe.Bool(os.Getenv("STRIPE_TAX") == "true")},
+```
+
+</Code>
+
+Restart and ask for a new payment page. Stripe asks the buyer for an address and shows the tax before they pay. Whether your price includes the tax or has it added on top is chosen on the price in the Dashboard. Ask an accountant what you must collect: Stripe calculates it, you stay responsible.
