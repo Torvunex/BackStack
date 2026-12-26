@@ -295,13 +295,13 @@ Save these three files.
 `good.json`:
 
 ```json
-{ "name": "  Asha  ", "email": "asha@example.com", "age": 30 }
+{ "name": "  Member  ", "email": "member@example.com", "age": 30 }
 ```
 
 `bad.json`:
 
 ```json
-{ "name": " ", "email": "asha", "age": "30" }
+{ "name": " ", "email": "member", "age": "30" }
 ```
 
 `broken.json`:
@@ -320,6 +320,6 @@ curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json"
 
 In order:
 
-- `201` `{"age":30,"email":"asha@example.com","name":"Asha"}`
+- `201` `{"age":30,"email":"member@example.com","name":"Member"}`
 - `400` `{"error":"Invalid request body","fields":{"age":"must be a whole number from 13 to 120","email":"must be an email address","name":"must be 1 to 80 characters"}}`
 - `400` `{"error":"Invalid request body"}`
