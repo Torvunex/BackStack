@@ -160,7 +160,7 @@ describe("searchHref", () => {
   const base = { title: "t", summary: "s" };
   it("links a guide straight to its page, signed out too", () => {
     const [item] = toGuideSearchItems([{ slug: "requests", title: { en: "Requests" }, summary: "s", group: "basics", order: 1, related: [] }]);
-    expect(item).toEqual({ slug: "guide-requests", title: "Requests", summary: "s", href: "/guides/requests" });
+    expect(item).toEqual({ slug: "guide-requests", title: "Requests", summary: "s", href: "/guides/requests", kind: "guide" });
     expect(searchHref(item, true)).toBe("/guides/requests");
   });
   it("sends signed-out visitors to sign in, keeping the track page as next", () => {

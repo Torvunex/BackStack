@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { ThemeButton } from "./ThemeButton";
-import { SearchPalette } from "./SearchPalette";
+import { SearchPalette, SearchRow } from "./SearchPalette";
 import { AppShell } from "./AppShell";
 
 describe("ThemeButton", () => {
@@ -35,9 +35,17 @@ describe("ThemeButton", () => {
 describe("SearchPalette", () => {
   it("SearchPalette renders a closed trigger with the shortcut chip", () => {
     const html = renderToStaticMarkup(<SearchPalette lang="en" items={[]} signedOut />);
-    expect(html).toContain("Search lessons…");
+    expect(html).toContain("Search…");
     expect(html).toContain("Ctrl K");
     expect(html).not.toContain('role="dialog"');
+  });
+});
+
+describe("SearchRow", () => {
+  const item = { slug: "s", title: "Roles", summary: "who may do what", href: "/x" };
+  it("tags a guide result and leaves a lesson result plain", () => {
+    expect(renderToStaticMarkup(<SearchRow lang="en" item={{ ...item, kind: "guide" }} />)).toContain(">Guide<");
+    expect(renderToStaticMarkup(<SearchRow lang="en" item={item} />)).not.toContain("Guide");
   });
 });
 
