@@ -35,8 +35,9 @@ The root `package.json` says where the workspaces are:
 }
 ```
 
+The shared package's own file is `packages/shared/package.json`:
+
 ```json
-// packages/shared/package.json
 {
   "name": "@shop/shared",
   "version": "0.1.0",
@@ -112,10 +113,9 @@ func FormatPrice(cents int) string {
 
 <Code node>
 
-The dependency on `@shop/shared` is the folder next door, not a download.
+The dependency on `@shop/shared` is the folder next door, not a download. Save this as `apps/api/package.json`:
 
 ```json
-// apps/api/package.json
 {
   "name": "@shop/api",
   "version": "0.1.0",
@@ -274,10 +274,9 @@ You get `200` `{"plan":"Pro","price":"$9.00"}`. Change the format in the shared 
 
 <Code node>
 
-A second app imports the same function. This small script stands in for your front end:
+A second app imports the same function. This small script stands in for your front end. Save this as `apps/web/package.json`:
 
 ```json
-// apps/web/package.json
 {
   "name": "@shop/web",
   "version": "0.1.0",

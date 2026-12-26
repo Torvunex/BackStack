@@ -79,7 +79,7 @@ create table if not exists subscriptions (
 insert into plans (id, name) values ('pro', 'Pro') on conflict do nothing;
 insert into plan_prices (plan_id, version, cents) values ('pro', 1, 900) on conflict do nothing;
 insert into subscriptions (customer, price_id)
-  select 'asha', id from plan_prices where plan_id = 'pro' and version = 1
+  select 'customer-1', id from plan_prices where plan_id = 'pro' and version = 1
   on conflict do nothing;
 ```
 
@@ -494,10 +494,10 @@ insert into plan_prices (plan_id, version, cents) values ('pro', 2, 1200) on con
 
 ```bash
 curl -i http://localhost:3000/v2/plans
-curl -i http://localhost:3000/subscriptions/asha
+curl -i http://localhost:3000/subscriptions/customer-1
 ```
 
 - `200` `{"plans":[{"id":"pro","name":"Pro","price":{"cents":1200,"currency":"usd","version":2}}]}`: new customers see the new price
-- `200` `{"customer":"asha","plan":"pro","cents":900,"priceVersion":1}`: Asha still pays the old one
+- `200` `{"customer":"customer-1","plan":"pro","cents":900,"priceVersion":1}`: that customer still pays the old one
 
 To move someone to the new price, tell them first, then point their `price_id` at the new row. A payment provider works the same way: you make a new price there too, and existing subscriptions stay on the old one until you change them.
