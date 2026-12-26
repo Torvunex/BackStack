@@ -6,7 +6,7 @@ import type { Track } from "@backstack/shared";
 import { findGuideProblems, getGuide, guideTrack, listGuides, listGuidesOrEmpty } from "./guides";
 
 // Each content task adds its slugs here.
-const EXPECTED_GUIDES = ["requests", "responses", "errors", "networks", "authentication", "sessions", "roles", "access-control", "form-validation", "lists"];
+const EXPECTED_GUIDES = ["requests", "responses", "errors", "networks", "authentication", "sessions", "roles", "access-control", "form-validation", "lists", "saas-versioning", "sandbox", "mono-codebase"];
 
 const temps: string[] = [];
 afterEach(async () => {
