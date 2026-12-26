@@ -652,7 +652,7 @@ curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json"
 curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" --data "@member.json"
 ```
 
-Each answers `201` with the email, or `409` if the account is already there. Then make yourself the first admin, in your SQL editor:
+Each answers `201` with the email, or `409` if the account is already there. If `admin@example.com` answers `409` and you did not make it, stop and use a fresh database. Then make yourself the first admin, in your SQL editor:
 
 ```sql
 update users set role = 'admin' where email = 'admin@example.com';

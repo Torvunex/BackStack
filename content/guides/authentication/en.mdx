@@ -51,6 +51,8 @@ go get github.com/alexedwards/argon2id@v1.0.0 golang.org/x/crypto@v0.62.0
 
 </Code>
 
+Use a practice database (a new Neon project or branch), not the one behind an API you deployed.
+
 Make a file named `.env` with the address of your Postgres database, and keep it out of Git:
 
 ```bash
@@ -437,16 +439,16 @@ go run .
 
 ## 5. Check it
 
-In your editor, make `signup.json`:
+In your editor, make `signup.json`. Replace each `CHOOSE` with a password of your own, 8 characters or more, the same one in `signup.json` and `login.json` (sign-up answers `400` until you do).
 
 ```json
-{"email":"Member@Example.com","password":"correct horse battery","name":"Member"}
+{"email":"Member@Example.com","password":"CHOOSE","name":"Member"}
 ```
 
 `login.json`:
 
 ```json
-{"email":"member@example.com","password":"correct horse battery"}
+{"email":"member@example.com","password":"CHOOSE"}
 ```
 
 and `wrong.json`:
