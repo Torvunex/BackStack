@@ -1,0 +1,325 @@
+---
+slug: "form-validation"
+title:
+  en: "Form validation"
+summary: "Check a form's JSON on the server and answer 400 with a message for every bad field."
+group: data
+order: 1
+related: ["track/06-request-bodies-and-validation"]
+---
+
+A sign-up form sends three fields. The browser's own checks help the person typing. Only the server's check protects your data, because anyone can skip the form.
+
+| Field | Rule |
+|---|---|
+| `age` | a whole number from 13 to 120 |
+| `email` | an email address |
+| `name` | 1 to 80 characters, spaces trimmed |
+
+A bad form gets `400` with an entry for each bad field, so the page can show each message next to its input:
+
+```json
+{ "error": "Invalid request body", "fields": { "email": "must be an email address" } }
+```
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express zod
+npm install -D tsx @types/node @types/express
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+# If PowerShell says running scripts is disabled: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+pip install fastapi uvicorn
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init form-demo
+```
+
+</Code>
+
+## 2. Check the form
+
+Each field has one message, whatever was wrong with it, so you write the words and the library's never reach the page. Fields you did not ask for are dropped.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { z } from "zod";
+
+const port = Number(process.env.PORT ?? 3000);
+
+const messages: Record<string, string> = {
+  age: "must be a whole number from 13 to 120",
+  email: "must be an email address",
+  name: "must be 1 to 80 characters",
+};
+
+const signupBody = z.object({
+  age: z.number().int().min(13).max(120),
+  email: z.string().trim().max(254).regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/),
+  name: z.string().trim().min(1).max(80),
+});
+
+const app = express();
+app.use(express.json());
+
+app.post("/signup", (req, res) => {
+  // express.json() reads an empty body as {}. Treat it as no body.
+  const result = signupBody.safeParse(req.get("Content-Length") === "0" ? undefined : req.body);
+  if (!result.success) {
+    const fields: Record<string, string> = {};
+    for (const issue of result.error.issues) {
+      const name = issue.path[0]; // undefined when the body is not an object
+      if (typeof name === "string") fields[name] = messages[name];
+    }
+    const some = Object.keys(fields).length > 0;
+    res.status(400).json({ error: "Invalid request body", ...(some && { fields }) });
+    return;
+  }
+  res.status(201).json(result.data); // save it here
+});
+
+app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  // express.json() marks its own errors, such as broken JSON, with a type.
+  if (error instanceof Error && "type" in error) {
+    res.status(400).json({ error: "Invalid request body" });
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "Internal Server Error" });
+});
+
+app.listen(port, (error?: Error) => {
+  if (error) throw error; // for example, the port is taken
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+from typing import Annotated
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StringConstraints
+
+app = FastAPI()
+
+MESSAGES = {
+    "age": "must be a whole number from 13 to 120",
+    "email": "must be an email address",
+    "name": "must be 1 to 80 characters",
+}
+
+
+class SignupBody(BaseModel):
+    # strict: the text "30" is not a number. A float also takes 30 and 30.0.
+    age: Annotated[float, Field(strict=True, ge=13, le=120, multiple_of=1)]
+    email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_bad_body(_request: Request, error: RequestValidationError):
+    fields = {}
+    for problem in error.errors():
+        where = problem["loc"]  # for example ("body", "age")
+        if len(where) > 1 and where[1] in MESSAGES:
+            fields[where[1]] = MESSAGES[where[1]]
+    content: dict = {"error": "Invalid request body"}
+    if fields:
+        content["fields"] = fields
+    return JSONResponse(status_code=400, content=content)
+
+
+@app.post("/signup", status_code=201)
+def signup(body: SignupBody):
+    return {"age": int(body.age), "email": body.email, "name": body.name}  # save it here
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"math"
+	"mime"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+var emailPattern = regexp.MustCompile(`^[^@\s\p{Z}]+@[^@\s\p{Z}]+\.[^@\s\p{Z}]+$`)
+
+type signupBody struct {
+	Age   int    `json:"age"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+// checkSignup checks every field, so the answer lists all the bad ones.
+func checkSignup(raw map[string]json.RawMessage) (signupBody, map[string]string) {
+	var body signupBody
+	bad := map[string]string{}
+
+	// A missing field fails to decode. A null leaves the zero value, which fails the rule.
+	var age float64
+	if json.Unmarshal(raw["age"], &age) != nil || age != math.Trunc(age) || age < 13 || age > 120 {
+		bad["age"] = "must be a whole number from 13 to 120"
+	}
+	body.Age = int(age)
+
+	err := json.Unmarshal(raw["email"], &body.Email)
+	body.Email = strings.TrimSpace(body.Email)
+	if err != nil || utf8.RuneCountInString(body.Email) > 254 || !emailPattern.MatchString(body.Email) {
+		bad["email"] = "must be an email address"
+	}
+
+	err = json.Unmarshal(raw["name"], &body.Name)
+	body.Name = strings.TrimSpace(body.Name)
+	if n := utf8.RuneCountInString(body.Name); err != nil || n < 1 || n > 80 {
+		bad["name"] = "must be 1 to 80 characters"
+	}
+	return body, bad
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+func signup(w http.ResponseWriter, r *http.Request) {
+	var raw map[string]json.RawMessage
+	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 100_000))
+	if kind != "application/json" || err != nil || json.Unmarshal(data, &raw) != nil || raw == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
+		return
+	}
+	body, bad := checkSignup(raw)
+	if len(bad) > 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid request body", "fields": bad})
+		return
+	}
+	writeJSON(w, http.StatusCreated, body) // save it here
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /signup", signup)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 3. Run it
+
+<Code node>
+
+```bash
+npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 4. Check it
+
+Save these three files.
+
+`good.json`:
+
+```json
+{ "name": "  Asha  ", "email": "asha@example.com", "age": 30 }
+```
+
+`bad.json`:
+
+```json
+{ "name": " ", "email": "asha", "age": "30" }
+```
+
+`broken.json`:
+
+```json
+{ "name":
+```
+
+In a second terminal (on Windows PowerShell, type `curl.exe` instead of `curl`; keep the quotes around `@`):
+
+```bash
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" --data "@good.json"
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" --data "@bad.json"
+curl -i -X POST http://localhost:3000/signup -H "Content-Type: application/json" --data "@broken.json"
+```
+
+In order:
+
+- `201` `{"age":30,"email":"asha@example.com","name":"Asha"}`
+- `400` `{"error":"Invalid request body","fields":{"age":"must be a whole number from 13 to 120","email":"must be an email address","name":"must be 1 to 80 characters"}}`
+- `400` `{"error":"Invalid request body"}`
