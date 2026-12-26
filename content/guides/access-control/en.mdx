@@ -19,7 +19,7 @@ Two different questions, two different answers:
 
 ## 1. Set up
 
-Start with the [Roles](/guides/roles) guide: its folder, `.env`, `schema.sql` and `demo.sql`. Nothing new to install. Add a `notes` table and one note for each demo user:
+Start with the [Roles](/guides/roles) guide: its folder, `.env`, `schema.sql` and both accounts, signed up. Nothing new to install. Run this to add a `notes` table with one note for each account, and to make the admin an admin again (the Roles check ends by taking that away):
 
 ```sql
 create table if not exists notes (
@@ -33,11 +33,13 @@ select demo.id, users.id, demo.text
 from (values (1001, 'admin@example.com', 'Admin note'), (1002, 'member@example.com', 'Member note')) as demo (id, email, text)
 join users on users.email = demo.email
 on conflict (id) do nothing;
+
+update users set role = 'admin' where email = 'admin@example.com';
 ```
 
 ## 2. Put the owner in the query
 
-This server replaces that guide's server. `where id = ... and user_id = ...` answers "does it exist" and "is it theirs" in one step, so a route cannot forget the second. Put the same `user_id` condition on every `update` and `delete`. The user id comes from the session, never from the request.
+This server replaces that guide's server file. Keep `auth.ts`, `auth.py` or `auth.go` as it is. `where id = ... and user_id = ...` answers "does it exist" and "is it theirs" in one step, so a route cannot forget the second. Put the same `user_id` condition on every `update` and `delete`. The user id comes from the session, never from the request.
 
 The admin route reads every note, so it is guarded with `requireRole` from the Roles guide instead.
 
@@ -45,44 +47,15 @@ The admin route reads every note, so it is guarded with `requireRole` from the R
 
 ```ts
 // server.ts
-import { createHash } from "node:crypto";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
-import { Pool } from "pg";
+import { z } from "zod";
+import { auth, pool, requireLogin, requireRole } from "./auth";
 
-type User = { id: number; role: "user" | "admin" };
-
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const port = Number(process.env.PORT ?? 3000);
-
-async function requireLogin(req: Request, res: Response, next: NextFunction) {
-  const header = req.get("Authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
-  const result = await pool.query<User>(
-    `select u.id, u.role from sessions s join users u on u.id = s.user_id
-     where s.token_hash = $1 and s.expires_at > now()`,
-    [createHash("sha256").update(token).digest("hex")],
-  );
-  if (token === "" || result.rows.length === 0) {
-    res.status(401).json({ error: "Missing or invalid token" });
-    return;
-  }
-  res.locals.user = result.rows[0];
-  next();
-}
-
-// Goes after requireLogin.
-function requireRole(role: User["role"]) {
-  return (_req: Request, res: Response, next: NextFunction) => {
-    if (res.locals.user.role !== role) {
-      res.status(403).json({ error: "You are not allowed to do this" });
-      return;
-    }
-    next();
-  };
-}
-
 const app = express();
+app.use(express.json());
+app.use(auth); // /signup and /login
 
 app.get("/notes/:id", requireLogin, async (req, res) => {
   const text = String(req.params.id);
@@ -108,6 +81,10 @@ app.get("/admin/notes", requireLogin, requireRole("admin"), async (_req, res) =>
 });
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof z.ZodError || (error instanceof Error && "type" in error)) {
+    res.status(400).json({ error: "Invalid request body" });
+    return;
+  }
   console.error(error);
   res.status(500).json({ error: "Internal Server Error" });
 });
@@ -124,54 +101,29 @@ app.listen(port, (error?: Error) => {
 
 ```python
 # main.py
-import hashlib
 import os
 import re
 from typing import Annotated
 
-import psycopg
 import uvicorn
-from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from psycopg.rows import dict_row
 
-load_dotenv()
-DATABASE_URL = os.environ["DATABASE_URL"]
+from auth import connect, require_login, require_role, router
 
 app = FastAPI()
-
-
-def connect():
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
-
-
-def require_login(authorization: Annotated[str, Header()] = "") -> dict:
-    token = authorization[len("Bearer "):].strip() if authorization.startswith("Bearer ") else ""
-    with connect() as conn:
-        user = conn.execute(
-            """select u.id, u.role from sessions s join users u on u.id = s.user_id
-               where s.token_hash = %s and s.expires_at > now()""",
-            (hashlib.sha256(token.encode()).hexdigest(),),
-        ).fetchone()
-    if token == "" or user is None:
-        raise HTTPException(status_code=401, detail="Missing or invalid token")
-    return user
-
-
-# Makes a dependency that signs the user in, then checks the role.
-def require_role(role: str):
-    def check(user: Annotated[dict, Depends(require_login)]) -> dict:
-        if user["role"] != role:
-            raise HTTPException(status_code=403, detail="You are not allowed to do this")
-        return user
-
-    return check
+app.include_router(router)  # /signup and /login
 
 
 @app.exception_handler(HTTPException)
 async def handle_http_error(_request: Request, error: HTTPException):
     return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_bad_body(_request: Request, _error: RequestValidationError):
+    return JSONResponse(status_code=400, content={"error": "Invalid request body"})
 
 
 @app.exception_handler(Exception)
@@ -214,85 +166,21 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 
+	"github.com/alexedwards/argon2id"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
 
-type user struct {
-	ID   int
-	Role string
-}
-
 type note struct {
 	ID   int    `json:"id" db:"id"`
 	Text string `json:"text" db:"text"`
-}
-
-var pool *pgxpool.Pool
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(value)
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
-}
-
-func serverError(w http.ResponseWriter, err error) {
-	log.Println(err) // the details stay in your log
-	writeError(w, http.StatusInternalServerError, "Internal Server Error")
-}
-
-// signedIn is a handler that needs a signed-in user.
-type signedIn func(w http.ResponseWriter, r *http.Request, current user)
-
-func requireLogin(next signedIn) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !found {
-			token = ""
-		}
-		token = strings.TrimSpace(token)
-		sum := sha256.Sum256([]byte(token))
-		var current user
-		err := pool.QueryRow(r.Context(),
-			`select u.id, u.role from sessions s join users u on u.id = s.user_id
-			 where s.token_hash = $1 and s.expires_at > now()`, hex.EncodeToString(sum[:]),
-		).Scan(&current.ID, &current.Role)
-		if errors.Is(err, pgx.ErrNoRows) || token == "" {
-			writeError(w, http.StatusUnauthorized, "Missing or invalid token")
-			return
-		}
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		next(w, r, current)
-	}
-}
-
-// requireRole goes inside requireLogin.
-func requireRole(role string, next signedIn) signedIn {
-	return func(w http.ResponseWriter, r *http.Request, current user) {
-		if current.Role != role {
-			writeError(w, http.StatusForbidden, "You are not allowed to do this")
-			return
-		}
-		next(w, r, current)
-	}
 }
 
 func readNote(w http.ResponseWriter, r *http.Request, current user) {
@@ -331,14 +219,20 @@ func adminNotes(w http.ResponseWriter, r *http.Request, current user) {
 }
 
 func main() {
-	godotenv.Load()
+	godotenv.Load() // copies .env into the environment, if the file is there
 	var err error
 	pool, err = pgxpool.New(context.Background(), os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
+	dummyHash, err = argon2id.CreateHash("no account has this password", argon2id.DefaultParams)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /signup", signup)
+	mux.HandleFunc("POST /login", login)
 	mux.HandleFunc("GET /notes/{id}", requireLogin(readNote))
 	mux.HandleFunc("GET /admin/notes", requireLogin(requireRole("admin", adminNotes)))
 
@@ -381,18 +275,32 @@ go run .
 
 ## 4. Check it
 
-In a second terminal (on Windows PowerShell, type `curl.exe`):
+Sign in as both, with the `admin.json` and `member.json` from the Roles guide, and keep each token in a variable. On macOS and Linux:
 
 ```bash
-curl -i http://localhost:3000/notes/1002 -H "Authorization: Bearer demo-member-token"
-curl -i http://localhost:3000/notes/1001 -H "Authorization: Bearer demo-member-token"
-curl -i http://localhost:3000/notes/9999 -H "Authorization: Bearer demo-member-token"
-curl -i http://localhost:3000/admin/notes -H "Authorization: Bearer demo-member-token"
-curl -i http://localhost:3000/admin/notes -H "Authorization: Bearer demo-admin-token"
-curl -i http://localhost:3000/notes/1002 -H "Authorization: Bearer demo-admin-token"
+ADMIN=$(curl -s -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@admin.json" | grep -o '[0-9a-f]\{64\}')
+MEMBER=$(curl -s -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@member.json" | grep -o '[0-9a-f]\{64\}')
 ```
 
-In order, with only the demo notes in the table:
+On Windows PowerShell:
+
+```powershell
+$ADMIN = (curl.exe -s -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@admin.json" | ConvertFrom-Json).token
+$MEMBER = (curl.exe -s -X POST http://localhost:3000/login -H "Content-Type: application/json" --data "@member.json" | ConvertFrom-Json).token
+```
+
+In the same terminal:
+
+```bash
+curl -i http://localhost:3000/notes/1002 -H "Authorization: Bearer $MEMBER"
+curl -i http://localhost:3000/notes/1001 -H "Authorization: Bearer $MEMBER"
+curl -i http://localhost:3000/notes/9999 -H "Authorization: Bearer $MEMBER"
+curl -i http://localhost:3000/admin/notes -H "Authorization: Bearer $MEMBER"
+curl -i http://localhost:3000/admin/notes -H "Authorization: Bearer $ADMIN"
+curl -i http://localhost:3000/notes/1002 -H "Authorization: Bearer $ADMIN"
+```
+
+In order, with only these two notes in the table:
 
 - `200` `{"id":1002,"text":"Member note"}`
 - `404` `{"error":"Note not found"}` (it is the admin's)
