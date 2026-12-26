@@ -1,0 +1,228 @@
+---
+slug: "responses"
+title:
+  en: "Responses"
+summary: "Set the status, the headers and the JSON body: 200, 201 with Location, 204 with nothing."
+group: basics
+order: 2
+related: ["foundation/04-status-codes-and-headers", "track/07-status-codes-and-errors"]
+---
+
+A response has three parts:
+
+| Part | Says | Example |
+|---|---|---|
+| Status | how it went | `201` |
+| Headers | how to read it | `Content-Type`, `Location`, `Cache-Control` |
+| Body | the data | `{"id":2,"title":"New note"}` |
+
+## 1. Set up
+
+<Code node>
+
+```bash
+npm init -y
+npm install express
+npm install -D tsx @types/node @types/express
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python -m venv .venv
+# Activate it (macOS/Linux: source .venv/bin/activate, Windows: .venv\Scripts\activate)
+pip install fastapi uvicorn
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go mod init responses-demo
+```
+
+</Code>
+
+## 2. Write three answers
+
+| Route | Status | Extra header | Body |
+|---|---|---|---|
+| `GET /notes/1` | `200` | `Cache-Control: private, max-age=60` | the note |
+| `POST /notes` | `201` | `Location: /notes/2` | the new note |
+| `DELETE /notes/1` | `204` | none | none |
+
+The notes are fixed values, so that only the response is left to read.
+
+<Code node>
+
+```ts
+// server.ts
+import express from "express";
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.get("/notes/1", (_req, res) => {
+  // The reader's own browser may reuse this answer for 60 seconds.
+  res.set("Cache-Control", "private, max-age=60");
+  res.json({ id: 1, title: "Buy milk" }); // 200 and Content-Type are set for you
+});
+
+app.post("/notes", (_req, res) => {
+  // Location says where the new thing is.
+  res.status(201).location("/notes/2").json({ id: 2, title: "New note" });
+});
+
+app.delete("/notes/1", (_req, res) => {
+  res.status(204).end(); // done, and nothing to send
+});
+
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```
+
+</Code>
+
+<Code python>
+
+```python
+# main.py
+import os
+
+import uvicorn
+from fastapi import FastAPI, Response
+
+app = FastAPI()
+
+
+@app.get("/notes/1")
+def read_note(response: Response):
+    # The reader's own browser may reuse this answer for 60 seconds.
+    response.headers["Cache-Control"] = "private, max-age=60"
+    return {"id": 1, "title": "Buy milk"}  # 200 and Content-Type are set for you
+
+
+@app.post("/notes", status_code=201)
+def create_note(response: Response):
+    # Location says where the new thing is.
+    response.headers["Location"] = "/notes/2"
+    return {"id": 2, "title": "New note"}
+
+
+@app.delete("/notes/1", status_code=204)
+def delete_note():
+    return Response(status_code=204)  # done, and nothing to send
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
+```
+
+</Code>
+
+<Code go>
+
+```go
+// main.go
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+)
+
+type note struct {
+	ID    int    `json:"id"`
+	Title string `json:"title"`
+}
+
+// writeJSON sends the three parts in the order Go needs: headers, status, body.
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func readNote(w http.ResponseWriter, r *http.Request) {
+	// The reader's own browser may reuse this answer for 60 seconds.
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	writeJSON(w, http.StatusOK, note{ID: 1, Title: "Buy milk"})
+}
+
+func createNote(w http.ResponseWriter, r *http.Request) {
+	// Location says where the new thing is.
+	w.Header().Set("Location", "/notes/2")
+	writeJSON(w, http.StatusCreated, note{ID: 2, Title: "New note"})
+}
+
+func deleteNote(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNoContent) // done, and nothing to send
+}
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /notes/1", readNote)
+	mux.HandleFunc("POST /notes", createNote)
+	mux.HandleFunc("DELETE /notes/1", deleteNote)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+	log.Printf("Server listening on port %s", port)
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+```
+
+</Code>
+
+## 3. Run it
+
+<Code node>
+
+```bash
+npx tsx server.ts
+```
+
+</Code>
+
+<Code python>
+
+```bash
+python main.py
+```
+
+</Code>
+
+<Code go>
+
+```bash
+go run .
+```
+
+</Code>
+
+## 4. Check it with curl
+
+`-i` prints the status and the headers above the body. In a second terminal (on Windows PowerShell, type `curl.exe` instead of `curl`):
+
+```bash
+curl -i http://localhost:3000/notes/1
+curl -i -X POST http://localhost:3000/notes
+curl -i -X DELETE http://localhost:3000/notes/1
+```
+
+In order, look for:
+
+- `200`, `Cache-Control: private, max-age=60` and `{"id":1,"title":"Buy milk"}`
+- `201`, `Location: /notes/2` and `{"id":2,"title":"New note"}`
+- `204` and no body
+
+You will see other headers too, and the capital letters in header names can differ. Header names are not case-sensitive.
