@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Track } from "@backstack/shared";
 import { findGuideProblems, getGuide, guideTrack, listGuides, listGuidesOrEmpty } from "./guides";
+import { mdxOptions, trackMdxOptions } from "./mdx";
 
 // Each content task adds its slugs here.
 const EXPECTED_GUIDES = ["requests", "responses", "errors", "networks", "authentication", "sessions", "roles", "access-control", "form-validation", "lists", "saas-versioning", "sandbox", "monetization", "fees", "mono-codebase"];
@@ -86,7 +87,26 @@ describe("findGuideProblems", () => {
   });
 });
 
+/** Compiles every guide as its page does (Node adds the JavaScript twins; Python and Go share the plain options). */
+async function compileGuides(root?: string) {
+  const { serialize } = await import("next-mdx-remote/serialize");
+  const node = await trackMdxOptions("node");
+  for (const { slug } of await listGuides(root)) {
+    const { source } = (await getGuide(slug, root))!;
+    for (const options of [node, mdxOptions]) await expect(serialize(source, options), slug).resolves.toBeTruthy();
+  }
+}
+
+describe("compileGuides", () => {
+  it("fails on a guide with broken MDX", async () => {
+    const root = await tempRoot([{ slug: "a", body: "<Code node>\n\nx" }]);
+    await expect(compileGuides(root)).rejects.toThrow();
+  });
+});
+
 describe("repo guides", () => {
+  it("every guide compiles as MDX", () => compileGuides(), 30_000);
+
   it("has every expected guide", async () => {
     const slugs = (await listGuides()).map((g) => g.slug);
     for (const slug of EXPECTED_GUIDES) expect(slugs).toContain(slug);
